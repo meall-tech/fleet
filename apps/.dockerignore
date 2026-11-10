@@ -1,0 +1,8 @@
+**/node_modules
+**/.env
+**/.env.*
+**/dist
+**/.git
+fleet-web
+fleet-tui
+proactive-dpi-demo

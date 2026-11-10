@@ -1,0 +1,5 @@
+{
+  "name": "fleet-web-fe",
+  "private": true,
+  "type": "module"
+}

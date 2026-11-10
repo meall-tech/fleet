@@ -1,0 +1,7 @@
+# Copy to fleet-network.yaml or let `./fleet device add ...` create it.
+# Keep the real file private; it can contain machine addresses and SSH targets.
+defaults:
+  port: 4780
+  start_dirs:
+    - ~/fleet-work
+devices: {}

@@ -1,0 +1,163 @@
+#!/bin/sh
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+FLEET_HOME=${FLEET_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/meall-fleet}
+UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+UNIT_FILE=$UNIT_DIR/meall-fleet-ui.service
+export FLEET_HOME
+HUB_HOST=${FLEET_HUB_HOST:-127.0.0.1}
+HUB_PORT=${FLEET_HUB_PORT:-14781}
+export FLEET_HUB_HOST=$HUB_HOST FLEET_HUB_PORT=$HUB_PORT
+
+usage() {
+  cat <<'EOF'
+Usage: fleet COMMAND
+  setup ui|tui|network  Install client/network command dependencies
+  ui                 Run the local Web UI hub in foreground
+  tui [device...]    Run the TUI; without a device, choose from the configured devices
+  status [--json]    Show configured devices; --json prints full data
+  device add|start|edit|remove ...
+  network export|import ...  Encrypted portable network bundle
+  core login|providers|status TARGET ...
+EOF
+}
+
+case "${1:-}" in
+  help|--help|-h)
+    usage
+    ;;
+  setup)
+    case "${2:-}" in
+      ui) (cd "$ROOT/apps/fleet-web" && npm ci) ;;
+      network) (cd "$ROOT/apps/fleet-sdk" && npm ci) ;;
+      tui) (cd "$ROOT/apps/fleet-tui" && npm ci) ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    ;;
+  ui)
+    cd "$ROOT/apps/fleet-web"
+    exec npm start
+    ;;
+  tui)
+    shift
+    exec node "$ROOT/apps/fleet-tui/bin/fleet-tui.mjs" "$@"
+    ;;
+  status)
+    case "${2:-}" in
+      --json)
+        curl -fsS "http://$HUB_HOST:$HUB_PORT/api/network"
+        printf '\n'
+        ;;
+      "")
+        curl -fsS "http://$HUB_HOST:$HUB_PORT/api/network" |
+          node -e 'let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const n=JSON.parse(s);const ds=n.devices||[];console.log(`MeAll Fleet · ${ds.length} device${ds.length===1?"":"s"}`);if(!ds.length){console.log("  No devices configured.");return}const w=Math.max(6,...ds.map(d=>d.id.length));for(const d of ds){const sessions=d.tree?.sessions||[];const agents=sessions.flatMap(x=>x.agents||[]);const busy=sessions.filter(x=>x.busy).length;console.log(`  ${d.status==="online"?"●":"○"} ${d.id.padEnd(w)}  ${(d.status||"unknown").padEnd(12)} ${d.name}`);console.log(`    ${d.url} · ${sessions.length} sessions · ${agents.length} agents · ${busy} busy · ${d.info?.models?.length||0} models`);if(d.lastError)console.log(`    ${d.lastError}`)}})'
+        ;;
+      *)
+        printf 'Usage: fleet status [--json]\n' >&2
+        exit 2
+        ;;
+    esac
+    ;;
+  device|network)
+    command=$1
+    shift
+    if [ ! -x "$ROOT/apps/fleet-sdk/node_modules/.bin/tsx" ]; then
+      printf 'Fleet network tools are not installed. Run: ./fleet setup network\n' >&2
+      exit 1
+    fi
+    export FLEET_INVOKE_DIR=$PWD
+    cd "$ROOT/apps/fleet-sdk"
+    exec npm run net -- "$command" "$@"
+    ;;
+  core)
+    action=${2:-}
+    target=${3:-}
+    provider=${4:-}
+    auth=${5:-}
+    [ -n "$target" ] || { usage >&2; exit 2; }
+    case "$action" in
+      login)
+        [ -n "$provider" ] || { echo "Usage: fleet core login TARGET PROVIDER [oauth|api_key]" >&2; exit 2; }
+        case "$provider" in
+          codex) provider=openai-codex ;;
+          *[!a-zA-Z0-9_-]*) echo "Invalid provider id: $provider" >&2; exit 2 ;;
+        esac
+        case "$auth" in ""|oauth|api_key) ;; *) echo "Auth method must be oauth or api_key" >&2; exit 2 ;; esac
+        printf '\n== 1/3 · Authenticate %s on %s ==\n' "$provider" "$target"
+        if docker inspect "meall-fleet-$target" >/dev/null 2>&1; then
+          container=meall-fleet-$target
+          docker exec -it --workdir /opt/meall-fleet/apps/fleet-backend "$container" env FLEET_HOME=/var/lib/meall-fleet npm run provider:login -- "$provider" ${auth:+"$auth"}
+          printf '\n== 2/3 · Apply provider and restart core ==\n'
+          docker exec "$container" sh -c "F=/var/lib/meall-fleet/backend.env; if grep -q '^FLEET_PROVIDER=' \"\$F\"; then sed -i 's/^FLEET_PROVIDER=.*/FLEET_PROVIDER=$provider/' \"\$F\"; else printf '\\nFLEET_PROVIDER=$provider\\n' >> \"\$F\"; fi"
+          docker restart "$container" >/dev/null
+        else
+          ssh -t "$target" "cd ~/fleet/apps/fleet-backend && . ~/.nvm/nvm.sh && FLEET_HOME=~/.local/share/meall-fleet npm run provider:login -- $provider ${auth:+"$auth"}"
+          printf '\n== 2/3 · Apply provider and restart core ==\nA sudo prompt may appear.\n'
+          ssh -t "$target" "F=\$HOME/.local/share/meall-fleet/backend.env; if grep -q '^FLEET_PROVIDER=' \"\$F\"; then sed -i 's/^FLEET_PROVIDER=.*/FLEET_PROVIDER=$provider/' \"\$F\"; else printf '\\nFLEET_PROVIDER=$provider\\n' >> \"\$F\"; fi; sudo systemctl restart meall-fleet-backend"
+        fi
+        printf '\n== 3/3 · Provider applied ==\n'
+        ;;
+      providers)
+        case "$provider" in ""|--json) ;; *) echo "Usage: fleet core providers TARGET [--json]" >&2; exit 2 ;; esac
+        if docker inspect "meall-fleet-$target" >/dev/null 2>&1; then
+          container=meall-fleet-$target
+          docker exec "$container" env FLEET_HOME=/var/lib/meall-fleet npm --silent --prefix /opt/meall-fleet/apps/fleet-backend run provider:status ${provider:+-- "$provider"}
+        else
+          ssh "$target" "cd ~/fleet/apps/fleet-backend && . ~/.nvm/nvm.sh && FLEET_HOME=~/.local/share/meall-fleet npm --silent run provider:status ${provider:+-- $provider}"
+        fi
+        ;;
+      status)
+        if docker inspect "meall-fleet-$target" >/dev/null 2>&1; then
+          container=meall-fleet-$target
+          docker exec "$container" curl -fsS http://127.0.0.1:4780/healthz
+        else
+          ssh "$target" 'if systemctl cat meall-fleet-backend.service >/dev/null 2>&1; then systemctl status meall-fleet-backend.service --no-pager; else systemctl --user status meall-fleet-core.service --no-pager; fi'
+        fi
+        ;;
+      *)
+        usage >&2
+        exit 2
+        ;;
+    esac
+    ;;
+  service)
+    action=${2:-}
+    case "$action" in
+      install)
+        mkdir -p "$UNIT_DIR" "$FLEET_HOME"
+        cat >"$UNIT_FILE" <<EOF
+[Unit]
+Description=MeAll Fleet local UI hub
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT/apps/fleet-web
+Environment=FLEET_HOME=$FLEET_HOME
+Environment=FLEET_HUB_HOST=$HUB_HOST
+Environment=FLEET_HUB_PORT=$HUB_PORT
+ExecStart=$ROOT/fleet ui
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+        systemctl --user daemon-reload
+        systemctl --user enable meall-fleet-ui.service
+        printf 'Installed user service. Start it with: fleet service start\n'
+        ;;
+      start|stop|restart|status)
+        systemctl --user "$action" meall-fleet-ui.service
+        ;;
+      uninstall)
+        systemctl --user disable --now meall-fleet-ui.service 2>/dev/null || true
+        rm -f "$UNIT_FILE"
+        systemctl --user daemon-reload
+        printf 'Removed service unit; Fleet data in %s was kept.\n' "$FLEET_HOME"
+        ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    ;;
+  *) usage >&2; exit 2 ;;
+esac

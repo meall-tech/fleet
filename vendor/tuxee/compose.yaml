@@ -1,0 +1,19 @@
+services:
+  tuxee:
+    image: agent0ai/tuxee:latest
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ROOT_PASSWORD: ${ROOT_PASSWORD:-}
+      ROOT_PASSWORD_FILE: ${ROOT_PASSWORD_FILE:-}
+    volumes:
+      - tuxee-state:/var/lib/tuxee
+      - tuxee-home:/root
+      - tuxee-init:/init
+    restart: unless-stopped
+    stop_grace_period: 30s
+volumes:
+  tuxee-state:
+  tuxee-home:
+  tuxee-init:

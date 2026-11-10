@@ -1,0 +1,10 @@
+{
+  "httpPort": 80,
+  "httpsPort": 443,
+  "state": "/var/lib/tuxee",
+  "hosts": "",
+  "acme": "auto",
+  "acmeDirectory": "",
+  "email": "",
+  "pam": "login"
+}

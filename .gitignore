@@ -1,0 +1,31 @@
+# Local device topology and encrypted exports
+/fleet-network.yaml
+/fleet-network.yaml.backup-*
+*.fleetbundle
+
+# Credentials and private configuration
+.env
+.env.*
+!.env.example
+!.env.sample
+**/backend.env
+*.pem
+*.key
+
+# Installed dependencies and local runtime state
+node_modules/
+**/.data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+
+# Generated test and coverage output
+**/test-results/
+coverage/
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

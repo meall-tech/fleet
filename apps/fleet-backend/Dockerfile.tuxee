@@ -1,0 +1,51 @@
+FROM node:24-bookworm-slim AS fleet-core
+WORKDIR /opt/meall-fleet/apps/fleet-backend
+COPY apps/fleet-backend/package.json apps/fleet-backend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY apps/fleet-backend/ ./
+COPY apps/fleet-sdk/ /opt/meall-fleet/apps/fleet-sdk/
+
+FROM node:22-trixie-slim AS tuxee-frontend
+WORKDIR /build
+COPY vendor/tuxee/package.json vendor/tuxee/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY vendor/tuxee/web ./web
+COPY vendor/tuxee/internal ./internal
+COPY vendor/tuxee/third_party ./third_party
+COPY vendor/tuxee/THIRD_PARTY_NOTICES.md ./
+RUN npm run build
+
+FROM debian:trixie-slim AS tuxee-keeper
+RUN apt-get update && apt-get install -y --no-install-recommends musl-tools make binutils && rm -rf /var/lib/apt/lists/*
+COPY vendor/tuxee/internal/keeper/native /build/native
+RUN make -C /build/native
+
+FROM golang:1.26.10-bookworm AS tuxee-backend
+RUN apt-get update && apt-get install -y --no-install-recommends libpam0g-dev && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY vendor/tuxee/go.mod vendor/tuxee/go.sum ./
+RUN go mod download
+COPY vendor/tuxee/ ./
+COPY --from=tuxee-frontend /build/web/dist ./web/dist
+COPY --from=tuxee-frontend /build/internal/terminal/engine.js ./internal/terminal/engine.js
+COPY --from=tuxee-keeper /build/keeper.bin ./internal/keeper/keeper.bin
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -X main.version=1.2.1 -X main.meallFleetBranded=1" -o /tuxee ./cmd/tuxee
+
+FROM agent0ai/tuxee:v1.2.1 AS tuxee-runtime
+COPY --from=tuxee-backend /tuxee /usr/local/lib/tuxee/tuxee
+
+FROM tuxee-runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends chromium \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=fleet-core /usr/local/ /usr/local/
+COPY --from=fleet-core /opt/meall-fleet/ /opt/meall-fleet/
+COPY apps/fleet-backend/docker/fleet-init.sh /init/20-meall-fleet.sh
+RUN mkdir -p /workspace /var/lib/meall-fleet
+ENV FLEET_HOME=/var/lib/meall-fleet \
+    FLEET_DATA_DIR=/var/lib/meall-fleet \
+    FLEET_ENV_FILE=/var/lib/meall-fleet/backend.env \
+    FLEET_HOST=0.0.0.0 \
+    FLEET_PORT=4780 \
+    FLEET_START_DIRS=/workspace
+EXPOSE 80 443 4780
