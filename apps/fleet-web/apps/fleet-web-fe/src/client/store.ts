@@ -19,6 +19,7 @@ export const configFile = ref<string>();
 export const selected = ref<AgentTarget>();
 export const expanded = ref(new Set<string>());
 export const treeWidth = ref(300);
+export const inspectorWidth = ref(450);
 /** Which side panels are expanded (persisted). Collapsed panels shrink to an icon rail. */
 export const layout = reactive({ tree: true, inspector: true });
 const uiLoaded = ref(false);
@@ -108,15 +109,17 @@ watch(
   (v) => uiLoaded.value && void hub.uiSet("tree.selected", v ?? null).catch(() => {}),
 );
 watch(treeWidth, (v) => uiLoaded.value && saveLater("tree.width", v));
+watch(inspectorWidth, (v) => uiLoaded.value && saveLater("inspector.width", v));
 watch(layout, (v) => uiLoaded.value && saveLater("layout.panels", { ...v }));
 
 export async function boot() {
   stream.start();
   try {
-    const [net, sel, width, panels] = await Promise.all([
+    const [net, sel, width, rightWidth, panels] = await Promise.all([
       hub.network(),
       hub.uiGet<AgentTarget>("tree.selected"),
       hub.uiGet<number>("tree.width"),
+      hub.uiGet<number>("inspector.width"),
       hub.uiGet<{ tree: boolean; inspector: boolean }>("layout.panels"),
     ]);
     if (panels) Object.assign(layout, panels);
@@ -126,6 +129,7 @@ export async function boot() {
     // Every device starts folded; select() opens only the active device, workspace and agent.
     expanded.value = new Set();
     if (width) treeWidth.value = width;
+    if (rightWidth) inspectorWidth.value = Math.max(320, Math.min(560, rightWidth));
     if (sel && net.devices.some((d) => d.id === sel.deviceId)) select(sel);
     else autoSelect(net.devices);
   } catch (e) {

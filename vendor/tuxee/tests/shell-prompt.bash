@@ -17,7 +17,7 @@ PROMPT_COMMAND=(': first-hook' ': second-hook')
 source "$prompt_directory/prompt.bash"
 [[ ${#PROMPT_COMMAND[@]} == 3 && ${PROMPT_COMMAND[1]} == ': second-hook' ]]
 render() { _tuxee_prompt; printf -v rendered '%s' "${PS1@P}"; rendered=${rendered//[$'\r\001\002']/}; }
-commit() { git -c user.name='Jan Tomášek' -c user.email='tomasekhonza@gmail.com' commit --quiet --allow-empty -m "${1:-Prompt fixture}"; }
+commit() { git -c user.name='Fleet Test' -c user.email='test@example.invalid' commit --quiet --allow-empty -m "${1:-Prompt fixture}"; }
 cd "$fixture"
 NO_COLOR=1 render
 [[ $rendered == "$fixture ❯ " && -z $_tuxee_prompt_environment && -z $_tuxee_prompt_branch ]]

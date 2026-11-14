@@ -56,9 +56,7 @@ export function revealRun(id: number) {
 }
 
 export async function startJob(def: JobDef) {
-  const started = await act(`start:${def.id}`, () =>
-    agentHandle.value!.demo<{ taskId: number }>("jobs", { job: def.id }),
-  );
+  const started = await act(`start:${def.id}`, () => agentHandle.value!.startJob(def.id));
   if (started) {
     notify(`${def.title} started. It runs in the chat.`);
     revealRun(started.taskId);
@@ -66,9 +64,7 @@ export async function startJob(def: JobDef) {
 }
 
 export const decide = (run: JobRun, approved: boolean) =>
-  act(`decide:${run.id}`, () =>
-    agentHandle.value!.demo(`jobs/${run.id}/approval`, { approved }),
-  );
+  act(`decide:${run.id}`, () => agentHandle.value!.approveJob(run.id, approved));
 
 export const stopRun = (run: JobRun) =>
   act(`stop:${run.id}`, () => sessionHandle.value!.abortTask(run.id));

@@ -14,6 +14,7 @@ const jobs = async (store: Store, session: string) => {
 };
 const startJob = async (store: Store, session: string, job: string, input: Record<string, unknown> = {}) => {
   const m = await store.resolveAgent(session, "main");
+  await store.setPack(m.row, m.c, "fleet-workspace", true);
   return (await store.startJob(m.row, m.h, m.c, { job, input })).taskId;
 };
 
@@ -45,9 +46,9 @@ test("sessions, browse, names, forks, jobs, restart recovery, approval, interrup
 
     // App State changes append an entry; a fork at that entry sees the current shared state.
     const main = await store.resolveAgent(session.id, "main");
-    await store.demoState(main.c, { increment: true });
+    await store.updateState(main.c, { increment: true });
     const entry = (await store.activeEntries(main.c)).at(-1)!;
-    await store.demoState(main.c, { increment: true });
+    await store.updateState(main.c, { increment: true });
     const fork = await store.fork(main.row, main.c, { entryId: entry.id, name: "alt approach" });
     assert.equal(fork.kind, "fork");
     assert.equal(fork.parentId, 1);
@@ -136,7 +137,8 @@ test("start_session: an agent starts an independent session, once per tool call"
   const store = await t.open();
   try {
     const parent = await store.create({ name: "Parent", cwd: "project", model: faux, thinkingLevel: "minimal" });
-    const { h, c } = await store.resolveAgent(parent.id, "main");
+    const { row, h, c } = await store.resolveAgent(parent.id, "main");
+    await store.setPack(row, c, "fleet-workspace", true);
     const sent = await store.send(c, { content: "spawn: Child | hello child", requestId: "spawn-1" });
     const answer = await store.settled(h, sent.id as number, 15000);
     assert.equal(answer.status, "done");
@@ -183,9 +185,16 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
       JSON.stringify((await store.entries(c, undefined, 500)).items.filter((e) => e.kind === "pi.system").slice(0, 1));
 
     let ext = await store.extensionsOf(row, c);
-    assert.deepEqual(ext.extensions.map((e) => [e.name, e.enabled]), [["system-prompts", false], ["jev-damage-control", false]]);
-    assert.deepEqual(ext.builtIn.sort(), ["coding-tools", "playground"]);
-    assert.deepEqual(ext.extensions[0].prompts?.map((p) => [p.id, p.enabled]), [["clear_concise.md", true], ["one_sentence.md", false]]);
+    assert.deepEqual(ext.extensions.map((e) => [e.name, e.enabled]), [
+      ["playground", false],
+      ["system-prompts", false],
+      ["jev-damage-control", false],
+    ]);
+    assert.deepEqual(ext.builtIn, ["coding-tools"]);
+    assert.deepEqual(ext.extensions.find((e) => e.name === "system-prompts")?.prompts?.map((p) => [p.id, p.enabled]), [
+      ["clear_concise.md", true],
+      ["one_sentence.md", false],
+    ]);
 
     // jev-damage-control (offline rules under the faux provider) blocks the delete; turned off, it runs.
     await store.setExtension(row, c, { name: "jev-damage-control", enabled: true });
@@ -195,7 +204,7 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
     await turn("!ls");
     assert.match(JSON.stringify((await store.entries(c, undefined, 5)).items), /doomed/);
     ext = await store.setExtension(row, c, { name: "jev-damage-control", enabled: false });
-    assert.equal(ext.extensions[1].enabled, false);
+    assert.equal(ext.extensions.find((e) => e.name === "jev-damage-control")?.enabled, false);
     await turn("!rm -rf doomed");
     assert.ok(!existsSync(join(t.work, "doomed")));
 
@@ -210,13 +219,17 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
     assert.doesNotMatch(await systemText(), /Clear, Concise, Actionable Communication/);
     // Extensions stack: turning one on keeps the other on.
     ext = await store.setExtension(row, c, { name: "jev-damage-control", enabled: true });
-    assert.deepEqual(ext.extensions.map((e) => [e.name, e.enabled]), [["system-prompts", true], ["jev-damage-control", true]]);
-    assert.deepEqual(ext.builtIn, ["coding-tools", "playground"]);
+    assert.deepEqual(ext.extensions.map((e) => [e.name, e.enabled]), [
+      ["playground", false],
+      ["system-prompts", true],
+      ["jev-damage-control", true],
+    ]);
+    assert.deepEqual(ext.builtIn, ["coding-tools"]);
     await mkdir(join(t.work, "doomed"));
     await turn("!rm -rf doomed");
     assert.ok(existsSync(join(t.work, "doomed")));
     ext = await store.setExtension(row, c, { name: "system-prompts", enabled: false });
-    assert.deepEqual(ext.extensions.map((e) => e.enabled), [false, true]);
+    assert.deepEqual(ext.extensions.map((e) => e.enabled), [false, false, true]);
     await assert.rejects(() => store.setExtension(row, c, { name: "nope", enabled: true }), /Unknown extension/);
   } finally {
     await store.close();
@@ -231,6 +244,7 @@ test("read only: the agent is offered only tools that read; turning it off resto
     await mkdir(join(t.work, "kept"));
     const session = await store.create({ name: "RO", cwd: t.work, model: faux });
     const { row, h, c } = await store.resolveAgent(session.id, "main");
+    await store.setPack(row, c, "fleet-workspace", true);
     const offered = async () => (await store.agentDetail(row, c)).tools.filter((x) => x.offered).map((x) => x.name);
     assert.ok((await offered()).includes("bash"));
     assert.equal((await store.agentDetail(row, c)).config.readOnly, false);

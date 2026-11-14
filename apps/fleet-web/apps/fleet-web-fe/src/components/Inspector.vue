@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { devicePacks, loadDevicePacks, loadPackUi } from "../client/packRuntime";
 import {
   Activity,
   Braces,
@@ -44,6 +45,8 @@ import {
   tasks,
   ui,
   usage,
+  selected,
+  select,
   panelKeys,
 } from "../client/store";
 
@@ -52,13 +55,59 @@ const signatures = computed(
   () => new Map(detail.value?.tools.map((t) => [t.name, toolSignature(t.name, t.parameters)])),
 );
 
-const tabs = [
+watch(() => device.value?.id, (id) => { if (id) void loadDevicePacks(id); }, { immediate: true });
+const activePacks = computed(() => {
+  const selectedExtensions = new Set(detail.value?.extensions ?? []);
+  return devicePacks(device.value?.id).filter((pack) =>
+    pack.activation === "core"
+      ? pack.active === true
+      : pack.components.extensions.length > 0 &&
+        pack.components.extensions.every((extension) => selectedExtensions.has(extension.id)),
+  );
+});
+const activeUi = computed(() => new Set(activePacks.value.flatMap((pack) => pack.components.ui.map((item) => item.id))));
+const runtimePanels = computed(() => activePacks.value.flatMap((pack) =>
+  pack.runtime?.uiEntry ? pack.components.ui
+    .filter((component) => component.id !== "shared-state" && !component.transcriptOnly)
+    .map((component) => ({ pack, component, id: `pack:${pack.id}:${component.id}` })) : [],
+));
+const visibleRuntimePanels = computed(() => runtimePanels.value.filter((panel) => panel.id === ui.tab));
+const uiModules = ref(new Map<string, { panels?: Record<string, string> }>());
+let panelLoadSequence = 0;
+watch(
+  () => [device.value?.id, activePacks.value.map((pack) => `${pack.id}@${pack.version}`).join(",")] as const,
+  async ([deviceId]) => {
+    const sequence = ++panelLoadSequence;
+    uiModules.value = new Map();
+    if (!deviceId) return;
+    const entries = activePacks.value.filter((pack) => pack.runtime?.uiEntry);
+    const results = await Promise.allSettled(entries.map((pack) => loadPackUi(deviceId, pack)));
+    if (sequence !== panelLoadSequence) return;
+    uiModules.value = new Map(entries.flatMap((pack, index) =>
+      results[index].status === "fulfilled" ? [[pack.id, results[index].value]] : [],
+    ));
+  },
+  { immediate: true },
+);
+const tabs = computed(() => [
   { id: "session", label: "Session", icon: FolderOpen },
-  { id: "state", label: "State", icon: Braces },
+  ...(activeUi.value.has("shared-state") ? [{ id: "state", label: "State", icon: Braces }] : []),
+  ...runtimePanels.value
+    .filter(({ pack, component }) => panelTag(pack.id, component.id))
+    .map(({ component, id }) => ({ id, label: component.title, icon: Puzzle })),
   { id: "tasks", label: "Tasks", icon: Activity },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "extensions", label: "Extend", icon: Puzzle },
-];
+]);
+const panelTag = (packId: string, componentId: string) => {
+  const panel = runtimePanels.value.find((item) => item.pack.id === packId && item.component.id === componentId);
+  return uiModules.value.get(packId)?.panels?.[componentId] ?? panel?.component.element;
+};
+const navigatePackAgent = (event: CustomEvent<{ deviceId: string; sessionId: string; agentId: number }>) =>
+  select({ deviceId: event.detail.deviceId, sessionId: event.detail.sessionId, agentId: event.detail.agentId });
+watch(tabs, (visible) => {
+  if (!visible.some((tab) => tab.id === ui.tab)) ui.tab = "session";
+}, { immediate: true });
 const usageRows = computed(() => [
   { label: "Input", tokens: usage.value.input, cost: usage.value.inputCost },
   { label: "Output", tokens: usage.value.output, cost: usage.value.outputCost },
@@ -116,7 +165,7 @@ async function editState(change: StateChange) {
   stateSaving.value = true;
   stateError.value = "";
   try {
-    await agentHandle.value.demo("state", change);
+    await agentHandle.value.updateState(change);
   } catch (e) {
     stateError.value = message(e);
   } finally {
@@ -131,7 +180,7 @@ async function saveStateJson() {
     const value = JSON.parse(stateDraft.value);
     if (!value || Array.isArray(value) || typeof value !== "object")
       throw Error("App State must be a JSON object.");
-    const saved = await agentHandle.value.demo<{ value: unknown; revision: number }>("state", {
+    const saved = await agentHandle.value.updateState<{ value: unknown; revision: number }>({
       operation: "update",
       path: "",
       value,
@@ -191,8 +240,8 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           :class="{ active: ui.tab === t.id }"
           @click="ui.tab = t.id"
         >
-          <component :is="t.icon" :size="18" />{{ t.label
-          }}<span v-if="t.id === 'tasks' && tasks.length" class="count">{{ tasks.length }}</span>
+          <component :is="t.icon" :size="18" /><span class="tab-label">{{ t.label }}</span>
+          <span v-if="t.id === 'tasks' && tasks.length" class="count">{{ tasks.length }}</span>
         </button>
         <button
           class="icon-button panel-toggle"
@@ -355,6 +404,17 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
         </template>
         <TasksPanel v-if="ui.tab === 'tasks'" />
         <ExtensionsPanel v-if="ui.tab === 'extensions'" />
+        <component
+          v-for="panel in visibleRuntimePanels"
+          :key="`${panel.pack.id}@${panel.pack.version}:${panel.component.id}`"
+          :is="panelTag(panel.pack.id, panel.component.id)"
+          :device-id="device?.id"
+          :session-id="sessionSummary?.id"
+          :agent-id="selected?.agentId"
+          :pack-id="panel.pack.id"
+          :pack-version="panel.pack.version"
+          @fleet-navigate-agent="navigatePackAgent"
+        />
         <template v-if="ui.tab === 'tools'"
           ><div class="panel-heading">
             <h2>Tools</h2>

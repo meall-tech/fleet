@@ -2,6 +2,7 @@
 import type { SlashCommand } from "@earendil-works/pi-tui";
 import { THINKING_LEVELS, type ThinkingLevel } from "../../fleet-sdk/src/api.ts";
 import type { App } from "./app.ts";
+import type { JobDef } from "../../fleet-sdk/src/jobs.ts";
 import { Panel, pickAgent, pickDevice, pickModel, pickSession } from "./pickers.ts";
 import { c } from "./theme.ts";
 
@@ -22,6 +23,12 @@ export const COMMANDS: SlashCommand[] = [
   { name: "compact", description: "summarize older context", argumentHint: "[instructions]" },
   { name: "reset", description: "start a fresh context", argumentHint: "[handoff note]" },
   { name: "name", description: "rename this agent", argumentHint: "<name>" },
+  { name: "packs", description: "list or activate installed packs", argumentHint: "[enable|disable <pack-id>]" },
+  { name: "extend", description: "list or toggle individual agent extensions", argumentHint: "[enable|disable <extension-name>]" },
+  { name: "tools", description: "show available tools and access" },
+  { name: "readonly", description: "show or change read-only mode", argumentHint: "[on|off|toggle]" },
+  { name: "jobs", description: "list jobs or run one", argumentHint: "[run <id> [name=value ...]]" },
+  { name: "proactive", description: "inspect or control Proactive Ops automation", argumentHint: "[enable|disable|status]" },
   { name: "tasks", description: "live tasks in this session" },
   { name: "help", description: "keys and commands" },
   { name: "quit", description: "exit (the agent keeps running)" },
@@ -106,6 +113,165 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         app.flash(`Agent renamed to ${arg}`);
       });
       break;
+    case "packs": {
+      const [action, ...parts] = arg.split(/\s+/).filter(Boolean);
+      if (action && action !== "enable" && action !== "disable")
+        return app.flash("Usage: /packs [enable|disable <pack-id>]", true), true;
+      if (action && !parts.length)
+        return app.flash("Usage: /packs enable|disable <pack-id>", true), true;
+      await app.run(async () => {
+        const packs = await app.client.packs();
+        const state = handle ? await handle.extensions() : undefined;
+        const id = parts.join(" ");
+        if (action) {
+          const pack = packs.find((item) => item.id === id);
+          if (!pack) throw new Error(`Unknown pack: ${id}`);
+          if (pack.activation === "core") {
+            if (action === "enable") await app.client.activatePack(id);
+            else await app.client.deactivatePack(id);
+            app.flash(`${pack.title}: core ${action === "enable" ? "activated" : "deactivated"}`);
+          } else {
+            if (!handle) return app.flash("Pick an agent first (/sessions).", true);
+            const result = await handle.setPack(id, action === "enable");
+            const updated = result.packs.find((item) => item.id === id);
+            app.flash(`${pack.title}: ${updated?.active ? "active" : updated?.partial ? "partial" : "inactive"}`);
+          }
+          return;
+        }
+        const lines = [c.bold(c.accent("Packs")), ""];
+        for (const pack of packs) {
+          const agent = state?.packs.find((item) => item.id === pack.id);
+          const status = pack.activation === "core"
+            ? pack.active ? c.secondary("● core active") : c.muted("○ core inactive")
+            : agent?.active ? c.secondary("● agent active") : agent?.partial ? c.warn("◐ partial") : c.muted("○ agent inactive");
+          lines.push(`${status} ${c.bold(pack.title)} v${pack.version} (${pack.id})${pack.builtIn ? " · built in" : ""}`);
+          lines.push(`  ${pack.description}`);
+          if (pack.requires?.length) lines.push(`  Requires: ${pack.requires.join(", ")}`);
+          for (const [kind, entries] of Object.entries(pack.components))
+            if (entries.length) lines.push(`  ${kind}: ${entries.map((item) => item.title).join(", ")}`);
+        }
+        lines.push("", c.muted("/packs enable|disable <pack-id> · esc close"));
+        app.overlay(new Panel(() => lines, () => app.closeOverlay()));
+      });
+      break;
+    }
+    case "extend": {
+      if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
+      const [action, ...parts] = arg.split(/\s+/).filter(Boolean);
+      if (action && action !== "enable" && action !== "disable")
+        return app.flash("Usage: /extend [enable|disable <extension-name>]", true), true;
+      if (action && !parts.length)
+        return app.flash("Usage: /extend enable|disable <extension-name>", true), true;
+      await app.run(async () => {
+        const state = await handle.extensions();
+        const name = parts.join(" ");
+        if (action) {
+          const extension = state.extensions.find((item) => item.name === name);
+          if (!extension) throw new Error(`Unknown extension: ${name}`);
+          await handle.setExtension({ name, enabled: action === "enable" });
+          app.flash(`${name}: ${action === "enable" ? "enabled" : "disabled"}`);
+          return;
+        }
+        const lines = [c.bold(c.accent("Individual extensions")), ""];
+        if (!state.extensions.length) lines.push(c.muted("No configurable extensions."));
+        for (const extension of state.extensions)
+          lines.push(`${extension.enabled ? c.secondary("● on") : c.muted("○ off")} ${c.bold(extension.title)} (${extension.name})`, `  ${extension.description}`);
+        if (state.builtIn.length) lines.push("", `Built in: ${state.builtIn.join(", ")}`);
+        lines.push("", c.muted("/extend enable|disable <extension-name> · esc close"));
+        app.overlay(new Panel(() => lines, () => app.closeOverlay()));
+      });
+      break;
+    }
+    case "tools":
+      if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
+      await app.run(async () => {
+        const detail = await handle.get();
+        const lines = [c.bold(c.accent("Tools")), ""];
+        if (!detail.tools.length) lines.push(c.muted("No tools."));
+        for (const t of detail.tools)
+          lines.push(`${t.offered ? c.secondary("offered") : c.muted("filtered")} · ${t.writes ? c.warn("read/write") : c.secondary("read")} · replay ${t.replay} · ${c.bold(t.name)}`, `  ${t.description}`);
+        lines.push("", c.muted("esc close"));
+        app.overlay(new Panel(() => lines, () => app.closeOverlay()));
+      });
+      break;
+    case "readonly": {
+      if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
+      if (arg && !["on", "off", "toggle"].includes(arg))
+        return app.flash("Usage: /readonly [on|off|toggle]", true), true;
+      await app.run(async () => {
+        const config = await handle.config();
+        const value = arg === "toggle" ? !config.readOnly : arg === "on" ? true : arg === "off" ? false : config.readOnly;
+        if (arg) await handle.configure({ readOnly: value });
+        app.flash(`Read-only ${value ? "on" : "off"}`);
+      });
+      break;
+    }
+    case "jobs": {
+      const [action, ...parts] = arg.split(/\s+/).filter(Boolean);
+      const jobs: JobDef[] | undefined = app.info.jobs;
+      if (action === "run") {
+        if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
+        if (!parts.length) return app.flash("Usage: /jobs run <id> [name=value ...]", true), true;
+        const [id, ...assignments] = parts;
+        const job = jobs?.find((x) => x.id === id);
+        if (!job) return app.flash(jobs?.length ? `Unknown job: ${id}` : "No job catalog exists on this device.", true), true;
+        const packState = (await handle.extensions()).packs.find((pack) => pack.id === job.packId);
+        if (!packState?.active)
+          return app.flash(`Activate ${job.packId} first: /packs enable ${job.packId}`, true), true;
+        const input: Record<string, string | number> = {};
+        for (const spec of job.inputs) input[spec.name] = spec.default as string | number;
+        for (const item of assignments) {
+          const at = item.indexOf("=");
+          if (at < 1) return app.flash(`Invalid input ${item}; expected name=value`, true), true;
+          const key = item.slice(0, at), raw = item.slice(at + 1);
+          const spec = job.inputs.find((x) => x.name === key);
+          if (!spec) return app.flash(`Unknown input: ${key}`, true), true;
+          if (spec.type === "integer") {
+            if (!/^-?\d+$/.test(raw)) return app.flash(`${key} must be an integer`, true), true;
+            input[key] = Number(raw);
+          } else input[key] = raw;
+        }
+        await app.run(async () => {
+          const result = await handle.startJob(id, input);
+          app.flash(`Started ${job.title}: ${JSON.stringify(result)}`);
+        });
+      } else {
+        if (action) return app.flash("Usage: /jobs [run <id> [name=value ...]]", true), true;
+        const lines = [c.bold(c.accent("Jobs")), ""];
+        if (!jobs?.length) lines.push(c.muted("No job catalog exists on this device."));
+        const state = handle ? await handle.extensions() : undefined;
+        for (const job of jobs ?? []) {
+          const active = state?.packs.find((pack) => pack.id === job.packId)?.active;
+          lines.push(`${c.bold(job.title)} (${job.id}) · ${active ? c.secondary("active") : c.muted(`enable ${job.packId}`)}`, `  ${job.summary}`);
+          for (const input of job.inputs) lines.push(`  ${input.name}: ${input.type}, default ${String(input.default)} — ${input.description}`);
+        }
+        lines.push("", c.muted("/jobs run <id> [name=value ...] · esc close"));
+        app.overlay(new Panel(() => lines, () => app.closeOverlay()));
+      }
+      break;
+    }
+    case "proactive": {
+      const action = arg || "status";
+      if (!["enable", "disable", "status"].includes(action))
+        return app.flash("Usage: /proactive [enable|disable|status]", true), true;
+      await app.run(async () => {
+        const state = await app.client.proactiveState();
+        if (action !== "status") await app.client.setProactiveEnabled(action === "enable");
+        const current = action === "status" ? state : await app.client.proactiveState();
+        const lines = [
+          c.bold(c.accent("Fleet Proactive Ops")),
+          "",
+          `Automation: ${current.enabled ? c.secondary("active") : c.muted("inactive")}`,
+          `Watcher: ${current.status}`,
+          `Incidents: ${current.incidents.length}`,
+          `Recent log rows: ${current.logs.length}`,
+          "",
+          c.muted("/proactive enable|disable|status · esc close"),
+        ];
+        app.overlay(new Panel(() => lines, () => app.closeOverlay()));
+      });
+      break;
+    }
     case "tasks":
       app.overlay(
         new Panel(() => {

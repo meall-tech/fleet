@@ -64,6 +64,8 @@ const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 export const JOB_DEFS: JobDef[] = [
   {
     id: "workspace-snapshot",
+    version: 1,
+    packId: "fleet-workspace",
     title: "Workspace snapshot",
     summary: "Scan a folder, measure it and save a snapshot to App State. The same four phases every run.",
     phases: [
@@ -81,6 +83,8 @@ export const JOB_DEFS: JobDef[] = [
   },
   {
     id: "release-check",
+    version: 1,
+    packId: "fleet-workspace",
     title: "Release check",
     summary:
       "Plan a release review, let a subagent gather facts with read and bash, wait for your approval, then publish the notes to App State and verify them.",
@@ -100,6 +104,8 @@ export const JOB_DEFS: JobDef[] = [
   },
   {
     id: "change-watch",
+    version: 1,
+    packId: "fleet-workspace",
     title: "Change watch",
     summary:
       "Take a baseline of a folder, check it again on a fixed interval with one checkpoint per check, then report what changed. Close the browser or restart the device mid-run; it resumes.",
@@ -719,7 +725,7 @@ export function createJobs(deps: JobsDeps) {
   const tasks = JOB_DEFS.map((def) =>
     defineTask<JobInput, Checkpoint, JobResult>({
       name: `demo.job.${def.id}`,
-      version: 1,
+      version: def.version,
       initial: () => ({ phase: def.phases[0].id, iteration: 0, data: {} }),
       phases: Object.fromEntries(
         def.phases.map((spec, index) => [spec.id, (task: Running, runtime: Run, ctx: Context) => runPhase(def, index, task, runtime, ctx)]),
@@ -758,6 +764,7 @@ export function createJobs(deps: JobsDeps) {
     doc.items[String(taskId)] = {
       id: taskId as number,
       job: opts.def.id,
+      version: opts.def.version,
       title: opts.def.title,
       run: n,
       input: opts.input,

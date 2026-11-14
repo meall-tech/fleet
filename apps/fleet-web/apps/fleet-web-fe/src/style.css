@@ -2423,6 +2423,10 @@ button:disabled {
   top: 4px;
   right: 4px;
 }
+@container (max-width: 430px) {
+  .inspector-tabs .tab-label { display: none; }
+  .inspector > .inspector-tabs button { gap: 0; }
+}
 .inspector-body.session-panel {
   padding: 0 0 24px;
 }

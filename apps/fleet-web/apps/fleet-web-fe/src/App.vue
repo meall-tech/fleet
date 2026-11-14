@@ -35,6 +35,8 @@ import {
   stream,
   streamState,
   treeWidth,
+  inspectorWidth,
+  narrow,
   ui,
   layout,
   showInspector,
@@ -97,6 +99,20 @@ function resize(e: PointerEvent) {
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+}
+function resizeInspector(e: PointerEvent) {
+  const start = e.clientX;
+  const width = inspectorWidth.value;
+  const move = (m: PointerEvent) =>
+    (inspectorWidth.value = Math.max(320, Math.min(560, width + start - m.clientX)));
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
 }
 
 onMounted(() => {
@@ -167,7 +183,7 @@ onBeforeUnmount(() => {
       <Info :size="18" /><span>{{ ui.error }}</span
       ><button class="icon-button" aria-label="Dismiss error" @click="ui.error = ''">×</button>
     </div>
-    <main class="net-workspace" :style="{ '--tree-w': `${treeWidth}px` }">
+    <main class="net-workspace" :style="{ '--tree-w': `${treeWidth}px`, '--inspector-w': `${inspectorWidth}px` }">
       <NetworkSidebar />
       <div
         v-if="layout.tree"
@@ -179,9 +195,10 @@ onBeforeUnmount(() => {
       />
       <div v-if="ui.drawer" class="tree-backdrop" @click="ui.drawer = false" />
       <template v-if="selected && device && online">
-        <Inspector />
-        <div v-if="ui.inspectorOverlay" class="inspector-backdrop" @click="hideInspector()" />
         <AgentView :key="`${selected.deviceId}/${selected.sessionId}`" />
+        <div v-if="ui.inspectorOverlay" class="inspector-backdrop" @click="hideInspector()" />
+        <div v-if="layout.inspector && !narrow" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="Resize tabs panel" @pointerdown.prevent="resizeInspector" />
+        <Inspector />
       </template>
       <OfflinePanel v-else-if="selected && device" :device="device" />
       <section v-else class="welcome">

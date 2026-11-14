@@ -25,9 +25,9 @@ import {
   type WireAssistantMessage,
 } from "../../fleet-sdk/src/api.ts";
 import type { NetworkRegistry } from "../../fleet-sdk/src/node/registry.ts";
+import { Line, spinner, TranscriptView } from "./render.ts";
 import { COMMANDS, runCommand } from "./commands.ts";
 import { pickDevice, pickModel, pickSession, Prompt } from "./pickers.ts";
-import { Line, spinner, TranscriptView } from "./render.ts";
 import { c, editorTheme } from "./theme.ts";
 
 export interface DeviceRef {

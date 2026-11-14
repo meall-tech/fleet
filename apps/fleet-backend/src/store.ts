@@ -32,7 +32,8 @@ import { lastAssistantText, messageText, toMarkdown, toTranscript } from "../../
 import { ApiFault, invalid, notFound } from "./errors.js";
 import { DatabaseSync } from "node:sqlite";
 import { mkdir, readdir, realpath, rename as renamePath, stat } from "node:fs/promises";
-import { mkdirSync, writeFileSync, readFileSync, unlinkSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { lockFile } from "./locks.js";
 import { join, dirname, resolve } from "node:path";
 import { homedir, hostname, platform } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -45,6 +46,7 @@ import { fauxModels, installFaux } from "./faux.js";
 import {
   Harness,
   createRegistry,
+  type Registry,
   InboxDoc,
   type Conversation,
   type ConversationId,
@@ -54,14 +56,19 @@ import {
   type SubmissionId,
   type ModelRef,
   type ToolRegistration,
+  type Extension,
 } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createPlayground, Workspace, type SpawnSession } from "./extensions.js";
 import { createJobs, JobRuns, JOB_DEFS, jobDef, resolveJobInput, type Jobs } from "./jobs.js";
-import { ADDON_INFO, createAddons, PROMPTS, PromptChecklist, type Addons } from "./addons.js";
+import { ADDON_INFO, createAddons, PROMPTS, PromptChecklist } from "./addons.js";
+import type { JevCredentialProvider } from "./jev.js";
 import { JOB_RUNS_DOC } from "../../fleet-sdk/src/jobs.js";
+import { PACKS, PLAYGROUND_INFO, packById } from "./packs.js";
+import { PackRegistry } from "./packs.js";
+
 
 export const DURABLE_VERSION = "1.0.3";
 
@@ -102,33 +109,16 @@ const AGENT_DOCS = { [JOB_RUNS_DOC]: JobRuns, "demo.workspace": Workspace } as c
 export const AGENT_DOC_KINDS = Object.keys(AGENT_DOCS);
 export const DEVICE_DOC_KINDS = ["app.shared-state"];
 
-export function lockFile(path: string) {
-  mkdirSync(dirname(path), { recursive: true });
-  const take = () => writeFileSync(path, String(process.pid), { flag: "wx", mode: 0o600 });
-  try {
-    take();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    const pid = Number(readFileSync(path, "utf8"));
-    let alive = false;
-    try {
-      process.kill(pid, 0);
-      alive = true;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ESRCH") alive = true;
-    }
-    if (alive && pid !== process.pid) throw Error(`Database already owned by process ${pid}: ${path}`);
-    unlinkSync(path);
-    take();
-  }
-  return () => {
-    try {
-      if (readFileSync(path, "utf8") === String(process.pid)) unlinkSync(path);
-    } catch {}
-  };
-}
 
-type Opened = { harness: Harness; unlock: () => void; unsubscribe: () => void; jobs: Jobs; addons: Addons };
+type Opened = {
+  harness: Harness;
+  unlock: () => void;
+  unsubscribe: () => void;
+  jobs: Jobs;
+  registry: Registry;
+  extensions: Record<string, Extension>;
+  proactiveExtensions: Set<string>;
+};
 type Resolved = { row: SessionRow; h: Harness; c: Conversation };
 
 const encodeCursor = (cursor: unknown) =>
@@ -146,11 +136,14 @@ export class Store {
   readonly models: MutableModels;
   readonly opened = new Map<string, Opened>();
   readonly errors = new Map<string, string>();
+  readonly packs: PackRegistry;
   readonly catalog: DatabaseSync;
   readonly startedAt = Date.now();
   shared!: SharedState;
   uid!: string;
   modelList: ModelInfo[] = [];
+  private proactiveExtensions?: (sessionId: string) => Record<string, Extension>;
+  private proactiveAgentLoads = new Map<string, Promise<AgentSummary>>();
   private unlockCatalog: () => void;
   private unlockShared?: () => void;
   private readonly credentials: SqliteCredentialStore;
@@ -178,15 +171,19 @@ export class Store {
   get startDirs() {
     return this.options.startDirs;
   }
+  async jevCredential(provider: JevCredentialProvider): Promise<string | undefined> {
+    const credential = await this.credentials.read(provider);
+    const key = credential?.type === "oauth" ? credential.access : credential?.key;
+    return typeof key === "string" && key.length > 0 ? key : undefined;
+  }
 
   private constructor(readonly options: StoreOptions) {
     mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
     this.credentials = new SqliteCredentialStore(join(options.dataDir, "auth", "credentials.sqlite"));
     this.models = createModels({ credentials: this.credentials });
+    for (const provider of builtinProviders()) this.models.setProvider(provider);
     if (options.provider === "faux") installFaux(this.models);
-    else {
-      for (const provider of builtinProviders()) this.models.setProvider(provider);
-    }
+    this.packs = new PackRegistry(join(options.dataDir, "packs"), options.dataDir, this);
     this.unlockCatalog = lockFile(`${this.catalogPath}.lock`);
     this.catalog = new DatabaseSync(this.catalogPath);
     this.catalog.exec(`PRAGMA journal_mode=WAL;
@@ -195,7 +192,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS requests(key TEXT PRIMARY KEY,route TEXT NOT NULL,status INTEGER NOT NULL,body TEXT NOT NULL,createdAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS session_spawns(key TEXT PRIMARY KEY,sessionId TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS session_compaction(sessionId TEXT PRIMARY KEY,settings TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS session_compaction(sessionId TEXT PRIMARY KEY,settings TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS proactive_agents(sessionId TEXT NOT NULL,role TEXT NOT NULL,agentId INTEGER NOT NULL,PRIMARY KEY(sessionId,role));`);
     const uid = this.catalog.prepare("SELECT value FROM meta WHERE key='device_uid'").get() as
       | { value: string }
       | undefined;
@@ -208,6 +206,7 @@ export class Store {
     const store = new Store({ ...options, dataDir: resolve(options.dataDir) });
     // Start dirs are where new sessions begin; create any that do not exist yet.
     await Promise.all(options.startDirs.map((dir) => mkdir(dir, { recursive: true }).catch(() => {})));
+      await store.packs.open();
     try {
       store.unlockShared = lockFile(`${store.sharedStatePath}.lock`);
       store.shared = await SharedState.open(store.sharedStatePath);
@@ -256,8 +255,12 @@ export class Store {
       defaultModel: this.defaultModel(),
       storage: { dataDir: this.options.dataDir, catalogPath: this.catalogPath, appStatePath: this.sharedStatePath },
       codeDir: CODE_DIR,
-      capabilities: ["events", "docs", "demo", "jobs"],
+      capabilities: ["events", "docs", "jobs", "packs"],
       jobs: JOB_DEFS,
+      packs: [
+        ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
+        ...this.packs.list(),
+      ],
     };
   }
 
@@ -270,40 +273,48 @@ export class Store {
   }
 
   private async loadModels(): Promise<ModelInfo[]> {
-    if (this.options.provider === "faux")
-      return fauxModels.map((m) => ({
-        id: m.id,
-        provider: "faux",
-        name: m.name,
-        tier: "T",
-        icon: "lab.png",
-        contextWindow: 128000,
-        reasoning: false,
-        cost: { input: 0, output: 0 },
-      }));
+    const faux =
+      this.options.provider === "faux"
+        ? fauxModels.map((m) => ({
+            id: m.id,
+            provider: "faux",
+            name: m.name,
+            tier: "T",
+            icon: "lab.png",
+            contextWindow: 128000,
+            reasoning: false,
+            cost: { input: 0, output: 0 },
+          }))
+        : [];
     const available = await this.models.getAvailable(undefined, { signal: AbortSignal.timeout(10000) });
-    return available.map((m) => {
-      const curated = m.provider === "openrouter" ? curatedModels.find((c) => c.id === m.id) : undefined;
-      return {
-        id: m.id,
-        provider: m.provider,
-        name: curated?.name ?? m.name,
-        tier: curated?.tier ?? (m.provider === "openai-codex" ? "Codex" : "T"),
-        icon: curated?.icon ?? (m.provider === "openai-codex" ? "openai.png" : "lab.png"),
-        contextWindow: m.contextWindow,
-        reasoning: m.reasoning,
-        cost: { input: m.cost.input, output: m.cost.output },
-      };
-    });
+    return [
+      ...faux,
+      ...available
+        .filter((m) => m.provider !== "faux")
+        .map((m) => {
+        const curated = m.provider === "openrouter" ? curatedModels.find((c) => c.id === m.id) : undefined;
+        return {
+          id: m.id,
+          provider: m.provider,
+          name: curated?.name ?? m.name,
+          tier: curated?.tier ?? (m.provider === "openai-codex" ? "Codex" : "T"),
+          icon: curated?.icon ?? (m.provider === "openai-codex" ? "openai.png" : "lab.png"),
+          contextWindow: m.contextWindow,
+          reasoning: m.reasoning,
+          cost: { input: m.cost.input, output: m.cost.output },
+        };
+      }),
+    ];
   }
 
   routedModel(model?: ModelRef): ModelRef {
-    if (this.options.provider === "faux") {
-      const id = fauxModels.some((m) => m.id === model?.modelId) ? model!.modelId : fauxModels[0].id;
-      return { provider: "faux", modelId: id };
+    if (model) {
+      const known =
+        model.provider === "faux"
+          ? this.options.provider === "faux" && fauxModels.some((m) => m.id === model.modelId)
+          : !!this.models.getModel(model.provider, model.modelId);
+      if (known) return { provider: model.provider, modelId: model.modelId };
     }
-    if (model && this.models.getModel(model.provider, model.modelId))
-      return { provider: model.provider, modelId: model.modelId };
     return { provider: this.options.provider, modelId: this.defaultModel() };
   }
 
@@ -384,6 +395,77 @@ export class Store {
     if (!h) throw new ApiFault("unavailable", this.errors.get(row.id) ?? `Session ${row.name} is unavailable`);
     return h;
   }
+  installProactiveExtensions(factory: (sessionId: string) => Record<string, Extension>) {
+    this.proactiveExtensions = factory;
+    for (const [sessionId, opened] of this.opened) this.installProactiveExtensionsFor(sessionId, opened);
+  }
+  removeProactiveExtensions() {
+    this.proactiveExtensions = undefined;
+    for (const opened of this.opened.values()) {
+      for (const name of opened.proactiveExtensions) {
+        const extension = opened.extensions[name];
+        if (extension) opened.registry.uninstall(extension);
+        delete opened.extensions[name];
+      }
+      opened.proactiveExtensions.clear();
+    }
+  }
+
+  private installProactiveExtensionsFor(sessionId: string, opened: Opened) {
+    const extensions = this.proactiveExtensions?.(sessionId) ?? {};
+    for (const [name, extension] of Object.entries(extensions)) {
+      opened.registry.install(extension);
+      opened.extensions[name] = extension;
+      opened.proactiveExtensions.add(name);
+    }
+  }
+
+  async ensureProactiveAgent(
+    row: SessionRow,
+    input: { role: string; name: string; extension: string; cwd?: string; instructions: string; onCanonical?: (agentId: number) => void | Promise<void> },
+  ) {
+    const key = `${row.id}:${input.role}`;
+    const pending = this.proactiveAgentLoads.get(key);
+    if (pending) return pending;
+    const load = this.createProactiveAgent(row, input).finally(() => this.proactiveAgentLoads.delete(key));
+    this.proactiveAgentLoads.set(key, load);
+    return load;
+  }
+
+  private async createProactiveAgent(
+    row: SessionRow,
+    input: { role: string; name: string; extension: string; cwd?: string; instructions: string; onCanonical?: (agentId: number) => void | Promise<void> },
+  ) {
+    const existing = this.catalog.prepare("SELECT agentId FROM proactive_agents WHERE sessionId=? AND role=?").get(row.id, input.role) as { agentId: number } | undefined;
+    const opened = this.opened.get(row.id);
+    if (!opened) throw new ApiFault("unavailable", `Session ${row.name} is unavailable`);
+    if (existing) {
+      const conversation = await opened.harness.conversation(existing.agentId as ConversationId, ctx);
+      if (!conversation) throw new ApiFault("unavailable", `Mapped proactive agent ${input.role} is missing; preserving its mapping`);
+      await input.onCanonical?.(existing.agentId);
+      return this.agentSummary(row, conversation);
+    }
+    const extension = opened.extensions[input.extension];
+    if (!extension || !opened.proactiveExtensions.has(input.extension))
+      throw new ApiFault("unavailable", `Proactive extension ${input.extension} is unavailable`);
+    const agent = await opened.harness.createConversation({
+      ownership: { kind: "ownerless" },
+      agent: {
+        model: this.routedModel({ provider: row.provider, modelId: row.model }),
+        cwd: input.cwd ?? row.cwd,
+        thinkingLevel: "low",
+        instructions: input.instructions,
+        extensions: [CodingTools, extension],
+      },
+    }, ctx);
+    this.catalog.prepare("INSERT INTO proactive_agents(sessionId,role,agentId) VALUES(?,?,?)").run(row.id, input.role, agent.id as number);
+    this.setAgentName(row, agent.id as number, input.name);
+    await input.onCanonical?.(agent.id as number);
+    this.notify();
+    return this.agentSummary(row, agent);
+  }
+
+
 
   /** `spawnKey` records which tool call created the session, in the same transaction as the session row. */
   async create(body: CreateSessionBody, spawnKey?: string): Promise<SessionSummary> {
@@ -504,8 +586,15 @@ export class Store {
       const playground = createPlayground(this.shared, row.id, this.spawnSession, jobs);
       registry.install(playground);
       // Custom extensions are installed but not selected: an agent turns them on in its own selection.
-      const addons = createAddons({ offline: this.options.provider === "faux" });
+      const addons = createAddons({
+        offline: this.options.provider === "faux",
+        resolveJevCredential: (provider) => this.jevCredential(provider),
+      });
       for (const extension of addons.list) registry.install(extension);
+      const proactiveExtensions = this.proactiveExtensions?.(row.id) ?? {};
+      for (const extension of Object.values(proactiveExtensions)) registry.install(extension);
+      const extensions: Record<string, Extension> = { playground, ...addons.all, ...proactiveExtensions };
+      const proactiveNames = new Set(Object.keys(proactiveExtensions));
       const harness = await Harness.open(
         await openNodeSqliteStorage(row.dbPath),
         {
@@ -517,7 +606,7 @@ export class Store {
             await tx.doc(JobRuns, c.id);
           },
           settings: {
-            extensions: [CodingTools, playground],
+            extensions: [CodingTools],
             // Read at every use, so a PATCH .../compaction applies from the next request.
             get compaction() {
               return compaction();
@@ -548,7 +637,7 @@ export class Store {
       row.model = rootModel.modelId;
       this.catalog.prepare("UPDATE sessions SET provider=?,model=? WHERE id=?").run(row.provider, row.model, row.id);
       const unsubscribe = harness.subscribeCommits(() => this.notify());
-      this.opened.set(row.id, { harness, unlock, unsubscribe, jobs, addons });
+      this.opened.set(row.id, { harness, unlock, unsubscribe, jobs, extensions, registry, proactiveExtensions: proactiveNames });
       this.errors.delete(row.id);
       if (create) harness.resume();
       return harness;
@@ -729,12 +818,14 @@ export class Store {
     const h = this.harness(row);
     const source = await this.resolveAgent(row.id, String(body.from ?? 1));
     const agent = await source.c.agent(ctx);
+    const managedRole = this.catalog.prepare("SELECT role FROM proactive_agents WHERE sessionId=? AND agentId=?")
+      .get(row.id, source.c.id as number) as { role: string } | undefined;
     const other = await h.createConversation(
       {
         ownership: { kind: "ownerless" },
         agent: {
           model: agent.model,
-          cwd: agent.cwd,
+          cwd: managedRole ? row.cwd : agent.cwd,
           thinkingLevel: agent.thinkingLevel,
           instructions: agent.instructions,
         },
@@ -752,7 +843,16 @@ export class Store {
     if (body.name !== undefined && typeof body.name !== "string") throw invalid("Invalid fork name");
     const fork = await c.fork(at as EntryId, { ownership: { kind: "ownerless" } }, ctx);
     const agent = await fork.agent(ctx);
-    await fork.configure({ model: this.routedModel(agent.model) }, ctx);
+    const managedRole = this.catalog.prepare("SELECT role FROM proactive_agents WHERE sessionId=? AND agentId=?")
+      .get(row.id, c.id as number) as { role: string } | undefined;
+    const opened = this.opened.get(row.id);
+    await fork.configure({
+      model: this.routedModel(agent.model),
+      ...(managedRole ? {
+        cwd: row.cwd,
+        extensions: agent.extensions.filter((extension) => !opened?.proactiveExtensions.has(extension.name)),
+      } : {}),
+    }, ctx);
     if (typeof body.name === "string" && body.name.trim()) this.setAgentName(row, fork.id as number, body.name);
     this.notify();
     return this.agentSummary(row, fork);
@@ -766,6 +866,8 @@ export class Store {
       throw invalid("instructions must be a string");
     let cwd: string | undefined;
     if (body.cwd !== undefined) {
+      if (this.catalog.prepare("SELECT 1 FROM proactive_agents WHERE sessionId=? AND agentId=? AND role LIKE 'incident:%'").get(row.id, c.id as number))
+        throw invalid("Incident agents must remain in their isolated worktree");
       if (typeof body.cwd !== "string") throw invalid("cwd must be a string");
       cwd = (await this.browse(body.cwd)).path;
     }
@@ -943,16 +1045,50 @@ export class Store {
   async extensionsOf(row: SessionRow, c: Conversation): Promise<AgentExtensions> {
     const active = new Set((await c.agent(ctx)).extensions.map((e) => e.name));
     const checked = (await this.harness(row).snapshot(PromptChecklist, c.id, ctx))?.enabled ?? [PROMPTS[0].id];
+    const infos = [
+      { name: PLAYGROUND_INFO.id, title: PLAYGROUND_INFO.title, description: PLAYGROUND_INFO.description, packId: "fleet-workspace" },
+      ...ADDON_INFO.map((info) => ({ ...info, packId: "fleet-agent-safety" })),
+    ];
     return {
-      builtIn: [...active].filter((name) => !ADDON_INFO.some((a) => a.name === name)),
-      extensions: ADDON_INFO.map((info) => ({
+      builtIn: [...active].filter((name) => !infos.some((info) => info.name === name)),
+      extensions: infos.map((info) => ({
         ...info,
         enabled: active.has(info.name),
         ...(info.name === "system-prompts"
           ? { prompts: PROMPTS.map(({ id, title, description, text }) => ({ id, title, description, text, enabled: checked.includes(id) })) }
           : {}),
       })),
+      packs: PACKS.map((pack) => {
+        const names = pack.components.extensions.map((extension) => extension.id);
+        const enabled = names.filter((name) => active.has(name)).length;
+        return {
+          id: pack.id,
+          version: pack.version,
+          active: names.length > 0 && enabled === names.length,
+          partial: enabled > 0 && enabled < names.length,
+        };
+      }),
     };
+  }
+
+  async setPack(row: SessionRow, c: Conversation, id: string, enabled: unknown) {
+    if (typeof enabled !== "boolean") throw invalid("enabled must be a boolean");
+    const pack = packById(id);
+    if (!pack) throw invalid(`Unknown pack ${id}. Known: ${PACKS.map((item) => item.id).join(", ")}`);
+    const opened = this.opened.get(row.id);
+    if (!opened) throw new ApiFault("unavailable", "Session is not open");
+    const definitions = pack.components.extensions.map(({ id: extensionId }) => {
+      const extension = opened.extensions[extensionId];
+      if (!extension) throw new ApiFault("unavailable", `${pack.title} is installed but ${extensionId} is unavailable`);
+      return extension;
+    });
+    const names = new Set(pack.components.extensions.map((extension) => extension.id));
+    const current = (await c.agent(ctx)).extensions;
+    const next = current.filter((extension) => !names.has(extension.name));
+    if (enabled) next.push(...definitions);
+    await c.configure({ extensions: next }, ctx);
+    this.notify();
+    return this.extensionsOf(row, c);
   }
 
   /** `{name, enabled}` edits the agent's extension selection; `{prompt, enabled}` edits its prompt checklist. */
@@ -960,13 +1096,22 @@ export class Store {
     if (typeof body.enabled !== "boolean") throw invalid("enabled must be a boolean");
     const enabled = body.enabled;
     if (typeof body.name === "string") {
-      const extension = this.opened.get(row.id)?.addons.all[body.name];
-      if (!extension) throw invalid(`Unknown extension ${body.name}. Known: ${ADDON_INFO.map((a) => a.name).join(", ")}`);
-      // An array is the agent's whole selection. An { add | remove } object would edit the host default instead and
-      // replace the previous edit, so turning one extension on would turn the other off.
-      const rank = (name: string) => ADDON_INFO.findIndex((a) => a.name === name);
+      const extension = this.opened.get(row.id)?.extensions[body.name];
+      if (this.opened.get(row.id)?.proactiveExtensions.has(body.name)) {
+        const managedRole = this.catalog.prepare("SELECT role FROM proactive_agents WHERE sessionId=? AND agentId=?")
+          .get(row.id, c.id as number) as { role: string } | undefined;
+        const expected = managedRole?.role === "ops-desk"
+          ? "proactive-ops-desk"
+          : managedRole?.role.startsWith("incident:")
+            ? "proactive-incident-agent"
+            : undefined;
+        if (!enabled || expected !== body.name)
+          throw invalid("Proactive extensions are assigned only to their managed agent");
+      }
+      if (!extension)
+        throw invalid(`Unknown extension ${body.name}. Known: ${Object.keys(this.opened.get(row.id)?.extensions ?? {}).join(", ")}`);
       const others = (await c.agent(ctx)).extensions.filter((e) => e.name !== extension.name);
-      const next = (enabled ? [...others, extension] : others).sort((a, b) => rank(a.name) - rank(b.name));
+      const next = enabled ? [...others, extension] : others;
       await c.configure({ extensions: next }, ctx);
     } else if (typeof body.prompt === "string") {
       const prompt = body.prompt;
@@ -1087,9 +1232,9 @@ export class Store {
     return { uid: this.uid, name: this.name, sessions, at: Date.now() };
   }
 
-  // ------------------------------------------------------------ demo extension
+  // -------------------------------------------------------------- shared state
 
-  async demoState(c: Conversation, body: Record<string, unknown>) {
+  async updateState(c: Conversation, body: Record<string, unknown>) {
     let change = body as unknown as StateChange;
     if (body.operation === undefined) {
       const { value } = await this.shared.snapshot();
@@ -1119,6 +1264,10 @@ export class Store {
   async startJob(row: SessionRow, h: Harness, c: Conversation, body: Record<string, unknown>) {
     const def = typeof body.job === "string" ? jobDef(body.job) : undefined;
     if (!def) throw invalid(`job must be one of ${JOB_DEFS.map((d) => d.id).join(", ")}`);
+    const pack = packById(def.packId);
+    const active = new Set((await c.agent(ctx)).extensions.map((extension) => extension.name));
+    if (!pack || !pack.components.extensions.every((extension) => active.has(extension.id)))
+      throw new ApiFault("conflict", `Enable the ${def.packId} pack in Extend before starting this job`);
     let input;
     try {
       input = resolveJobInput(def, body.input ?? {});

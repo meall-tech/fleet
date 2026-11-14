@@ -53,6 +53,7 @@ const readSecret = async (message: string): Promise<string> => {
     }
   };
   stdin.on("data", onData);
+  stdin.resume();
   return promise;
 };
 const interaction: AuthInteraction = {

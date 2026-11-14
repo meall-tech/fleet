@@ -126,6 +126,18 @@ test("hub: registry from YAML, monitoring, token-injecting proxy, guard, mux, of
       "streams only via mux",
     );
 
+
+    // Pack lifecycle writes require JSON, including the empty-body deactivate operation.
+    const noJsonPackWrite = await fetch(`${hub.base}/api/devices/box-a/v1/packs/not-installed/deactivate`, {
+      method: "POST",
+    });
+    assert.equal(noJsonPackWrite.status, 415);
+    const jsonPackWrite = await fetch(
+      `${hub.base}/api/devices/box-a/v1/packs/not-installed/deactivate`,
+      json({}),
+    );
+    assert.equal(jsonPackWrite.status, 404);
+    assert.equal((await jsonPackWrite.json()).error.code, "not_found");
     // Guard.
     const { request } = await import("node:http");
     const evil = await new Promise<number>((done) => {

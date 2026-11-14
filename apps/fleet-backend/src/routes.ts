@@ -2,10 +2,11 @@
 // unique name; agent refs are a numeric id, `main`, or a unique name.
 import { Router, type Request, type Response, type NextFunction } from "express";
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
-import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
 import { agentStream, deviceStream, sessionStream } from "./streams.js";
+import { PACKS } from "./packs.js";
 import { idempotent } from "./idempotency.js";
 import { invalid } from "./errors.js";
+import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
 
 type Async = (req: Request, res: Response) => Promise<unknown>;
 const route = (fn: Async) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
@@ -50,6 +51,35 @@ export function v1(store: Store) {
 
   // ---------------------------------------------------------- device
   r.get("/device", (_req, res) => res.json(store.deviceInfo()));
+  r.post("/packs/install", route(async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw invalid("Pack archive body must be application/zip");
+    res.status(201).json(await store.packs.install(req.body));
+  }));
+  r.get("/packs", (_req, res) => res.json([
+    ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
+    ...store.packs.list(),
+  ]));
+  r.post("/packs/:id/activate", route(async (req, res) => {
+    const id = param(req, "id");
+    await store.packs.activate(id);
+    res.json({ id, active: store.packs.isActive(id) });
+  }));
+  r.post("/packs/:id/deactivate", route(async (req, res) => {
+    const id = param(req, "id");
+    await store.packs.deactivate(id);
+    res.json({ id, active: store.packs.isActive(id) });
+  }));
+  r.delete("/packs/:id", route(async (req, res) => {
+    await store.packs.uninstall(param(req, "id"));
+    res.json({ id: param(req, "id"), uninstalled: true });
+  }));
+  r.get("/packs/:id/assets/*asset", route(async (req, res) => {
+    const asset = Array.isArray(req.params.asset) ? req.params.asset.join("/") : String(req.params.asset ?? "");
+    const body = await store.packs.asset(param(req, "id"), asset);
+    res.type(asset.endsWith(".js") ? "application/javascript" : asset.endsWith(".css") ? "text/css" : "application/octet-stream");
+    res.set("cache-control", "no-store").send(body);
+  }));
+
   r.get("/tree", route(async (_req, res) => res.json(await store.tree())));
   r.get("/events", (req, res, next) => {
     try {
@@ -157,6 +187,7 @@ export function v1(store: Store) {
   r.patch(`${a}/config`, route(async (req, res) => res.json(await store.configure(L(res).row, L(res).c, req.body ?? {}))));
   r.get(`${a}/extensions`, route(async (_req, res) => res.json(await store.extensionsOf(L(res).row, L(res).c))));
   r.patch(`${a}/extensions`, route(async (req, res) => res.json(await store.setExtension(L(res).row, L(res).c, req.body ?? {}))));
+  r.patch(`${a}/packs/:pack`, route(async (req, res) => res.json(await store.setPack(L(res).row, L(res).c, param(req, "pack"), req.body?.enabled))));
   r.post(`${a}/compact`, route(async (req, res) => res.json(await store.compact(L(res).c, req.body?.instructions))));
   r.post(`${a}/reset`, route(async (req, res) => res.json(await store.reset(L(res).c, req.body?.note))));
   r.get(
@@ -166,17 +197,20 @@ export function v1(store: Store) {
       res.json({ kind, value: await store.agentDoc(L(res).h, L(res).c, kind) });
     }),
   );
+  r.post(`${a}/state`, route(async (req, res) => res.json(await store.updateState(L(res).c, req.body ?? {}))));
 
-  // ---------------------------------------------------------- demo extension
-  r.post(`${a}/demo/state`, route(async (req, res) => res.json(await store.demoState(L(res).c, req.body ?? {}))));
+  // --------------------------------------------------------------- durable jobs
+  r.get(`${a}/jobs`, (_req, res) => res.json(store.deviceInfo().jobs ?? []));
   r.post(
-    `${a}/demo/jobs`,
+    `${a}/jobs`,
+    create,
     route(async (req, res) => res.status(201).json(await store.startJob(L(res).row, L(res).h, L(res).c, req.body ?? {}))),
   );
   r.post(
-    `${a}/demo/jobs/:taskId/approval`,
+    `${a}/jobs/:taskId/approval`,
     route(async (req, res) => res.json(await store.approveJob(L(res).c, int(req.params.taskId, "taskId"), req.body?.approved))),
   );
 
+  r.use((req, res, next) => { void store.packs.dispatch(req, res, next); });
   return r;
 }

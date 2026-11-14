@@ -1,0 +1,563 @@
+import { EventEmitter } from "node:events";
+import type { Store } from "./store.js";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { SessionRow } from "./store.js";
+import { askJev, type JevCredentialResolver } from "./jev.js";
+import { ApiFault, invalid, notFound } from "./errors.js";
+import { IncidentReviewCards, ProactiveHarness, incidentPlaybook, type OpsIncident } from "./proactive-harness.js";
+
+export type LogEntry = {
+  insertId: string;
+  timestamp: string;
+  severity: string;
+  resource: { type: string; labels: Record<string, string> };
+  httpRequest?: { requestMethod?: string; requestUrl?: string; status?: number; latency?: string };
+  jsonPayload?: Record<string, unknown> & { message?: string };
+  labels?: Record<string, string>;
+};
+type Decision = "normal" | "suspicious" | "incident";
+type Verdict = {
+  logId: number;
+  status: string;
+  fingerprint: string;
+  decision?: Decision;
+  probability?: number;
+  probabilities?: Record<string, number>;
+  impact?: number;
+  model?: string;
+  error?: string;
+  judgedAt: number;
+};
+type StreamRow = {
+  id: number;
+  ts: string;
+  severity: string;
+  service: string;
+  revision: string;
+  method: string | null;
+  route: string | null;
+  status: number | null;
+  latencyMs: number | null;
+  message: string;
+  errorType: string | null;
+  entry: LogEntry;
+  verdict?: Verdict;
+};
+type Trigger = { fingerprint: string; decision: Decision; logIds: number[] };
+type Ask = typeof askJev;
+const QUESTIONS = {
+  verdict: {
+    type: "choice" as const,
+    instructions: "Classify this production log from Lumen Market for an on-call engineer.",
+    criteria: {
+      normal: "Routine expected output or expected client failures.",
+      suspicious: "Unusual warning, slow query, or recoverable upstream issue.",
+      incident: "Our code is failing real customers: exceptions, data loss, or core-flow 5xx.",
+    },
+  },
+  impact: { type: "noul" as const, instructions: "Score customer impact from 0 (none) to 1 (severe)." },
+};
+const SEVERITIES = new Set(["DEBUG", "INFO", "NOTICE", "WARNING", "ERROR", "CRITICAL"]);
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const clipped = (value: string, max: number) => value.length > max ? value.slice(0, max) : value;
+
+export class ProactiveOps extends EventEmitter {
+  private readonly db: DatabaseSync;
+  private jevAvailable = false;
+  private readonly ask: Ask;
+  private readonly inflight = new Set<Promise<void>>();
+  private readonly triggering = new Set<string>();
+  private closedState = false;
+  private opsHarness?: ProactiveHarness;
+  private pollTimer?: NodeJS.Timeout;
+  private demoTimer?: NodeJS.Timeout;
+  private running = false;
+  private cursor = 0;
+  private activeJudgments = 0;
+  private queue: StreamRow[] = [];
+  private demoSequence = Date.now();
+
+  private constructor(
+    private readonly store: Store,
+    dataDir: string,
+    ask: Ask,
+    private readonly resolveJevCredential: JevCredentialResolver,
+  ) {
+    super();
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    this.db = new DatabaseSync(join(dataDir, "proactive-ops.sqlite"));
+    this.db.exec(`
+      PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS logs(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, insert_id TEXT NOT NULL UNIQUE, ts TEXT NOT NULL,
+        severity TEXT NOT NULL, service TEXT NOT NULL, revision TEXT NOT NULL, method TEXT, route TEXT,
+        status INTEGER, latency_ms INTEGER, message TEXT NOT NULL, error_type TEXT, entry TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS verdicts(
+        log_id INTEGER PRIMARY KEY, status TEXT NOT NULL, fingerprint TEXT NOT NULL, decision TEXT,
+        probability REAL, probabilities TEXT, impact REAL, model TEXT, error TEXT, judged_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS incidents(id TEXT PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS managed_incident_agents(session_id TEXT NOT NULL, agent_id INTEGER NOT NULL, incident_id TEXT NOT NULL REFERENCES incidents(id), PRIMARY KEY(session_id,agent_id));
+      CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
+    `);
+    this.ask = ask;
+  }
+
+  static async open(store: Store, dataDir: string, ask: Ask = askJev, templateDir = resolve(import.meta.dirname, "../../proactive-dpi-demo/mock-repo-template")) {
+    const service = new ProactiveOps(store, dataDir, ask, (provider) => store.jevCredential(provider));
+    try {
+      service.jevAvailable = await service.hasJevCredentials();
+      service.opsHarness = await ProactiveHarness.open(store, dataDir, service, templateDir);
+      if (service.enabled && service.jevAvailable) service.start();
+      return service;
+    } catch (error) {
+      service.db.close();
+      throw error;
+    }
+  }
+
+  get enabled() {
+    const setting = this.db.prepare("SELECT value FROM settings WHERE key='enabled'").get() as { value: string } | undefined;
+    return setting?.value === "1";
+  }
+
+  private async hasJevCredentials() {
+    return Boolean(
+      process.env.TYPESAFE_API_KEY ||
+      process.env.OPENROUTER_API_KEY ||
+      (await this.resolveJevCredential("typesafe")) ||
+      (await this.resolveJevCredential("openrouter")),
+    );
+  }
+  private setEnabled(enabled: boolean) {
+    this.db.prepare("INSERT INTO settings(key,value) VALUES('enabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(enabled ? "1" : "0");
+  }
+
+  async activate(value: unknown) {
+    if (typeof value !== "boolean") throw invalid("enabled must be a boolean");
+    if (value) {
+      this.jevAvailable = await this.hasJevCredentials();
+      if (!this.jevAvailable) {
+        this.setEnabled(false);
+        this.stop();
+        this.emit("state");
+        throw new ApiFault(
+          "unavailable",
+          "Jev needs a Typesafe or OpenRouter API key/provider credential (API key or OAuth).",
+        );
+      }
+    }
+    this.setEnabled(value);
+    if (value) this.start();
+    else {
+      this.stop();
+      await Promise.allSettled(this.inflight);
+    }
+    this.emit("state");
+    return this.snapshot();
+  }
+
+  private start() {
+    if (this.running) return;
+    this.running = true;
+    const judged = (this.db.prepare("SELECT COALESCE(MAX(log_id),0) AS id FROM verdicts").get() as { id: number }).id;
+    this.cursor = Math.max(0, judged - 500);
+    this.pollTimer = setInterval(() => this.poll(), 300);
+    this.pollTimer.unref();
+    this.demoTimer = setInterval(() => this.emitDemoLog(), 2500);
+    this.demoTimer.unref();
+    this.poll();
+  }
+
+  private stop() {
+    clearInterval(this.pollTimer);
+    clearInterval(this.demoTimer);
+    this.pollTimer = undefined;
+    this.demoTimer = undefined;
+    this.running = false;
+    this.queue = [];
+  }
+
+  private emitDemoLog() {
+    const sequence = ++this.demoSequence;
+    const failed = sequence % 7 >= 4;
+    const entry: LogEntry = {
+      insertId: `fleet-demo-${sequence}`,
+      timestamp: new Date().toISOString(),
+      severity: failed ? "ERROR" : "INFO",
+      resource: { type: "cloud_run_revision", labels: { service_name: "lumen-checkout", revision_name: "demo-r1" } },
+      httpRequest: { requestMethod: "POST", requestUrl: "/checkout", status: failed ? 500 : 200 },
+      jsonPayload: { message: failed ? "checkout database exception during payment" : "checkout completed", ...(failed ? { errorType: "DatabaseUnavailable" } : {}) },
+    };
+    void this.ingest([entry]).catch((error) => console.error("[proactive demo source]", error));
+  }
+
+  private poll() {
+    if (!this.running) return;
+    const rows = this.db.prepare(`
+      SELECT l.* FROM logs l LEFT JOIN verdicts v ON v.log_id=l.id
+      WHERE l.id>? AND v.log_id IS NULL ORDER BY l.id LIMIT 100
+    `).all(this.cursor) as Record<string, unknown>[];
+    for (const record of rows) {
+      const row = this.toRow(record);
+      this.cursor = row.id;
+      this.emit("log", row);
+      if (Date.now() - Date.parse(row.ts) > 15 * 60_000) this.record(row, { status: "skipped", error: "Older than backlog window" });
+      else this.queue.push(row);
+    }
+    this.pump();
+  }
+
+  private pump() {
+    while (this.running && this.activeJudgments < 3 && this.queue.length) {
+      const row = this.queue.shift()!;
+      this.activeJudgments++;
+      const task = this.judge(row).finally(() => {
+        this.activeJudgments--;
+        this.inflight.delete(task);
+        this.pump();
+      });
+      this.inflight.add(task);
+    }
+  }
+
+  private toRow(record: Record<string, unknown>): StreamRow {
+    return {
+      id: Number(record.id), ts: String(record.ts), severity: String(record.severity), service: String(record.service),
+      revision: String(record.revision), method: record.method as string | null, route: record.route as string | null,
+      status: record.status as number | null, latencyMs: record.latency_ms as number | null,
+      message: String(record.message), errorType: record.error_type as string | null,
+      entry: JSON.parse(String(record.entry)) as LogEntry,
+    };
+  }
+
+  private fingerprint(row: StreamRow) {
+    const kind = row.errorType ?? (row.status !== null && row.status >= 400
+      ? `HTTP ${row.status}`
+      : row.message.replace(/\b(sku|order|user|cart|key|client|category)=\S+/g, "$1=*").replace(/\d+/g, "#").slice(0, 64));
+    return [row.service, row.method ? `${row.method} ${row.route}` : null, kind].filter(Boolean).join(" · ");
+  }
+
+  private record(row: StreamRow, fields: Partial<Verdict>) {
+    const verdict: Verdict = { logId: row.id, status: "judged", fingerprint: this.fingerprint(row), judgedAt: Date.now(), ...fields };
+    this.db.prepare(`
+      INSERT OR REPLACE INTO verdicts(log_id,status,fingerprint,decision,probability,probabilities,impact,model,error,judged_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)
+    `).run(row.id, verdict.status, verdict.fingerprint, verdict.decision ?? null, verdict.probability ?? null,
+      verdict.probabilities ? JSON.stringify(verdict.probabilities) : null, verdict.impact ?? null,
+      verdict.model ?? null, verdict.error ?? null, verdict.judgedAt);
+    this.emit("verdict", verdict);
+    return verdict;
+  }
+
+  private async judge(row: StreamRow) {
+    try {
+      const answers = await this.ask({
+        service: row.service, severity: row.severity, revision: row.revision, method: row.method,
+        route: row.route, status: row.status, message: row.message,
+        jsonPayload: row.entry.jsonPayload ?? { message: row.message },
+      }, QUESTIONS, undefined, this.resolveJevCredential);
+      const answer = answers.verdict as { choice: string; confidence: number; probabilities: Record<string, number> };
+      const impact = answers.impact as { noul: number };
+      const verdict = this.record(row, {
+        decision: answer.choice as Decision,
+        probability: answer.probabilities[answer.choice] ?? answer.confidence,
+        probabilities: answer.probabilities,
+        impact: impact.noul,
+      });
+      await this.evaluate(verdict);
+    } catch (error) {
+      if (!this.closed) this.record(row, { status: "error", error: clipped(error instanceof Error ? error.message : String(error), 500) });
+    }
+  }
+
+  private async evaluate(verdict: Verdict) {
+    if (!this.running || !verdict.decision || verdict.decision === "normal" ||
+      (verdict.decision === "incident" && (verdict.probability ?? 0) < 0.6) || this.triggering.has(verdict.fingerprint)) return;
+    const threshold = verdict.decision === "incident" ? 3 : 5;
+    const since = new Date(Date.now() - 5 * 60_000).toISOString();
+    const hits = this.db.prepare(`
+      SELECT l.id FROM logs l JOIN verdicts v ON v.log_id=l.id
+      WHERE v.fingerprint=? AND v.decision=? AND l.ts>=? ORDER BY l.id DESC LIMIT 100
+    `).all(verdict.fingerprint, verdict.decision, since) as { id: number }[];
+    if (hits.length < threshold) return;
+    this.triggering.add(verdict.fingerprint);
+    try { await this.openIncident({ fingerprint: verdict.fingerprint, decision: verdict.decision, logIds: hits.map((hit) => hit.id) }); }
+    finally { this.triggering.delete(verdict.fingerprint); }
+  }
+
+  async openIncident(trigger: Trigger) {
+    if (this.db.prepare("SELECT 1 FROM incidents WHERE fingerprint=?").get(trigger.fingerprint)) return;
+    const logIds = trigger.logIds.slice(-12);
+    const rows = this.db.prepare(`SELECT * FROM logs WHERE id IN (${logIds.map(() => "?").join(",")}) ORDER BY id`).all(...logIds) as Record<string, unknown>[];
+    const latest = this.toRow(rows.at(-1)!);
+    const first = this.toRow(rows[0]);
+    const seq = this.nextIncidentSequence();
+    const id = `INC-${String(seq).padStart(4, "0")}`;
+    const branch = `incident/${id.toLowerCase()}`;
+    const worktree = join(this.opsHarness!.worktrees, id.toLowerCase());
+    const title = `${latest.service}${latest.route ? ` ${latest.method} ${latest.route}` : ""}: ${latest.errorType ?? `HTTP ${latest.status ?? "anomaly"}`} ${trigger.decision} events`;
+    const now = Date.now();
+    const incident: OpsIncident = {
+      id, title, fingerprint: trigger.fingerprint, service: latest.service, status: "starting",
+      summary: `Jev labeled ${logIds.length} rows ${trigger.decision}. Waiting for a session to start the managed incident agent.`,
+      conversationId: null, branch, worktree, revision: latest.revision, openedAt: now, updatedAt: now,
+      timeline: [{ at: now, status: "starting", summary: `Opened by the watcher: ${trigger.fingerprint}` }],
+      report: { rootCause: null, fix: null, tests: null, commit: null, diffStat: null, deployedRevision: null },
+      trigger: trigger.decision,
+      evidence: { logIds, firstSeen: first.ts, revision: latest.revision, commit: null },
+      deploy: { status: "not_requested", updatedAt: now },
+    };
+    incident.summary += ` Evidence ${first.ts}–${latest.ts}; ${logIds.length} log rows.`;
+    this.saveIncident(incident);
+  }
+
+  private nextIncidentSequence() {
+    const previous = Number((this.db.prepare("SELECT value FROM settings WHERE key='incident_seq'").get() as { value: string } | undefined)?.value ?? 0);
+    const next = previous + 1;
+    this.db.prepare("INSERT INTO settings(key,value) VALUES('incident_seq',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(next));
+    return next;
+  }
+
+  async ingest(entries: unknown) {
+    if (!Array.isArray(entries) || entries.length < 1 || entries.length > 100) throw invalid("entries must contain 1 to 100 log entries");
+    const insert = this.db.prepare(`
+      INSERT OR IGNORE INTO logs(insert_id,ts,severity,service,revision,method,route,status,latency_ms,message,error_type,entry)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+    `);
+    let accepted = 0;
+    this.db.exec("BEGIN");
+    try {
+      for (const raw of entries) {
+        if (!isObject(raw) || typeof raw.insertId !== "string" || !raw.insertId || raw.insertId.length > 200 ||
+          typeof raw.timestamp !== "string" || !Number.isFinite(Date.parse(raw.timestamp)) ||
+          typeof raw.severity !== "string" || !SEVERITIES.has(raw.severity) ||
+          !isObject(raw.resource) || typeof raw.resource.type !== "string" || !isObject(raw.resource.labels) ||
+          (raw.jsonPayload !== undefined && !isObject(raw.jsonPayload)) || (raw.labels !== undefined && !isObject(raw.labels)) ||
+          (raw.httpRequest !== undefined && !isObject(raw.httpRequest)) || (JSON.stringify(raw) ?? "").length > 32_000)
+          throw invalid("Each entry must be a bounded log entry with insertId, timestamp, severity, resource.labels, and object payloads");
+        const entry = raw as unknown as LogEntry;
+        const request = entry.httpRequest;
+        if ((request?.requestMethod !== undefined && typeof request.requestMethod !== "string") ||
+          (request?.requestUrl !== undefined && typeof request.requestUrl !== "string") ||
+          (request?.status !== undefined && (!Number.isSafeInteger(request.status) || request.status < 100 || request.status > 599)) ||
+          (entry.jsonPayload?.message !== undefined && typeof entry.jsonPayload.message !== "string"))
+          throw invalid("Log message or HTTP request fields have an invalid shape");
+        const labels = entry.resource.labels;
+        const result = insert.run(entry.insertId, entry.timestamp, entry.severity,
+          clipped(String(labels.service_name ?? labels.service ?? "unknown"), 200),
+          clipped(String(labels.revision_name ?? labels.revision ?? "unknown"), 200),
+          request?.requestMethod ? clipped(request.requestMethod, 20) : null,
+          request?.requestUrl ? clipped(request.requestUrl, 500) : null,
+          request?.status ?? null, null, clipped(String(entry.jsonPayload?.message ?? ""), 4000),
+          typeof entry.jsonPayload?.errorType === "string" ? clipped(entry.jsonPayload.errorType, 200) : null,
+          JSON.stringify(entry));
+        accepted += Number(result.changes);
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    this.db.exec(`
+      DELETE FROM verdicts WHERE log_id <= (SELECT COALESCE(MAX(id),0)-5000 FROM logs);
+      DELETE FROM logs WHERE id <= (SELECT COALESCE(MAX(id),0)-5000 FROM logs);
+    `);
+    this.poll();
+    return { accepted };
+  }
+
+  incidentRecords() {
+    return (this.db.prepare("SELECT value FROM incidents ORDER BY rowid DESC").all() as { value: string }[])
+      .map((row) => JSON.parse(row.value) as OpsIncident);
+  }
+
+  incident(id: string) {
+    const incident = this.incidentRecords().find((item) => item.id === id);
+    if (!incident) throw notFound(`No incident ${id}`);
+    return incident;
+  }
+
+  incidentByConversation(conversationId: number) {
+    const incident = this.incidentRecords().find((item) => item.conversationId === conversationId);
+    if (!incident) throw notFound("This durable conversation does not own an incident");
+    return incident;
+  }
+
+  bindManagedIncidentAgent(sessionId: string, agentId: number, incidentId: string) {
+    const existing = this.db.prepare("SELECT incident_id FROM managed_incident_agents WHERE session_id=? AND agent_id=?").get(sessionId, agentId) as { incident_id: string } | undefined;
+    if (existing && existing.incident_id !== incidentId)
+      throw new ApiFault("conflict", "Agent is already mapped to a different incident");
+    this.db.prepare("INSERT OR IGNORE INTO managed_incident_agents(session_id,agent_id,incident_id) VALUES(?,?,?)")
+      .run(sessionId, agentId, incidentId);
+  }
+
+  managedIncidentForAgent(sessionId: string, agentId: number) {
+    const row = this.db.prepare("SELECT incident_id FROM managed_incident_agents WHERE session_id=? AND agent_id=?").get(sessionId, agentId) as { incident_id: string } | undefined;
+    return row ? this.incident(row.incident_id) : undefined;
+  }
+  managedAgentForIncident(sessionId: string, incidentId: string) {
+    const row = this.db.prepare("SELECT agent_id FROM managed_incident_agents WHERE session_id=? AND incident_id=?").get(sessionId, incidentId) as { agent_id: number } | undefined;
+    return row?.agent_id;
+  }
+
+  saveIncident(incident: OpsIncident) {
+    this.db.prepare("INSERT INTO incidents(id,fingerprint,value) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value")
+      .run(incident.id, incident.fingerprint, JSON.stringify(incident));
+    this.emit("incident", incident);
+  }
+
+  queryLogs(raw: Record<string, unknown>) {
+    const limit = Number.isSafeInteger(raw.limit) ? Math.max(1, Math.min(100, Number(raw.limit))) : 30;
+    const since = new Date(Date.now() - Math.max(1, Math.min(1440, Number(raw.since_minutes) || 30)) * 60_000).toISOString();
+    const rows = this.db.prepare(`
+      SELECT l.*,v.status AS v_status,v.decision AS v_decision,v.probability AS v_probability,v.fingerprint AS v_fingerprint,v.error AS v_error
+      FROM logs l LEFT JOIN verdicts v ON v.log_id=l.id
+      WHERE l.ts>=? AND (?='' OR l.service=?) AND (?='' OR l.route=?) AND (?=0 OR l.status=?)
+        AND (?='' OR l.revision=?) AND (?='' OR l.message LIKE '%' || ? || '%') AND (?='' OR v.decision=?)
+      ORDER BY l.id DESC LIMIT ?
+    `).all(since, String(raw.service ?? ""), String(raw.service ?? ""), String(raw.route ?? ""), String(raw.route ?? ""),
+      Number(raw.status ?? 0), Number(raw.status ?? 0), String(raw.revision ?? ""), String(raw.revision ?? ""),
+      String(raw.text ?? ""), String(raw.text ?? ""), String(raw.jev ?? ""), String(raw.jev ?? ""), limit) as Record<string, unknown>[];
+    return rows.map((record) => {
+      const row = this.toRow(record);
+      if (record.v_status) row.verdict = { logId: row.id, status: String(record.v_status), fingerprint: String(record.v_fingerprint), decision: record.v_decision as Decision | undefined, probability: record.v_probability as number | undefined, error: record.v_error as string | undefined, judgedAt: 0 };
+      return raw.full === true ? row : { ...row, entry: undefined };
+    });
+  }
+
+  logSummary(raw: Record<string, unknown>) {
+    const sinceMinutes = Math.max(1, Math.min(1440, Number(raw.since_minutes) || 15));
+    const since = new Date(Date.now() - sinceMinutes * 60_000).toISOString();
+    const service = String(raw.service ?? "");
+    const rows = this.db.prepare(`
+      SELECT COUNT(*) AS rows, SUM(CASE WHEN l.status>=500 THEN 1 ELSE 0 END) AS errors,
+        SUM(CASE WHEN v.decision='incident' THEN 1 ELSE 0 END) AS incidents,
+        SUM(CASE WHEN v.decision='suspicious' THEN 1 ELSE 0 END) AS suspicious
+      FROM logs l LEFT JOIN verdicts v ON v.log_id=l.id WHERE l.ts>=? AND (?='' OR l.service=?)
+    `).get(since, service, service) as { rows: number; errors: number; incidents: number; suspicious: number };
+    const revisions = this.db.prepare(`SELECT revision,COUNT(*) AS rows FROM logs WHERE ts>=? AND (?='' OR service=?) GROUP BY revision ORDER BY rows DESC`)
+      .all(since, service, service);
+    const fingerprints = this.db.prepare(`SELECT fingerprint,COUNT(*) AS rows FROM verdicts v JOIN logs l ON l.id=v.log_id WHERE l.ts>=? AND v.decision!='normal' GROUP BY fingerprint ORDER BY rows DESC LIMIT 20`)
+      .all(since);
+    return JSON.stringify({ sinceMinutes, service: service || null, ...rows, revisions, fingerprints }, null, 2);
+  }
+
+  snapshot() {
+    const records = this.db.prepare(`
+      SELECT l.*,v.status AS v_status,v.fingerprint AS v_fingerprint,v.decision AS v_decision,
+        v.probability AS v_probability,v.probabilities AS v_probabilities,v.impact AS v_impact,
+        v.model AS v_model,v.error AS v_error,v.judged_at AS v_judged_at
+      FROM logs l LEFT JOIN verdicts v ON v.log_id=l.id ORDER BY l.id DESC LIMIT 200
+    `).all() as Record<string, unknown>[];
+    const missingAuth = !this.jevAvailable;
+    return {
+      enabled: this.enabled,
+      status: this.enabled && missingAuth ? "error" : this.enabled ? "active" : missingAuth ? "missing_jev_credentials" : "inactive",
+      ...(missingAuth ? { error: "Jev needs a Typesafe or OpenRouter API key/provider credential (API key or OAuth)." } : {}),
+      logs: records.reverse().map((record) => {
+        const row = this.toRow(record);
+        if (record.v_status) row.verdict = {
+          logId: row.id, status: String(record.v_status), fingerprint: String(record.v_fingerprint),
+          decision: record.v_decision as Decision | undefined, probability: record.v_probability as number | undefined,
+          probabilities: record.v_probabilities ? JSON.parse(String(record.v_probabilities)) : undefined,
+          impact: record.v_impact as number | undefined, model: record.v_model as string | undefined,
+          error: record.v_error as string | undefined, judgedAt: Number(record.v_judged_at),
+        };
+        return row;
+      }),
+      incidents: this.incidentRecords(),
+    };
+  }
+
+
+  async requestDeploy(incidentId: string, summary: string) {
+    const incident = this.incident(incidentId);
+    if (!incident.report.commit) throw new ApiFault("conflict", "Incident has no reviewed commit");
+    if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
+    return this.opsHarness.requestDeploy(incidentId, incident.report.commit, summary);
+  }
+  async decide(id: string, approved: unknown, note?: unknown) {
+    if (typeof approved !== "boolean" || (note !== undefined && typeof note !== "string")) throw invalid("approved must be boolean and note must be a string");
+    if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
+    return this.opsHarness.decide(id, approved, typeof note === "string" ? clipped(note, 2000) : null);
+  }
+  async decideManaged(row: SessionRow, incidentId: string, approved: unknown, note?: unknown) {
+    if (typeof approved !== "boolean" || (note !== undefined && typeof note !== "string"))
+      throw invalid("approved must be a boolean and note must be a string");
+    const agentId = this.managedAgentForIncident(row.id, incidentId);
+    if (agentId === undefined) throw new ApiFault("conflict", "No incident agent exists in this session");
+    if (!this.managedIncidentForAgent(row.id, agentId)) throw new ApiFault("conflict", "Incident agent ownership is invalid");
+    if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
+    return this.opsHarness.decideManaged(row, incidentId, approved, typeof note === "string" ? clipped(note, 2000) : null);
+  }
+  async ensureAgent(row: SessionRow, request: { kind: "ops-desk" } | { kind: "incident"; incidentId: string }) {
+    if (request.kind === "ops-desk") {
+      return this.store.ensureProactiveAgent(row, {
+        role: "ops-desk",
+        name: "Proactive Ops Desk",
+        extension: "proactive-ops-desk",
+        instructions: "You are the Fleet Ops desk for the Lumen Market mock service. Use the proactive tools to answer the on-call engineer. You do not edit code or deploy.",
+      });
+    }
+    if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
+    const incident = this.incident(request.incidentId);
+    this.opsHarness.prepareIncidentWorktree(incident);
+    return this.store.ensureProactiveAgent(row, {
+      role: `incident:${incident.id}`,
+      name: `Incident ${incident.id}`,
+      extension: "proactive-incident-agent",
+      cwd: incident.worktree,
+      instructions: `Investigate ${incident.id}: ${incident.title}. Work only in isolated worktree ${incident.worktree} on branch ${incident.branch}. Never push, merge, rebase, switch branches, alter worktrees, or deploy externally. Deployment is simulated and approval-gated.`,
+      onCanonical: async (agentId: number) => {
+        this.bindManagedIncidentAgent(row.id, agentId, incident.id);
+        const agent = await this.store.harness(row).conversation(agentId as never, ctx);
+        if (!agent) throw new ApiFault("unavailable", `Managed incident agent ${agentId} is unavailable`);
+        await agent.submit({
+          type: "input",
+          content: incidentPlaybook(incident),
+          requestId: `managed-incident-${row.id}-${incident.id}-brief`,
+          whenBusy: "followUp",
+        }, ctx);
+        if (incident.report.commit) {
+          const cardKey = `${incident.id}:${incident.report.commit}`;
+          await agent.commit(async (tx) => {
+            const cards = await tx.doc(IncidentReviewCards);
+            if (cards.items[cardKey]) return;
+            cards.items[cardKey] = true;
+            await tx.appendEntry(agent.id, {
+              kind: "fleet.proactive.incident-review",
+              data: {
+                incidentId: incident.id, title: incident.title, service: incident.service, branch: incident.branch,
+                commit: incident.report.commit, summary: incident.summary, rootCause: incident.report.rootCause,
+                fix: incident.report.fix, tests: incident.report.tests, diffStat: incident.report.diffStat,
+                text: `Review ${incident.id} · ${incident.title}`,
+              },
+            });
+          }, ctx);
+        }
+      },
+    });
+  }
+
+
+  review(id: string) {
+    if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
+    return this.opsHarness.review(id);
+  }
+
+  private get closed() { return this.closedState; }
+  async close() {
+    if (this.closedState) return;
+    this.stop();
+    await Promise.allSettled(this.inflight);
+    await this.opsHarness?.close();
+    this.closedState = true;
+    this.db.close();
+  }
+}

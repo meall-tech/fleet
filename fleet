@@ -19,6 +19,7 @@ Usage: fleet COMMAND
   device add|start|edit|remove ...
   network export|import ...  Encrypted portable network bundle
   core login|providers|status TARGET ...
+  core pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID]
 EOF
 }
 
@@ -76,6 +77,16 @@ case "${1:-}" in
     auth=${5:-}
     [ -n "$target" ] || { usage >&2; exit 2; }
     case "$action" in
+      pack)
+        shift 2
+        if [ ! -x "$ROOT/apps/fleet-sdk/node_modules/.bin/tsx" ]; then
+          printf 'Fleet network tools are not installed. Run: ./fleet setup network\n' >&2
+          exit 1
+        fi
+        export FLEET_INVOKE_DIR=$PWD
+        cd "$ROOT/apps/fleet-sdk"
+        exec npm run net -- pack "$@"
+        ;;
       login)
         [ -n "$provider" ] || { echo "Usage: fleet core login TARGET PROVIDER [oauth|api_key]" >&2; exit 2; }
         case "$provider" in

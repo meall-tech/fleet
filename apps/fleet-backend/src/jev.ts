@@ -6,6 +6,8 @@ export type JevQuestion =
 export type JevAnswer =
   | { type: "noul"; noul: number }
   | { type: "choice"; choice: string; confidence: number; probabilities: Record<string, number> };
+export type JevCredentialProvider = "typesafe" | "openrouter";
+export type JevCredentialResolver = (provider: JevCredentialProvider) => Promise<string | undefined>;
 
 const RETRY = new Set([429, 502, 503, 529]);
 
@@ -13,13 +15,16 @@ export async function askJev(
   state: unknown,
   questions: Record<string, JevQuestion>,
   signal?: AbortSignal,
+  resolveCredential?: JevCredentialResolver,
 ): Promise<Record<string, JevAnswer>> {
-  const [endpoint, key, model] = process.env.TYPESAFE_API_KEY
-    ? ["https://api.typesafe.ai/v1/systemone", process.env.TYPESAFE_API_KEY, "jev-latest"]
-    : process.env.OPENROUTER_API_KEY
-      ? ["https://openrouter.ai/api/alpha/decisions", process.env.OPENROUTER_API_KEY, "~typesafe/jev-latest"]
+  const typesafeKey = process.env.TYPESAFE_API_KEY || (await resolveCredential?.("typesafe"));
+  const openrouterKey = process.env.OPENROUTER_API_KEY || (await resolveCredential?.("openrouter"));
+  const [endpoint, key, model] = typesafeKey
+    ? ["https://api.typesafe.ai/v1/systemone", typesafeKey, "jev-latest"]
+    : openrouterKey
+      ? ["https://openrouter.ai/api/alpha/decisions", openrouterKey, "~typesafe/jev-latest"]
       : [];
-  if (!endpoint) throw Error("Jev needs TYPESAFE_API_KEY or OPENROUTER_API_KEY");
+  if (!endpoint) throw Error("Jev needs a TypeSafe/OpenRouter API key or provider credential");
   const body = JSON.stringify({ model, state, questions });
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(endpoint, {

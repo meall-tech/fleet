@@ -22,6 +22,25 @@ The repository is private and source-distributed. It currently has a shell launc
 
 Supported device kinds: `local`, `ssh`, `exe-dev`, `docker`, and `url`. New local, SSH, exe.dev, and Docker devices are provisioned and started by Fleet. A URL device attaches to an already-running core; Fleet does not install or update URL-only devices.
 
+## Reviewed extension packs
+
+Packs are versioned ZIP archives with `fleet-pack.json`, optional backend code, UI code, and assets. Install stores an archive inactive; inspect the local ZIP/source first, then explicitly activate it. Activation executes the pack's backend module with the core's process privileges and loads its UI module in the Fleet Web UI origin with the user's browser privileges. This is a deliberate trust boundary: only activate code you reviewed and trust. Fleet never loads agent-generated code automatically.
+
+Active packs can add backend routes and dynamically loaded Web Components or transcript renderers. The Web UI does not need rebuilding when a pack is installed. Deactivation stops backend services and removes their UI panels on refresh; already-loaded browser modules cannot be revoked from an open tab, so refresh after deactivation.
+
+Build and install Proactive Ops:
+
+```sh
+(cd apps/fleet-backend && npm run pack:proactive)
+./fleet core pack list trashcan
+./fleet core pack install trashcan dist/fleet-proactive-ops.zip
+# Review the archive and returned manifest before activation.
+./fleet core pack activate trashcan fleet-proactive-ops
+./fleet core pack deactivate trashcan fleet-proactive-ops
+./fleet core pack uninstall trashcan fleet-proactive-ops
+```
+
+The archive includes its backend implementation, dynamic Web UI dashboard and incident-review/approval renderer, and mock repository template. Proactive Ops analyzes demo/mock logs and simulates rollout only.
 ## Requirements
 
 - Node.js 24 (backend requires Node.js 22.19 or newer) and npm.

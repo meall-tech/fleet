@@ -35,6 +35,8 @@ The hub reads `fleet-network.yaml`; register devices with `npm --prefix apps/fle
 
 `guard.ts` rejects unknown Host headers, cross-origin requests, and non-JSON writes.
 
+The Inspector's **Extend** panel discovers core-installed versioned packs; agent-scope packs activate per agent. The **Proactive** tab is a Fleet-owned renderer for the optional `fleet-proactive-ops` core pack. It keeps the Ops manager, live mock-log feed, and compact incident cards in the inspector; opening an incident selects its normal session agent. Review evidence and deploy approval render as durable transcript cards in that agent's chat, with decisions sent through the authenticated device proxy. Core-state polling is keyed to device identity, so ordinary network-tree refreshes do not reset the dashboard. Conversations poll only while open, and transcripts are rendered by the WebUI rather than executing UI code returned by a core.
+
 ## Layout
 
 ```text

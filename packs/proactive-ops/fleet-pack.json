@@ -1,0 +1,44 @@
+{
+  "id": "fleet-proactive-ops",
+  "version": "1.0.0",
+  "title": "Fleet Proactive Ops",
+  "description": "Jev-reviewed mock production logs, incident investigation, and approval-gated simulated rollout.",
+  "activation": "core",
+  "installed": true,
+  "runtime": {
+    "backendEntry": "backend/index.mjs",
+    "uiEntry": "ui/index.js"
+  },
+  "components": {
+    "extensions": [],
+    "tools": [
+      { "id": "query_logs", "title": "Query logs", "description": "Search the reviewed mock production log stream." },
+      { "id": "log_summary", "title": "Log summary", "description": "Summarize traffic, errors, verdicts, and revisions." },
+      { "id": "update_incident", "title": "Update incident", "description": "Advance the incident timeline in enforced stages." },
+      { "id": "submit_fix", "title": "Submit fix", "description": "Verify a regression fix and commit it to the incident branch." },
+      { "id": "deploy", "title": "Request simulated deploy", "description": "Wait durably for approval, then simulate rollout and verification." }
+    ],
+    "jobs": [
+      {
+        "id": "ops.deploy",
+        "title": "Simulated incident deployment",
+        "description": "Approval, simulated rollout, and verification with durable checkpoints.",
+        "version": 1,
+        "phases": [
+          { "id": "approval", "label": "Approval", "summary": "Wait durably for explicit human approval" },
+          { "id": "rollout", "label": "Rollout", "summary": "Simulate rollout without external deployment" },
+          { "id": "verify", "label": "Verify", "summary": "Verify the simulated health check" }
+        ],
+        "inputs": [],
+        "approval": true
+      }
+    ],
+    "ui": [
+      { "id": "proactive-dashboard", "title": "Proactive Ops", "description": "Review live mock logs, verdicts, incident worktree review, and rollout decisions.", "element": "fleet-proactive-dashboard" },
+      { "id": "proactive-review", "title": "Proactive incident review", "description": "Render the incident review and approval gate in the agent transcript.", "element": "fleet-proactive-review", "entryKinds": ["fleet.proactive.incident-review"], "transcriptOnly": true }
+    ],
+    "triggers": [
+      { "id": "jev-log-watcher", "title": "Jev log watcher", "description": "Review bounded mock logs and open incidents when anomalies cluster." }
+    ]
+  }
+}

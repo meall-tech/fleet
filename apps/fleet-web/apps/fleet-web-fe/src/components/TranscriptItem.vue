@@ -1,13 +1,51 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
 import { Activity, Braces, Check, GitFork, Info, Layers, Wrench } from "lucide-vue-next";
 import type { TranscriptItem, ToolCallView } from "@sdk/transcript";
 import { markdown } from "../client/markdown";
-import { json } from "../client/store";
+import { detail, device, selected, json } from "../client/store";
 import { runByCall, runById } from "../client/jobs";
+import { devicePacks, loadPackUi } from "../client/packRuntime";
 import JobCard from "./JobCard.vue";
 
-defineProps<{ item: TranscriptItem }>();
+const props = defineProps<{ item: TranscriptItem }>();
 const emit = defineEmits<{ fork: [entryId: number] }>();
+const customTag = ref<string>();
+const customContext = ref<Record<string, unknown>>();
+let rendererSequence = 0;
+watch(
+  () => [props.item, device.value?.id, selected.value?.sessionId, selected.value?.agentId, detail.value?.extensions, devicePacks(device.value?.id)] as const,
+  async ([item, deviceId, sessionId, agentId]) => {
+    const sequence = ++rendererSequence;
+    customTag.value = undefined;
+    customContext.value = undefined;
+    if (item.kind !== "event" || !deviceId || !sessionId || agentId === undefined) return;
+    const extensions = new Set(detail.value?.extensions ?? []);
+    const packs = devicePacks(deviceId).filter((pack) =>
+      (pack.activation === "core"
+        ? pack.active === true
+        : pack.components.extensions.length > 0 &&
+          pack.components.extensions.every((extension) => extensions.has(extension.id))) &&
+      pack.runtime?.uiEntry &&
+      pack.components.ui.some((component) => component.entryKinds?.includes(item.entryKind)),
+    );
+    for (const pack of packs) {
+      try {
+        const module = await loadPackUi(deviceId, pack);
+        if (sequence !== rendererSequence) return;
+        const tag = module.transcriptRenderers?.[item.entryKind];
+        if (tag) {
+          customTag.value = tag;
+          customContext.value = { entry: item, data: item.data, deviceId, sessionId, agentId };
+          return;
+        }
+      } catch {
+        // A failed optional pack module leaves the built-in event renderer available.
+      }
+    }
+  },
+  { immediate: true },
+);
 const statusLabel = (call: ToolCallView) =>
   call.status === "error" ? "Error" : call.status === "done" ? "Done" : call.status;
 const entryClass = (item: TranscriptItem) =>
@@ -123,9 +161,14 @@ const entryClass = (item: TranscriptItem) =>
       <pre v-if="item.call.output">{{ item.call.output }}</pre>
       <JobCard v-if="item.call.name === 'run_durable_job' && runByCall(item.call.callId)" :run="runByCall(item.call.callId)!" />
     </div>
-    <JobCard
-      v-else-if="item.entryKind === 'demo.job' && runById((item.data as { taskId: number }).taskId)"
-      :run="runById((item.data as { taskId: number }).taskId)!"
+    <component
+      v-else-if="customTag && customContext"
+      :is="customTag"
+      :entry="customContext.entry"
+      :data="customContext.data"
+      :device-id="customContext.deviceId"
+      :session-id="customContext.sessionId"
+      :agent-id="customContext.agentId"
     />
     <template v-else
       ><div class="event-line">

@@ -13,7 +13,8 @@ test("SIGKILL restart resumes a durable job from its checkpoint with no client a
     const client = new DpiClient(server.base, token);
     const s = await client.createSession({ name: "Crash recovery", cwd: t.work, model: faux });
     const main = client.agent(s.id, "main");
-    const { taskId } = await main.demo<{ taskId: number }>("jobs", { job: "change-watch", input: { checks: 4, interval_seconds: 2 } });
+    await main.setPack("fleet-workspace", true);
+    const { taskId } = await main.startJob("change-watch", { checks: 4, interval_seconds: 2 });
     const run = async () => (await main.doc<JobRunsDoc>("demo.job-runs")).value.items[taskId];
     await until(async () => ((await run())?.phases[1].progress?.done ?? 0) >= 1, 15000, "first check");
     await server.stop("SIGKILL");

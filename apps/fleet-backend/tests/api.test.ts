@@ -23,6 +23,9 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     const info = await client.device();
     assert.equal(info.name, "api-box");
     assert.equal(info.apiVersion, 1);
+    const safetyPack = info.packs?.find((pack) => pack.id === "fleet-agent-safety");
+    assert.equal(safetyPack?.activation, "agent");
+    assert.equal(safetyPack?.active, undefined, "agent packs have per-agent state, not global core state");
     assert.deepEqual(info.startDirs, [t.work]);
     assert.equal(info.models[0].id, "echo");
     await assert.rejects(() => new DpiClient(server.base, "x".repeat(40)).device(), (e: DpiError) => e.code === "unauthorized");
@@ -81,6 +84,7 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     assert.equal(reviewer.kind, "root");
     const detail = await client.agent(s1.id, "reviewer").get();
     assert.ok(detail.tools.some((tool) => tool.name === "bash"));
+    assert.equal((await client.agent(s1.id, "reviewer").extensions()).packs.find((pack) => pack.id === "fleet-workspace")?.active, false);
     assert.equal(detail.config.model?.modelId, "echo");
     const config = await client.agent(s1.id, "reviewer").configure({ thinkingLevel: "high", instructions: "Be brief." });
     assert.equal(config.thinkingLevel, "high");
@@ -89,13 +93,40 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     const agents = await client.session(s1.id).agents();
     assert.deepEqual(agents.map((a) => a.name).sort(), ["Lead", "branch", "reviewer"]);
 
-    // Demo extension + docs.
+    // Built-in agent packs are bulk controls over their member extensions; individual changes produce an explicit partial state.
+    const before = await main.extensions();
+    assert.equal(before.packs.find((pack) => pack.id === "fleet-workspace")?.active, false);
+    assert.equal((await main.get()).tools.some((tool) => tool.name === "read_state"), false);
+    assert.equal((await client.device()).packs?.some((pack) => pack.id === "fleet-workspace"), true);
+    await assert.rejects(() => main.startJob("workspace-snapshot"), (e: DpiError) => e.code === "conflict" && /fleet-workspace/.test(e.message));
+    assert.equal((await main.setPack("fleet-workspace", true)).packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
+    assert.equal((await main.get()).tools.some((tool) => tool.name === "read_state"), true);
+    const both = await main.setPack("fleet-agent-safety", true);
+    assert.equal(both.packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
+    assert.equal(both.packs.find((pack) => pack.id === "fleet-agent-safety")?.active, true);
+    const enabled = (result: typeof both, name: string) => result.extensions.find((extension) => extension.name === name)?.enabled;
+    assert.equal(enabled(both, "system-prompts"), true);
+    assert.equal(enabled(both, "jev-damage-control"), true);
+    const partial = await main.setExtension({ name: "jev-damage-control", enabled: false });
+    assert.equal(partial.packs.find((pack) => pack.id === "fleet-agent-safety")?.active, false);
+    assert.equal(partial.packs.find((pack) => pack.id === "fleet-agent-safety")?.partial, true);
+    assert.equal(partial.extensions.find((extension) => extension.name === "jev-damage-control")?.enabled, false);
+    const restoredSafety = await main.setPack("fleet-agent-safety", true);
+    assert.equal(restoredSafety.packs.find((pack) => pack.id === "fleet-agent-safety")?.active, true);
+    assert.equal(enabled(restoredSafety, "system-prompts"), true);
+    assert.equal(enabled(restoredSafety, "jev-damage-control"), true);
+    const safetyOff = await main.setPack("fleet-agent-safety", false);
+    assert.equal(safetyOff.packs.find((pack) => pack.id === "fleet-agent-safety")?.active, false);
+    assert.equal(safetyOff.extensions.find((extension) => extension.name === "system-prompts")?.enabled, false);
+    assert.equal(safetyOff.extensions.find((extension) => extension.name === "jev-damage-control")?.enabled, false);
+    assert.equal(safetyOff.packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
     // Durable jobs: definitions on the device, a run started by a client, then one started by the agent's tool.
-    assert.deepEqual((await client.device()).jobs?.map((j) => j.id), ["workspace-snapshot", "release-check", "change-watch"]);
+    assert.deepEqual((await main.jobs()).map((j) => j.id), ["workspace-snapshot", "release-check", "change-watch"]);
     const runs = async () => (await main.doc<JobRunsDoc>("demo.job-runs")).value.items;
-    const job = await main.demo<{ taskId: number }>("jobs", { job: "workspace-snapshot" });
+    const job = await main.startJob("workspace-snapshot");
     await until(async () => (await runs())[job.taskId]?.status === "completed", 15000, "job");
-    await assert.rejects(() => main.demo("jobs", { job: "workspace-snapshot", input: { depth: 2 } }), (e: DpiError) => e.code === "invalid" && /no input depth/.test(e.message));
+    assert.equal((await runs())[job.taskId].version, 1);
+    await assert.rejects(() => main.startJob("workspace-snapshot", { depth: 2 }), (e: DpiError) => e.code === "invalid" && /no input depth/.test(e.message));
     assert.ok((await main.entries({ scope: "all" })).items.some((e) => e.kind === "demo.job" && (e.data as { taskId: number }).taskId === job.taskId));
     // The newest result of a tool, as text (entries come newest first).
     const toolText = async (name: string) => {
@@ -135,6 +166,9 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     assert.equal(pages.length, 2);
     assert.match(JSON.stringify(pages.find((e) => e.id === Math.max(...pages.map((p) => p.id)))!.model), /works once per agent/);
 
+    const disabled = await main.setPack("fleet-workspace", false);
+    assert.equal(disabled.packs.find((pack) => pack.id === "fleet-workspace")?.active, false);
+    await assert.rejects(() => main.startJob("workspace-snapshot"), (e: DpiError) => e.code === "conflict");
     // Compaction thresholds per session.
     const compaction = await client.request<{ reserveTokens: number }>("PATCH", `/v1/sessions/${s1.id}/compaction`, { reserveTokens: 20000 });
     assert.equal(compaction.reserveTokens, 20000);
@@ -146,7 +180,7 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     assert.equal(readOnly.tools.find((t) => t.name === "bash")?.offered, false);
     assert.equal(readOnly.tools.find((t) => t.name === "read")?.offered, true);
     assert.equal((await main.configure({ readOnly: false })).readOnly, false);
-    const state = await main.demo<{ revision: number }>("state", { increment: true });
+    const state = await main.updateState<{ revision: number }>({ increment: true });
     assert.ok(state.revision >= 1);
     assert.equal(((await client.deviceDoc<{ counter: number }>("app.shared-state")).value).counter, 1);
     assert.ok((await client.session(s1.id).tasks("terminal")).length > 0);

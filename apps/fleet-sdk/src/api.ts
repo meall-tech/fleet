@@ -6,6 +6,8 @@
 // fails the build if pi-durable's own types stop fitting them.
 
 import type { JobDef } from "./jobs.js";
+import type { AgentPackState } from "./packs.js";
+import type { InstalledPack } from "./packs.js";
 
 export const API_VERSION = 1 as const;
 
@@ -70,11 +72,13 @@ export interface DeviceInfo {
   storage: { dataDir: string; catalogPath: string; appStatePath: string };
   /** The checkout the backend runs from (repo root locally, `code_dir` on deployed devices). */
   codeDir?: string;
-  capabilities: Array<"events" | "docs" | "demo" | "jobs">;
-  /** Durable jobs any agent on this device can run (`POST .../demo/jobs` or the run_durable_job tool). */
+  capabilities: Array<"events" | "docs" | "jobs" | "packs">;
+  /** Durable jobs available on this core, with task and phase versions for recovery. */
   jobs?: JobDef[];
-}
+  /** Versioned core-installed packs and the capabilities they add. */
+  packs?: InstalledPack[];
 
+}
 export interface DirListing {
   path: string;
   parent?: string;
@@ -174,18 +178,20 @@ export interface AgentConfig {
   readOnly?: boolean;
 }
 
-/** A custom harness extension an agent can turn on or off: `GET / PATCH .../agents/:a/extensions`. */
+/** A registered harness extension an agent can activate or deactivate. */
 export interface HarnessExtensionInfo {
   name: string;
   title: string;
   description: string;
   enabled: boolean;
+  packId?: string;
   /** For system-prompts: the built-in prompts and which ones this agent renders. */
   prompts?: { id: string; title: string; description: string; enabled: boolean; text: string }[];
 }
 
 export interface AgentExtensions {
   extensions: HarnessExtensionInfo[];
+  packs: AgentPackState[];
   /** Extensions every agent runs, which cannot be turned off here. */
   builtIn: string[];
 }
@@ -219,6 +225,9 @@ export interface CreateAgentBody {
   from?: number | string;
   name?: string;
 }
+export type EnsureProactiveAgentBody =
+  | { kind: "ops-desk" }
+  | { kind: "incident"; incidentId: string };
 
 export interface SendMessageBody {
   content: string;
@@ -515,3 +524,114 @@ export interface MuxFrame {
   sub: string;
   frame: Frame | { type: "stream"; streamId: string };
 }
+
+// ---------------------------------------------------------------- proactive operations pack
+
+export type ProactiveSeverity = "DEBUG" | "INFO" | "NOTICE" | "WARNING" | "ERROR" | "CRITICAL";
+export type ProactiveDecision = "normal" | "suspicious" | "incident";
+export type ProactiveIncidentStatus =
+  | "starting"
+  | "investigating"
+  | "root_cause_found"
+  | "fix_in_progress"
+  | "ready_for_review"
+  | "deployed"
+  | "blocked";
+
+export interface ProactiveLogEntry {
+  insertId: string;
+  logName?: string;
+  resource: { type: string; labels: Record<string, string> };
+  timestamp: string;
+  receiveTimestamp?: string;
+  severity: ProactiveSeverity;
+  labels?: Record<string, string>;
+  httpRequest?: {
+    requestMethod?: string;
+    requestUrl?: string;
+    status?: number;
+    latency?: string;
+    [key: string]: unknown;
+  };
+  jsonPayload?: Record<string, unknown> & { message?: string };
+  trace?: string;
+  spanId?: string;
+}
+
+export interface ProactiveVerdict {
+  logId: number;
+  status: "judged" | "error" | "skipped";
+  fingerprint: string;
+  decision?: ProactiveDecision;
+  probability?: number;
+  probabilities?: Record<ProactiveDecision, number>;
+  impact?: number;
+  model?: string;
+  latencyMs?: number;
+  cost?: number;
+  error?: string;
+  judgedAt: number;
+}
+
+export interface ProactiveStreamRow {
+  id: number;
+  ts: string;
+  severity: ProactiveSeverity;
+  service: string;
+  revision: string;
+  method: string | null;
+  route: string | null;
+  status: number | null;
+  latencyMs: number | null;
+  message: string;
+  errorType: string | null;
+  entry: ProactiveLogEntry;
+  verdict?: ProactiveVerdict;
+}
+
+export interface ProactiveIncident {
+  id: string;
+  title: string;
+  fingerprint: string;
+  service: string;
+  trigger: ProactiveDecision;
+  status: ProactiveIncidentStatus;
+  summary: string;
+  conversationId: number | null;
+  branch: string;
+  worktree: string;
+  revision: string;
+  openedAt: number;
+  updatedAt: number;
+  evidence: { logIds: number[]; firstSeen: string; revision: string; commit: string | null };
+  report: {
+    rootCause: string | null;
+    fix: string | null;
+    tests: string | null;
+    commit: string | null;
+    diffStat: string | null;
+    deployedRevision: string | null;
+  };
+  deploy: { status: string; note?: string; updatedAt: number };
+  timeline: { at: number; status: ProactiveIncidentStatus; summary: string }[];
+}
+export interface ProactiveState {
+  enabled: boolean;
+  status: string;
+  logs: ProactiveStreamRow[];
+  incidents: ProactiveIncident[];
+}
+
+export interface ProactiveReview {
+  ahead: number;
+  head: string | null;
+  log: string;
+  diffStat: string;
+  diff: string;
+}
+
+export type ProactiveEvent =
+  | { event: "snapshot"; data: ProactiveState }
+  | { event: "log"; data: ProactiveStreamRow }
+  | { event: "verdict"; data: ProactiveVerdict }
+  | { event: "incident"; data: ProactiveIncident };

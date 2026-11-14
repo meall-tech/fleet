@@ -7,6 +7,7 @@ RUN apt-get update \
 WORKDIR /opt/fleet/source/apps/fleet-backend
 COPY fleet-sdk /opt/fleet/source/apps/fleet-sdk
 COPY fleet-backend /opt/fleet/source/apps/fleet-backend
+COPY proactive-dpi-demo/mock-repo-template /opt/fleet/source/apps/proactive-dpi-demo/mock-repo-template
 RUN npm ci --no-audit --no-fund \
   && mkdir -p /var/lib/meall-fleet /workspace \
   && chown -R node:node /var/lib/meall-fleet /workspace /opt/fleet/source

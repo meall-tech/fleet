@@ -29,7 +29,7 @@ The token tool creates `$FLEET_HOME/backend.env` (default `${XDG_DATA_HOME:-$HOM
 | `FLEET_DATA_DIR` | `$FLEET_HOME` | catalog, app state, sessions, and archive |
 | `FLEET_HOME` | `${XDG_DATA_HOME:-$HOME/.local/share}/meall-fleet` | app data/config root |
 | `FLEET_ENV_FILE` | `$FLEET_HOME/backend.env` | environment file to load |
-| `FLEET_PROVIDER` | `openrouter` | `openrouter`, `openai-codex`, or `faux` |
+| `FLEET_PROVIDER` | `openrouter` | default provider for new sessions; any built-in provider or `faux`. Authenticated providers are listed alongside the default model; `faux` remains the default when selected |
 
 The Codex OAuth credential is stored in `$FLEET_DATA_DIR/auth/credentials.sqlite` with owner-only permissions. Use `npm run codex:login` and `npm run codex:logout` from this directory to manage it.
 

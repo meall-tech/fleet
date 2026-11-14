@@ -8,7 +8,7 @@ The compatible Durable Agent Network contract used by Fleet web, Fleet TUI, scri
 - **Vocabulary.** A **session** is one harness and one agent database on the device. An **agent** is a pi-durable conversation in that session: the root (`Main`), a fork, or a subagent. The agent id is the conversation id.
 - **Addressing.** `:s` is a session UUID or its unique name (case-insensitive). `:a` is a numeric agent id, `main`, or a unique agent name. Ambiguous names return `409 ambiguous`.
 - **Idempotency.** `POST .../messages` takes a required `requestId`, and pi-durable admits each one exactly once. `POST /sessions`, `POST .../agents` and `POST .../fork` accept an `Idempotency-Key` header of up to 128 characters. A repeat gets the stored response with `Idempotent-Replay: true`. Keys are kept for at least 24h, and reusing a key on another route returns `400 invalid`.
-- **Errors.** Every error has the shape `{ "error": { "code", "message" } }`. Codes: `unauthorized` 401, `not_found` 404, `invalid` 400, `busy` 409 (reject-if-busy), `conflict` 409 (stale App State revision), `ambiguous` 409, `unavailable` 503 (session failed to open), `internal` 500. Clients can also see `offline`: the SDK raises it when a device cannot be reached, and the hub's proxy returns it with 502.
+- **Errors.** Every error has the shape `{ "error": { "code", "message" } }`. Codes: `unauthorized` 401, `not_found` 404, `invalid` 400, `busy` 409 (reject-if-busy), `conflict` 409 (stale App State revision, inactive pack/job, pending approval), `ambiguous` 409, `unavailable` 503 (session failed to open), `internal` 500. Clients can also see `offline`: the SDK raises it when a device cannot be reached, and the hub's proxy returns it with 502.
 - **Versioning.** `/v1` and `apiVersion: 1` in `GET /v1/device` and in every `hello` frame. Changes inside v1 are additive.
 
 ## Routes
@@ -16,7 +16,22 @@ The compatible Durable Agent Network contract used by Fleet web, Fleet TUI, scri
 | Route | Body / query | Returns |
 |---|---|---|
 | `GET /healthz` | (no auth) | `{ok:true}` |
-| `GET /v1/device` | | `DeviceInfo`: uid, name, hostname, platform, `apiVersion`, `durableVersion`, `startedAt`, models, `defaultModel`, `startDirs`, storage, `codeDir` (the checkout it runs from), capabilities, `jobs` (durable job definitions) |
+| `GET /v1/device` | | `DeviceInfo`: uid, name, hostname, platform, `apiVersion`, `durableVersion`, `startedAt`, models, `defaultModel`, `startDirs`, storage, `codeDir`, capabilities, `jobs`, and installed pack summaries (version and declared components) |
+| `POST /v1/packs/install` | ZIP archive (`application/zip`, max 64 MiB) | installed core-scope manifest; remains inactive; dependencies must be installed before activation |
+| `GET /v1/packs` | | built-in and installed manifests; core runtime state is global, agent-pack state is returned per agent |
+| `POST /v1/packs/:id/activate` | `{}` | starts the pack and any required core packs |
+| `POST /v1/packs/:id/deactivate` | `{}` | stops the pack and dependencies no longer required by another active pack; required packs return `409 conflict` |
+| `DELETE /v1/packs/:id` | | deactivates and removes a pack unless another active pack requires it |
+| `GET /v1/packs/:id/assets/*asset` | | active pack UI assets, same-origin authenticated |
+| `GET /v1/proactive/state` | | (Proactive Ops pack only) activation state, recent mock log rows and incidents |
+| `GET /v1/proactive/events` | | (Proactive Ops pack only) authenticated SSE updates |
+| `POST /v1/proactive/logs` | `{entries: LogEntry[]}` (bounded batch) | (Proactive Ops pack only) `{accepted}` demo/mock log input |
+| `PATCH /v1/packs/proactive-ops` | `{enabled:boolean}` | (Proactive Ops pack only) starts or pauses its watcher |
+| `GET /v1/proactive/incidents/:id` | | (Proactive Ops pack only) incident state |
+| `GET /v1/proactive/incidents/:id/review` | | (Proactive Ops pack only) incident branch review summary |
+| `POST /v1/proactive/incidents/:id/decision` | `{approved:boolean,note?}` | (Proactive Ops pack only) simulated rollout decision |
+| `POST /v1/sessions/:s/proactive/agents` | `{kind:"ops-desk"}` or `{kind:"incident",incidentId}` | (Proactive Ops pack only) persistent sidebar agent |
+| `POST /v1/sessions/:s/proactive/incidents/:id/decision` | `{approved:boolean,note?}` | (Proactive Ops pack only) session-owned incident rollout approval |
 | `GET /v1/tree` | | `DeviceTree`: sessions with agents and busy/background |
 | `GET /v1/events` | `?docs=app.shared-state` | device stream |
 | `GET /v1/fs/dirs` | `?path=` (empty = start dirs) | `{path, parent, dirs[]}`, one level, directories only |
@@ -40,21 +55,37 @@ The compatible Durable Agent Network contract used by Fleet web, Fleet TUI, scri
 | `POST .../agents/:a/abort` | `{background?}` | stops foreground work (and background with `true`) |
 | `POST .../agents/:a/fork` | `{entryId, name?}` | `201 AgentSummary` |
 | `GET / PATCH .../agents/:a/config` | `{model?, thinkingLevel?, instructions?, cwd?, readOnly?}` | config; applies from the next request. `readOnly` filters the agent's tools to the ones that only read |
-| `GET / PATCH .../agents/:a/extensions` | PATCH `{name, enabled}` or `{prompt, enabled}` | `{extensions, builtIn}`: the custom extensions `system-prompts` (a checklist of the prompts in `prompts/`) and `jev-damage-control` (Jev judges each bash command and blocks destructive ones; the command goes to the Jev API, and a Jev error lets it run). Both are off by default. A change applies from the agent's next request |
+| `GET / PATCH .../agents/:a/extensions` | PATCH `{name, enabled}` or `{prompt, enabled}` | `{extensions, packs, builtIn}`: available extension state. Individual extension toggles are persisted per agent and apply from its next request |
+| `PATCH .../agents/:a/packs/:pack` | `{enabled:boolean}` | `{extensions, packs, builtIn}`: activates/deactivates the installed agent-scope pack on this agent. Unknown or core-scope packs are rejected |
 | `POST .../agents/:a/compact` | `{instructions?}` | `{taskId}` |
 | `POST .../agents/:a/reset` | `{note?}` | `{ok}` |
 | `GET .../agents/:a/docs/:kind` | `demo.job-runs` | `{kind, value}` |
-| `POST .../agents/:a/demo/state` | `{operation, path, value?, expectedRevision?}` | `{ok, value, revision}`: the new App State. A stale `expectedRevision` returns `409 conflict` |
-| `POST .../agents/:a/demo/jobs` | `{job, input?}` | `201 {taskId}`: a durable job run the conversation owns in the background, anchored by a `demo.job` entry |
-| `POST .../agents/:a/demo/jobs/:taskId/approval` | `{approved}` | `{ok}`; `409 conflict` when the run is not waiting |
+| `POST .../agents/:a/state` | `{operation, path, value?, expectedRevision?}` | `{ok, value, revision}`: the new App State. A stale `expectedRevision` returns `409 conflict` |
+| `GET .../agents/:a/jobs` | | installed durable job definitions |
+| `POST .../agents/:a/jobs` | `{job, input?}` | `201 {taskId}`: a durable job run the conversation owns in the background; its pack must be active on this agent |
+| `POST .../agents/:a/jobs/:taskId/approval` | `{approved}` | `{ok}`; `409 conflict` when the run is not waiting |
+
+## Packs
+
+Packs are versioned ZIP archives with a root `fleet-pack.json` and optional `backend/index.mjs`, `ui/index.js`, and assets. ZIP-installed packs must be core-scoped. Review the local archive/source before activation. `POST /v1/packs/:id/activate` executes its backend module with the Fleet core process privileges and makes its UI module available for same-origin browser import. UI modules run with the browser user's privileges and can call authenticated Fleet APIs. Activation is a code-trust decision; Fleet never automatically loads agent-generated code.
+
+`requires` on a core-scoped pack lists the IDs of other installed core packs it depends on. Activating a core pack activates its dependency closure; deactivating a pack stops dependencies only when no other explicitly active pack needs them. A required pack cannot be deactivated or uninstalled while a dependent remains active. Active root packs survive backend restarts; dependencies are restored from those roots.
+
+`POST /v1/packs/:id/deactivate` runs backend cleanup and prevents UI assets from being fetched. Open browser tabs must be refreshed to discard already-loaded modules. `DELETE /v1/packs/:id` removes the installed archive; persistent data outside that directory remains.
+
+Generic Web UI panels and transcript renderers are Web Components registered by a pack's UI entry and declared by manifest component `element` and `entryKinds`. Clients need no rebuild when packs change. The built-in agent-scope packs are extension bundles toggled per agent; their member extensions can also be changed individually, which makes the bundle partial. ZIP-installed agent-scope packs are not supported yet.
+
+Build Proactive Ops with `cd apps/fleet-backend && npm run pack:proactive`, then explicitly install and activate `dist/fleet-proactive-ops.zip` with `./fleet core pack install TARGET PATH` and `./fleet core pack activate TARGET fleet-proactive-ops`. Its archive includes the backend, dashboard, incident transcript approval renderer, and mock repository template. It analyzes mock logs and simulates deployment only; provider credentials remain on the core.
+
+`fleet-workspace` and `fleet-agent-safety` are built-in agent-scope bundles; `fleet-proactive-ops` is a separately installed core-scope pack. The Tasks panel remains a core client surface; starting an agent-scope job requires `fleet-workspace` to be active on that agent.
 
 ## Agent tools
 
-Every agent gets the coding tools `read`, `write`, `edit` and `bash`, plus the playground tools `read_state`, `update_state`, `list_durable_jobs`, `run_durable_job`, `check_durable_job`, `search_history`, `ping_on_call_engineer`, `subagent`, `start_session` and `handoff`. `readOnly` removes the eight that write: `bash`, `write`, `edit`, `update_state`, `run_durable_job`, `ping_on_call_engineer`, `subagent` and `start_session`. `GET .../agents/:a` lists each tool with its replay policy and whether it is offered.
+Every agent gets the coding tools `read`, `write`, `edit` and `bash`. `fleet-workspace` adds the App State, durable-job, history, and orchestration tools listed in its manifest; it is installed but inactive by default. `fleet-agent-safety` groups prompt guidance and Jev shell-command review for convenient bulk toggling, but those extensions are independent and neither requires the other. Proactive Ops uses the core's Jev credential resolver directly; it does not require the `jev-damage-control` extension. `readOnly` filters write-capable tools, regardless of pack activation. `GET .../agents/:a` lists each tool with its replay policy and whether it is offered.
 
 ## Durable jobs
 
-A durable job is a repeatable workflow with named phases. Each run is one pi-durable task (`demo.job.<id>`) whose checkpoint phases are the job's phases, so a restart resumes the current phase. The run's record, with every phase and step (commands, a subagent's tool calls, App State writes, checkpoints, the approval), is the conversation document `demo.job-runs`; types are in [`../fleet-sdk/src/jobs.ts`](../fleet-sdk/src/jobs.ts). Every run saves its result to App State under `/jobs/<id>`.
+A durable job is a repeatable workflow with named phases. Each run remains the stable pi-durable task kind `demo.job.<id>` so existing checkpoints recover across upgrades; job definitions and runs carry explicit versions for compatibility. The run's record, with every phase and step (commands, a subagent's tool calls, App State writes, checkpoints, the approval), remains in the conversation document `demo.job-runs`; these persisted names are intentionally retained. Types are in [`../fleet-sdk/src/jobs.ts`](../fleet-sdk/src/jobs.ts). Every run saves its result to App State under `/jobs/<id>`. Starting a job requires the `fleet-workspace` pack to be active on that agent.
 
 | Job | Phases | Inputs |
 |---|---|---|

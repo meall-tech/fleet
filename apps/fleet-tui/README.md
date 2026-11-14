@@ -27,7 +27,7 @@ Device ids and tokens are managed by the shared network registry. Use `npm --pre
 | Ctrl+C | close a picker or panel, else clear input; on empty input, exit |
 | Ctrl+D | exit (on empty input) |
 
-Commands: `/sessions`, `/agents`, `/model`, `/devices`, `/new [name]`, `/fork [entryId] [name]`, `/thinking <level>`, `/compact [instructions]`, `/reset [note]`, `/name <name>`, `/tasks`, `/help`, `/quit`. Other slash-prefixed text goes to the agent.
+Commands: `/sessions`, `/agents`, `/model`, `/devices`, `/new [name]`, `/fork [entryId] [name]`, `/thinking <level>`, `/compact [instructions]`, `/reset [note]`, `/name <name>`, `/packs [enable|disable <pack-id>]`, `/extend [enable|disable <extension-name>]`, `/proactive [enable|disable|status]`, `/tools`, `/readonly [on|off|toggle]`, `/jobs [run <id> [name=value ...]]`, `/tasks`, `/help`, `/quit`. `/packs` toggles installed packs as a bundle; `/extend` changes only individual extensions and can leave an agent pack partial. `/proactive` controls the Proactive Ops watcher, not pack installation or activation. Durable jobs require their pack to be active. Other slash-prefixed text goes to the agent.
 
 A failed send retries with the same `requestId`, so the device admits it once. Failed sends keep the editor text.
 

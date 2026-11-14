@@ -1,5 +1,6 @@
 // Network ops CLI behind every `just` recipe. Reads fleet-network.yaml, dispatches to the driver
 // for the device's kind. Usage: net <verb> [device] [args...]
+import { readFileSync } from "node:fs";
 import { DpiClient } from "../src/client.js";
 import { DpiError } from "../src/errors.js";
 import { loadNetworkConfig, syncConfigToRegistry, type NetDevice } from "../src/node/config.js";
@@ -23,7 +24,8 @@ const HELP = `net <verb> [device] [args]
   restart | down | logs <device> [lines]
   rotate <device>            new token on the device, restart, re-register
   destroy <device> [--yes]   exe-dev only; only VMs named in fleet-network.yaml
-  probe-unauth <device>      /healthz must be 200 and /v1/device without a token 401`;
+  probe-unauth <device>      /healthz must be 200 and /v1/device without a token 401
+  pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID]`;
 
 async function probe(url: string, token: string | null) {
   if (!token) return { status: "unauthorized", detail: "no token (register with fleet-sdk net)" };
@@ -39,12 +41,41 @@ async function probe(url: string, token: string | null) {
 
 async function main() {
   if (verb === "help" || verb === "--help") return console.log(HELP);
-  if (verb === "device") return deviceCommand([id ?? "", ...args]);
-  if (verb === "network") return networkCommand([id ?? "", ...args]);
   const config = loadNetworkConfig();
-  if (verb === "ids") return console.log(Object.keys(config.devices).join("\n"));
   const registry = new NetworkRegistry();
   syncConfigToRegistry(config, registry);
+  if (verb === "pack") {
+    const [target, value] = args;
+    if (!target) fail("pack needs a target device. Usage: net pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID]");
+    const device = registry.get(target) ?? fail(`No device "${target}" in ${config.file}`);
+    const client = new DpiClient(device.url, device.token ?? undefined);
+    if (id === "install") {
+      if (!value) fail("pack install needs a ZIP path");
+      const pack = await client.installPack(new Uint8Array(readFileSync(value)));
+      console.log(`Installed · inactive\n  ${pack.title} (${pack.id}) v${pack.version}\n  ${pack.description}\n  Review the archive before activation; backend and UI code run with core/client privileges.`);
+    } else if (id === "list") {
+      const packs = await client.packs();
+      console.log(`MeAll Fleet · Packs on ${target} (${packs.length})`);
+      for (const pack of packs) {
+        const state = pack.activation === "agent" ? "per-agent" : pack.active ? "active" : "inactive";
+        console.log(`  ${state.padEnd(10)} ${pack.id}  v${pack.version}  ${pack.title}${pack.builtIn ? " · built in" : ""}`);
+      }
+    } else {
+      if (!value) fail(`pack ${id} needs a pack ID`);
+      if (id === "activate") {
+        const result = await client.activatePack(value);
+        console.log(`Activated ${result.id}. Backend code is now running; UI code loads for connected clients.`);
+      } else if (id === "deactivate") {
+        const result = await client.deactivatePack(value);
+        console.log(`Deactivated ${result.id}; installed files retained.`);
+      } else if (id === "uninstall") {
+        const result = await client.uninstallPack(value);
+        console.log(`Uninstalled ${result.id}; pack data outside the installed archive is retained.`);
+      } else fail(`Unknown pack operation "${id}"`);
+    }
+    return;
+  }
+  if (verb === "ids") return console.log(Object.keys(config.devices).join("\n"));
   if (verb === "ls" || verb === "status") {
     const rows = registry.list().filter((d) => !id || d.id === id);
     const results = await Promise.all(rows.map((d) => probe(d.url, d.token)));

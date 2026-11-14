@@ -24,7 +24,11 @@ export type JobPhaseSpec = {
 };
 
 export type JobDef = {
+  /** Stable id within the owning pack. */
   id: string;
+  /** Durable task-definition version. Bump only with a migration for persisted checkpoints. */
+  version: number;
+  packId: string;
   title: string;
   summary: string;
   phases: JobPhaseSpec[];
@@ -71,6 +75,8 @@ export type JobRun = {
   /** The job's durable task id. */
   id: number;
   job: string;
+  /** Definition version used to create this run; absent on pre-versioned historical records. */
+  version?: number;
   title: string;
   /** The nth run of this job in this conversation. */
   run: number;

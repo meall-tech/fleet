@@ -42,10 +42,79 @@ if [ "$TARGET" = "faux" ]; then
     FLEET_START_DIRS="$TMP/work" FLEET_DEVICE_NAME=faux-smoke node --import tsx src/main.ts --port "$PORT" --host 127.0.0.1 >"$TMP/backend.log" 2>&1) &
   BACKEND_PID=$!
   for _ in $(seq 1 100); do curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null && break; sleep 0.1; done
+  (cd ../fleet-backend && npm run pack:proactive >/dev/null)
+  FLEET_SMOKE_URL="http://127.0.0.1:$PORT" FLEET_SMOKE_TOKEN="$TOKEN" npx tsx -e 'import { readFile } from "node:fs/promises"; import { DpiClient } from "../fleet-sdk/src/client.ts"; void (async () => { const client = new DpiClient(process.env.FLEET_SMOKE_URL!, process.env.FLEET_SMOKE_TOKEN!); await client.installPack(new Uint8Array(await readFile("../../dist/fleet-proactive-ops.zip"))); await client.activatePack("fleet-proactive-ops"); })();'
   CONNECT="--url http://127.0.0.1:$PORT --token $TOKEN"
   tui "$CONNECT --new smoke --cwd $TMP/work/project"
   wait_for "● live" 20
   pass "connected to a faux device"
+
+  send "/proactive status"
+  wait_for "Fleet Proactive Ops" 10
+  wait_for "Automation: inactive" 5
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/packs"
+  wait_for "core active Fleet Proactive Ops" 10
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/packs disable fleet-proactive-ops"
+  wait_for "Fleet Proactive Ops: core deactivated" 10
+  send "/packs enable fleet-proactive-ops"
+  wait_for "Fleet Proactive Ops: core activated" 10
+  pass "core pack activation and dependency-safe toggles"
+  sleep 0.3
+  send "/packs"
+  wait_for "Fleet Workspace" 10
+  wait_for "fleet-workspace" 5
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/packs enable fleet-workspace"
+  sleep 1
+  send "/packs"
+  wait_for "agent active Fleet Workspace" 10
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/extend"
+  wait_for "Individual extensions" 10
+  wait_for "jev-damage-control" 5
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/packs enable fleet-agent-safety"
+  sleep 0.5
+  send "/extend disable system-prompts"
+  sleep 0.5
+  send "/packs"
+  wait_for "partial Fleet Agent Safety" 10
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/packs enable fleet-agent-safety"
+  sleep 0.5
+  send "/packs"
+  wait_for "agent active Fleet Agent Safety" 10
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  pass "/packs toggle bundles; /extend edits individual extensions"
+  send "/jobs"
+  wait_for "workspace-snapshot" 10
+  wait_for "active" 5
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/jobs run workspace-snapshot"
+  sleep 0.5
+  send "/tasks"
+  wait_for "demo.job.workspace-snapshot" 10
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/readonly on"
+  wait_for "Read-only on" 10
+  send "/tools"
+  wait_for "filtered" 10
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  send "/readonly off"
+  wait_for "Read-only off" 10
+  pass "/tools, /readonly and /jobs retain their own controls"
 
   send "hello smoke"
   wait_for "Echo: hello smoke"

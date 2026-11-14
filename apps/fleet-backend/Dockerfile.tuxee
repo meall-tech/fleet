@@ -4,6 +4,7 @@ COPY apps/fleet-backend/package.json apps/fleet-backend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY apps/fleet-backend/ ./
 COPY apps/fleet-sdk/ /opt/meall-fleet/apps/fleet-sdk/
+COPY apps/proactive-dpi-demo/mock-repo-template/ /opt/meall-fleet/apps/proactive-dpi-demo/mock-repo-template/
 
 FROM node:22-trixie-slim AS tuxee-frontend
 WORKDIR /build
@@ -37,6 +38,9 @@ COPY --from=tuxee-backend /tuxee /usr/local/lib/tuxee/tuxee
 FROM tuxee-runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends chromium \
+    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=fleet-core /usr/local/ /usr/local/
 COPY --from=fleet-core /opt/meall-fleet/ /opt/meall-fleet/

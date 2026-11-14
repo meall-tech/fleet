@@ -1,3 +1,4 @@
+import type { JobDef, JobInputValue } from "./jobs.js";
 import type {
   AgentConfig,
   AgentDetail,
@@ -6,6 +7,7 @@ import type {
   CompactionSettings,
   CreateAgentBody,
   CreateSessionBody,
+  EnsureProactiveAgentBody,
   DeviceInfo,
   DeviceTree,
   DirListing,
@@ -13,12 +15,18 @@ import type {
   ForkBody,
   Frame,
   Page,
+  ProactiveEvent,
+  ProactiveLogEntry,
+  ProactiveIncident,
+  ProactiveReview,
+  ProactiveState,
   SendResult,
   SessionSummary,
   TaskOutcome,
   WhenBusy,
   WireEntry,
 } from "./api.js";
+import type { InstalledPack } from "./packs.js";
 import { DpiError } from "./errors.js";
 import { readSse } from "./sse.js";
 
@@ -137,6 +145,115 @@ export class DpiClient {
   deviceEvents(signal: AbortSignal, docs: string[] = []) {
     return this.stream(`/v1/events${docs.length ? `?docs=${docs.map(enc).join(",")}` : ""}`, signal);
   }
+  packs(options?: RequestOptions) {
+    return this.request<InstalledPack[]>("GET", "/v1/packs", undefined, options);
+  }
+  async installPack(archive: Uint8Array, options: RequestOptions = {}) {
+    if (archive.byteLength > 64 * 1024 * 1024) throw new DpiError("invalid", "Pack archive exceeds 64 MiB", 400);
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? 60_000);
+    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/v1/packs/install`, {
+        method: "POST", signal,
+        headers: this.headers(false, { "content-type": "application/zip" }),
+        body: archive as BodyInit,
+      });
+    } catch (cause) {
+      if (options.signal?.aborted) throw cause;
+      throw new DpiError("offline", `Cannot reach ${this.baseUrl}`, 0, { cause });
+    }
+    const data = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const error = (data as { error?: { code?: ErrorCode; message?: string } } | undefined)?.error;
+      throw new DpiError(error?.code ?? "internal", error?.message ?? `${response.status} ${response.statusText}`, response.status);
+    }
+    return data as InstalledPack;
+  }
+  activatePack(id: string, options?: RequestOptions) {
+    return this.request<{ id: string; active: true }>("POST", `/v1/packs/${enc(id)}/activate`, {}, options);
+  }
+  deactivatePack(id: string, options?: RequestOptions) {
+    return this.request<{ id: string; active: boolean }>("POST", `/v1/packs/${enc(id)}/deactivate`, {}, options);
+  }
+  uninstallPack(id: string, options?: RequestOptions) {
+    return this.request<{ id: string; uninstalled: true }>("DELETE", `/v1/packs/${enc(id)}`, undefined, options);
+  }
+
+
+  // ------------------------------------------------------------ proactive operations pack
+  proactiveState(options?: RequestOptions) {
+    return this.request<ProactiveState>("GET", "/v1/proactive/state", undefined, options);
+  }
+  ingestProactiveLogs(entries: ProactiveLogEntry[], options?: RequestOptions) {
+    return this.request<{ accepted: number }>("POST", "/v1/proactive/logs", { entries }, options);
+  }
+  setProactiveEnabled(enabled: boolean, options?: RequestOptions) {
+    return this.request<{ enabled: boolean }>(
+      "PATCH",
+      "/v1/packs/proactive-ops",
+      { enabled },
+      options,
+    );
+  }
+  decideProactiveIncident(
+    id: string,
+    decision: { approved: boolean; note?: string },
+    options?: RequestOptions,
+  ) {
+    return this.request<{ ok: true }>(
+      "POST",
+      `/v1/proactive/incidents/${enc(id)}/decision`,
+      decision,
+      options,
+    );
+  }
+  proactiveIncident(id: string, options?: RequestOptions) {
+    return this.request<ProactiveIncident>("GET", `/v1/proactive/incidents/${enc(id)}`, undefined, options);
+  }
+  proactiveIncidentReview(id: string, options?: RequestOptions) {
+    return this.request<ProactiveReview>(
+      "GET",
+      `/v1/proactive/incidents/${enc(id)}/review`,
+      undefined,
+      options,
+    );
+  }
+  async *proactiveEvents(signal: AbortSignal): AsyncGenerator<ProactiveEvent> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/v1/proactive/events`, {
+        headers: { ...this.headers(false), accept: "text/event-stream" },
+        signal,
+      });
+    } catch (cause) {
+      if (signal.aborted) return;
+      throw new DpiError("offline", `Cannot reach ${this.baseUrl}`, 0, { cause });
+    }
+    if (!response.ok || !response.body) {
+      const body = (await response.json().catch(() => undefined)) as
+        | { error?: { code?: ErrorCode; message?: string } }
+        | undefined;
+      const code: ErrorCode =
+        body?.error?.code ?? (response.status === 401 ? "unauthorized" : "unavailable");
+      throw new DpiError(code, body?.error?.message ?? `Stream failed (${response.status})`, response.status);
+    }
+    try {
+      for await (const message of readSse(response.body)) {
+        if (
+          message.event === "snapshot" ||
+          message.event === "log" ||
+          message.event === "verdict" ||
+          message.event === "incident"
+        ) {
+          yield { event: message.event, data: JSON.parse(message.data) } as ProactiveEvent;
+        }
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      throw error;
+    }
+  }
 
   // ------------------------------------------------------------ sessions
   sessions() {
@@ -175,6 +292,16 @@ export class SessionHandle {
   }
   createAgent(body: CreateAgentBody = {}, idempotencyKey = newId()) {
     return this.client.request<AgentSummary>("POST", `${this.base}/agents`, body, { idempotencyKey });
+  }
+  ensureProactiveAgent(body: EnsureProactiveAgentBody, idempotencyKey = newId()) {
+    return this.client.request<AgentSummary>("POST", `${this.base}/proactive/agents`, body, { idempotencyKey });
+  }
+  decideProactiveIncident(id: string, decision: { approved: boolean; note?: string }) {
+    return this.client.request<ProactiveIncident>(
+      "POST",
+      `${this.base}/proactive/incidents/${enc(id)}/decision`,
+      decision,
+    );
   }
   tasks(status: "live" | "terminal" = "terminal", limit = 20) {
     return this.client.request<TaskOutcome[]>("GET", `${this.base}/tasks?status=${status}&limit=${limit}`);
@@ -266,12 +393,23 @@ export class AgentHandle {
   extensions() {
     return this.client.request<AgentExtensions>("GET", `${this.base}/extensions`);
   }
-  /** Turn a custom extension on or off, or check or uncheck one of system-prompts' prompts. */
   setExtension(patch: { name: string; enabled: boolean } | { prompt: string; enabled: boolean }) {
     return this.client.request<AgentExtensions>("PATCH", `${this.base}/extensions`, patch);
   }
-  demo<T = unknown>(path: string, body: unknown, method = "POST") {
-    return this.client.request<T>(method, `${this.base}/demo/${path}`, body);
+  setPack(id: string, enabled: boolean) {
+    return this.client.request<AgentExtensions>("PATCH", `${this.base}/packs/${enc(id)}`, { enabled });
+  }
+  jobs() {
+    return this.client.request<JobDef[]>("GET", `${this.base}/jobs`);
+  }
+  startJob(job: string, input?: Record<string, JobInputValue>, idempotencyKey = newId()) {
+    return this.client.request<{ taskId: number }>("POST", `${this.base}/jobs`, { job, input }, { idempotencyKey });
+  }
+  approveJob(taskId: number, approved: boolean) {
+    return this.client.request<{ ok: true }>("POST", `${this.base}/jobs/${taskId}/approval`, { approved });
+  }
+  updateState<T = unknown>(body: unknown) {
+    return this.client.request<T>("POST", `${this.base}/state`, body);
   }
   events(signal: AbortSignal, docs: string[] = []) {
     return this.client.stream(

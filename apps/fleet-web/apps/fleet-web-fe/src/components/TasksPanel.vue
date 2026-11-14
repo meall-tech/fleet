@@ -15,9 +15,18 @@ import {
 import type { TaskNode, TaskOutcome } from "@sdk/api";
 import { jobRunDone } from "@sdk/jobs";
 import { message } from "../client/hub";
-import { agentHandle, sessionHandle, tasks } from "../client/store";
+import { agentHandle, detail, device, sessionHandle, tasks } from "../client/store";
 import { decide, jobDef, jobDefs, jobRuns, openAgent, pending, revealRun, startJob } from "../client/jobs";
 
+const packEnabled = (id: string) => {
+  const manifest = device.value?.info?.packs?.find((pack) => pack.id === id);
+  const selected = new Set(detail.value?.extensions ?? []);
+  return !!manifest && manifest.components.extensions.length > 0 &&
+    manifest.components.extensions.every((extension) => selected.has(extension.id));
+};
+const hasDurableJobsUi = computed(() =>
+  device.value?.info?.packs?.some((pack) => pack.components.ui.some((item) => item.id === "durable-jobs")) ?? false,
+);
 const error = ref("");
 const stopping = ref(false);
 const recent = ref<TaskOutcome[]>([]);
@@ -120,7 +129,7 @@ const outcomes = computed(() =>
     </div>
     <p v-if="error" class="message-error" role="alert">{{ error }}</p>
 
-    <section class="task-section" aria-label="Durable jobs">
+    <section v-if="hasDurableJobsUi" class="task-section" aria-label="Durable jobs">
       <h3><Repeat :size="18" />Durable jobs</h3>
       <p class="hint">
         Repeatable workflows with named phases. Every run follows the same phases and saves a checkpoint after each one.
@@ -162,7 +171,12 @@ const outcomes = computed(() =>
             <button class="secondary" :disabled="!!pending" @click="decide(latest.get(def.id)!, false)">Decline</button>
           </template>
         </div>
-        <button class="secondary job-def-run" :disabled="!!pending || !agentHandle" @click="startJob(def)">
+        <p v-if="!packEnabled(def.packId)" class="hint">Activate {{ def.packId }} in Extend before running this job.</p>
+        <button
+          class="secondary job-def-run"
+          :disabled="!!pending || !agentHandle || !packEnabled(def.packId)"
+          @click="startJob(def)"
+        >
           <Play :size="16" />Run {{ def.title }}
         </button>
       </article>

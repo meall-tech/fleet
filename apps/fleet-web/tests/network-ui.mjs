@@ -116,8 +116,10 @@ async function send(text, mode = "followUp") {
 const chat = () => page.getByTestId("chat");
 /** Register a device with fleet-sdk against the test hub's registry. */
 async function register(id, tok) {
+  const tokenFile = join(tmp, `${id}.token`);
+  writeFileSync(tokenFile, tok, { mode: 0o600 });
   const child = run(
-    [resolve(app, "../fleet-sdk/scripts/net.ts"), "register", id, "--token", tok],
+    [resolve(app, "../fleet-sdk/scripts/net.ts"), "register", id, "--token-file", tokenFile],
     { FLEET_HOME: join(tmp, "hub"), FLEET_NETWORK_FILE: join(tmp, "fleet-network.yaml") },
     resolve(app, "../fleet-sdk"),
   );
@@ -158,6 +160,20 @@ try {
   await expect(page.getByText("A conversation with continuity.")).toBeVisible();
   await expect(page.locator(".tree-row.session").filter({ hasText: "UI on B" })).toBeVisible();
   pass("session created on box-b via the dir browser and selected");
+
+  await tab("Proactive");
+  await expect(page.getByText("Installed · inactive")).toBeVisible();
+  await expect(page.getByText("No demo log entries yet.")).toBeVisible();
+  pass("core-scoped proactive pack is discoverable but inactive until explicitly enabled");
+  await page.getByRole("button", { name: "Open Ops desk" }).click();
+  await expect(page.getByText("Ops desk conversation")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message Ops desk" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Message Ops desk" }).fill("Respond with OPS_DESK_CHAT_TEST.");
+  await page.locator(".proactive-agent-composer").getByRole("button", { name: "Send" }).click();
+  await expect(page.locator(".proactive-agent-transcript .pi-assistant").filter({ hasText: "OPS_DESK_CHAT_TEST" })).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: "Close Ops desk" }).click();
+  pass("Ops desk conversation loads, accepts a prompt, and closes through the authenticated core API");
+  await tab("Session");
 
   await send("hello there");
   await expect(chat().locator(".markdown").filter({ hasText: "Echo: hello there" })).toBeVisible();
@@ -232,6 +248,17 @@ try {
   await expect(page.locator(".model-modal")).toHaveCount(0);
   await page.getByLabel("Thinking level").selectOption("minimal");
   await expect(page.locator(".toast")).toContainText("Thinking minimal");
+  // Agent-scope workspace activation stays separate from the proactive core-scope pack.
+  await tab("Extend");
+  await expect(page.locator(".ext-card[data-pack]")).toHaveCount(3);
+  const proactivePack = page.locator('.ext-card[data-pack="fleet-proactive-ops"]');
+  await expect(proactivePack.getByText("Core-scope")).toBeVisible();
+  await expect(proactivePack.getByRole("switch")).toHaveCount(0);
+  pass("core-scope pack is not exposed as an agent toggle");
+  const workspacePack = page.getByRole("switch", { name: "Activate Fleet Workspace" });
+  await expect(workspacePack).toHaveAttribute("aria-checked", "false");
+  await workspacePack.click();
+  await expect(workspacePack).toHaveAttribute("aria-checked", "true");
   await tab("Tools");
   await expect(page.locator(".tool-row").filter({ has: page.locator("summary strong", { hasText: /^bash$/ }) })).toBeVisible();
   await page.locator(".tool-row summary").filter({ hasText: "start_session" }).click();
@@ -255,9 +282,15 @@ try {
   await expect(toolRow("bash")).not.toHaveClass(/disabled/);
   pass("read only disables the tools that write, then restores them");
 
-  // Extensions: custom harness capabilities turn on and off per agent and apply from the next request.
+  // Packs remain core-installed; agent-scope activation is separate from the Proactive core control.
   await tab("Extend");
-  await expect(page.locator(".ext-card")).toHaveCount(2);
+  await expect(page.locator(".ext-card[data-pack]")).toHaveCount(3);
+  await expect(workspacePack).toHaveAttribute("aria-checked", "true");
+  await workspacePack.click();
+  await expect(workspacePack).toHaveAttribute("aria-checked", "false");
+  await workspacePack.click();
+  await expect(workspacePack).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".ext-card[data-extension]")).toHaveCount(3);
   const jevSwitch = page.getByRole("switch", { name: "Jev damage control" });
   await expect(jevSwitch).toHaveAttribute("aria-checked", "false");
   await jevSwitch.click();
@@ -294,7 +327,7 @@ try {
   await expect(page.locator(".toast")).toContainText("Shared App State saved.");
   await expect(page.getByLabel("Value of /goal")).toHaveValue("From the JSON editor");
   await json.fill(JSON.stringify({ ...current, goal: "stale edit" }, null, 2));
-  await fetch(`${base}/api/devices/box-b/v1/sessions/Renamed B/agents/main/demo/state`, {
+  await fetch(`${base}/api/devices/box-b/v1/sessions/Renamed B/agents/main/state`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ operation: "increment", path: "/counter", value: 1 }),

@@ -13,7 +13,8 @@
     "provider:status": "tsx scripts/provider-status.ts",
     "codex:login": "tsx scripts/codex-login.ts",
     "codex:logout": "tsx scripts/codex-logout.ts",
-    "migrate-web": "tsx scripts/migrate-fleet-web.ts"
+    "migrate-web": "tsx scripts/migrate-fleet-web.ts",
+    "pack:proactive": "tsx scripts/build-proactive-pack.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.0.3",
@@ -25,6 +26,7 @@
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3"
   },
   "engines": {
