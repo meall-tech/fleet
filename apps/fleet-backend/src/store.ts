@@ -151,7 +151,7 @@ export class Store {
   /** Saved thresholds per session; null when the session uses the defaults for its model. */
   private compactions = new Map<string, Partial<CompactionSettings> | null>();
   /** Task labels never change once known: tool names of pi.tool tasks, job titles of job runs. */
-  private taskLabels = new Map<string, { label?: string; callId?: string }>();
+  private taskLabels = new WeakMap<Harness, Map<number, { label?: string; callId?: string }>>();
 
   get catalogPath() {
     return join(this.options.dataDir, "catalog.sqlite");
@@ -585,7 +585,7 @@ export class Store {
       const compaction = () => this.compactionOf(row.id);
       const playground = createPlayground(this.shared, row.id, this.spawnSession, jobs);
       registry.install(playground);
-      // Custom extensions are installed but not selected: an agent turns them on in its own selection.
+      // Optional add-ons are installed but not selected by default.
       const addons = createAddons({
         offline: this.options.provider === "faux",
         resolveJevCredential: (provider) => this.jevCredential(provider),
@@ -622,6 +622,7 @@ export class Store {
           cwd: row.cwd,
           model: { provider: row.provider, modelId: row.model },
           thinkingLevel,
+          extensions: [CodingTools, playground],
         },
       });
       // Route stored agent choices to this device's provider before recovery issues any request.
@@ -818,6 +819,8 @@ export class Store {
     const h = this.harness(row);
     const source = await this.resolveAgent(row.id, String(body.from ?? 1));
     const agent = await source.c.agent(ctx);
+    const workspaceExtension = this.opened.get(row.id)?.extensions.playground;
+    if (!workspaceExtension) throw new ApiFault("unavailable", "Fleet Workspace extension is unavailable");
     const managedRole = this.catalog.prepare("SELECT role FROM proactive_agents WHERE sessionId=? AND agentId=?")
       .get(row.id, source.c.id as number) as { role: string } | undefined;
     const other = await h.createConversation(
@@ -828,6 +831,7 @@ export class Store {
           cwd: managedRole ? row.cwd : agent.cwd,
           thinkingLevel: agent.thinkingLevel,
           instructions: agent.instructions,
+          extensions: [CodingTools, workspaceExtension],
         },
       },
       ctx,
@@ -1174,15 +1178,21 @@ export class Store {
 
   /** Name every pi.tool task by its tool and every job run by its title, so a task list reads like the transcript. */
   async labelTasks(h: Harness, nodes: TaskNode[]): Promise<TaskNode[]> {
+    let labels = this.taskLabels.get(h);
+    if (!labels) {
+      labels = new Map();
+      this.taskLabels.set(h, labels);
+    }
+    const cache = labels;
     return Promise.all(
       nodes.map(async (node) => {
-        const key = `${node.conversationId}:${node.id}`;
-        let known = this.taskLabels.get(key);
+        const key = node.id;
+        let known = cache.get(key);
         if (!known) {
           known = await this.taskLabel(h, node).catch(() => undefined);
           if (!known) return node;
-          this.taskLabels.set(key, known);
-          if (this.taskLabels.size > 5000) this.taskLabels.delete(this.taskLabels.keys().next().value!);
+          cache.set(key, known);
+          if (cache.size > 5000) cache.delete(cache.keys().next().value!);
         }
         return { ...node, ...known };
       }),
@@ -1235,6 +1245,9 @@ export class Store {
   // -------------------------------------------------------------- shared state
 
   async updateState(c: Conversation, body: Record<string, unknown>) {
+    if (body.expectedRevision !== undefined &&
+        (typeof body.expectedRevision !== "number" || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0))
+      throw invalid("expectedRevision must be a non-negative safe integer");
     let change = body as unknown as StateChange;
     if (body.operation === undefined) {
       const { value } = await this.shared.snapshot();

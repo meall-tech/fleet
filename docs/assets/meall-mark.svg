@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="58%" r="42%">
+      <stop offset="0%" stop-color="#2ea98a" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#1d7a63" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0c1210" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#101614"/>
+      <stop offset="100%" stop-color="#0a0f0d"/>
+    </linearGradient>
+    <filter id="neon" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="1.4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#34d399" stroke-opacity="0.16" stroke-width="1.5"/>
+
+  <ellipse cx="32" cy="38" rx="26" ry="14" fill="url(#glow)"/>
+
+  <g filter="url(#neon)" fill="none" stroke="#8df0c8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 42 L21 24 L32 42 Z"/>
+    <path d="M38 42 L46 30.5 L54 42 Z"/>
+  </g>
+  <path d="M33.4 40.2 H38" stroke="#8df0c8" stroke-width="4.2" stroke-linecap="round" filter="url(#neon)"/>
+</svg>

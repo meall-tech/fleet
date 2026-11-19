@@ -228,9 +228,15 @@ async function uninstall(device: NetDevice, ctx: DriverContext) {
     await exec(device, `launchctl bootout gui/$(id -u)/${SERVICE_LABEL} 2>/dev/null || true
 rm -f "$HOME/Library/LaunchAgents/${SERVICE_LABEL}.plist"`);
   } else if (device.service === "systemd") {
-    await exec(device, `sudo -n systemctl disable --now ${SYSTEMD_UNIT} >/dev/null 2>&1 || true
-sudo -n rm -f /etc/systemd/system/${SYSTEMD_UNIT}.service
-sudo -n systemctl daemon-reload`);
+    const privileged = `systemctl disable --now ${SYSTEMD_UNIT} >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/${SYSTEMD_UNIT}.service
+systemctl daemon-reload`;
+    const check = await exec(device, "sudo -n true", { allowFail: true });
+    if (check.code === 0) await exec(device, `sudo -n sh -c ${q(privileged)}`);
+    else {
+      const password = await readHidden(`sudo password for ${device.ssh ?? "local user"}: `);
+      await exec(device, `printf '%s\\n' ${q(password)} | sudo -S -p '' sh -c ${q(privileged)}`);
+    }
   } else throw Error(`${device.id} has no installed Fleet service to uninstall`);
   if (device.kind !== "local")
     await exec(device, `rm -rf "${shPath(device.codeDir)}/apps/fleet-backend" "${shPath(device.codeDir)}/apps/fleet-sdk" "${shPath(device.codeDir)}/apps/proactive-dpi-demo/mock-repo-template" "${shPath(device.codeDir)}/apps/mock-repo-template"`);
@@ -396,7 +402,8 @@ const localDriver: Driver = {
   rotate: async (d, ctx) => {
     await writeEnv(d, ctx, true);
     await register(d, ctx);
-    ctx.log("restart the local backend to use the new token");
+    if (d.service) await serviceCommand(d, "restart");
+    else ctx.log("restart the local backend to use the new token");
   },
   service: installService,
   restart: async (d, ctx) => {
@@ -500,7 +507,7 @@ const dockerDriver: Driver = {
       await run("docker", [
         "run", "--rm", "--volume", `${data}:/var/lib/meall-fleet`, "--env", "FLEET_TOKEN",
         "--env", `FLEET_DEVICE_NAME=${d.id}`, image, "sh", "-lc",
-        "umask 077; F=/var/lib/meall-fleet/backend.env; if [ -f \"$F\" ]; then if grep -q '^FLEET_TOKEN=' \"$F\"; then sed \"s/^FLEET_TOKEN=.*/FLEET_TOKEN=$FLEET_TOKEN/\" \"$F\" > \"$F.tmp\"; else printf '\\nFLEET_TOKEN=%s\\n' \"$FLEET_TOKEN\" >> \"$F\"; fi; else printf 'FLEET_TOKEN=%s\\nFLEET_PROVIDER=faux\\nFLEET_DEVICE_NAME=%s\\nFLEET_PORT=4780\\nFLEET_HOST=0.0.0.0\\nFLEET_START_DIRS=/workspace\\n' \"$FLEET_TOKEN\" \"$FLEET_DEVICE_NAME\" > \"$F\"; fi; chmod 600 \"$F\"",
+        "umask 077; F=/var/lib/meall-fleet/backend.env; if [ -f \"$F\" ]; then if grep -q '^FLEET_TOKEN=' \"$F\"; then sed \"s/^FLEET_TOKEN=.*/FLEET_TOKEN=$FLEET_TOKEN/\" \"$F\" > \"$F.tmp\" && mv \"$F.tmp\" \"$F\"; else printf '\\nFLEET_TOKEN=%s\\n' \"$FLEET_TOKEN\" >> \"$F\"; fi; else printf 'FLEET_TOKEN=%s\\nFLEET_PROVIDER=faux\\nFLEET_DEVICE_NAME=%s\\nFLEET_PORT=4780\\nFLEET_HOST=0.0.0.0\\nFLEET_START_DIRS=/workspace\\n' \"$FLEET_TOKEN\" \"$FLEET_DEVICE_NAME\" > \"$F\"; fi; chmod 600 \"$F\"",
       ], { env, timeoutMs: 30_000 });
       await run("docker", [
         "run", "--detach", "--name", container, "--label", `meall.fleet.device=${d.id}`,

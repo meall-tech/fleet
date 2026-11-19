@@ -1,3 +1,4 @@
+import { resolveLocalProviderDevice } from "../scripts/device.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -65,4 +66,22 @@ test("sync upserts config devices, keeps UI devices and prunes removed config de
     reg.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("local provider target resolves local alias and local ID, never remote IDs", () => {
+  const config = parseNetworkConfig(
+    "devices:\n  workstation:\n    kind: local\n  trashcan:\n    kind: url\n    url: http://trashcan:4780",
+  );
+  const workstation = config.devices.workstation!;
+  assert.equal(resolveLocalProviderDevice(config, "workstation"), workstation);
+  assert.equal(resolveLocalProviderDevice(config, "local"), workstation);
+  assert.equal(resolveLocalProviderDevice(config, "trashcan"), undefined);
+  assert.throws(
+    () => resolveLocalProviderDevice(parseNetworkConfig("devices:\n  remote:\n    kind: url\n    url: http://remote"), "local"),
+    /No local core is configured/,
+  );
+  assert.throws(
+    () => resolveLocalProviderDevice(parseNetworkConfig("devices:\n  one:\n    kind: local\n  two:\n    kind: local"), "local"),
+    /Multiple local cores are configured/,
+  );
 });

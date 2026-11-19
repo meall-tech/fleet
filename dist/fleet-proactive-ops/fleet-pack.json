@@ -1,6 +1,6 @@
 {
   "id": "fleet-proactive-ops",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Fleet Proactive Ops",
   "description": "Jev-reviewed mock production logs, incident investigation, and approval-gated simulated rollout.",
   "activation": "core",

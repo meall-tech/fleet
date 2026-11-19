@@ -29,3 +29,6 @@ coverage/
 Thumbs.db
 *.swp
 *.swo
+/.venv-docs/
+/site/
+**/__pycache__/

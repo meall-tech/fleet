@@ -1,0 +1,188 @@
+# Fleet backend API v1
+
+Use this page for endpoint bodies and response shapes. For a runnable create/send workflow, see [Core API](core-api.md#create-and-message-an-offline-agent).
+
+Source contracts: `apps/fleet-sdk/src/api.ts`, `jobs.ts`, `app-state.ts`, `packs.ts`; implementation: `apps/fleet-backend/src/routes.ts`, `store.ts`, `streams.ts` and active pack routers.
+
+## Conventions
+
+- Prefix core routes with `/v1`. Only `GET /healthz` is unauthenticated.
+- Send `Authorization: Bearer <FLEET_TOKEN>` or `X-Fleet-Token` and JSON `Content-Type: application/json` for JSON bodies. Limit: 256 KiB.
+- `:s`: session UUID or unique case-insensitive name. `:a`: numeric conversation ID, `main` (ID 1), or unique case-insensitive name. Encode path values. Duplicate names return `409 ambiguous`.
+- Numeric entry, submission and task IDs belong to the session harness. Keep the session UUID with them.
+- `C` below means `/v1/sessions/:s/agents/:a`.
+- Responses are HTTP 200 unless stated otherwise. JSON errors are `{error:{code,message}}`; see [error codes](core-api.md#json-errors-and-retries).
+- Version is `/v1` and `apiVersion:1` in device info/core SSE hello frames. Clients should tolerate additive fields.
+
+**Idempotency:** session/agent creation, fork and job start accept `Idempotency-Key` (≤128 characters). A saved method/literal-path response replays with `Idempotent-Replay:true`; another route with the same key is invalid. Bodies are not compared. Concurrent same-key requests are serialized. See [retry limits](core-api.md#retry-without-creating-duplicate-work), including the crash window before a response is saved.
+
+## Device and shared state
+
+| Route | Query/body | Response |
+|---|---|---|
+| `GET /healthz` | No auth | `{ok:true}` |
+| `GET /v1/device` | — | `DeviceInfo` |
+| `GET /v1/tree` | — | `{uid,name,sessions:SessionSummary[],at}` |
+| `GET /v1/events` | `docs=app.shared-state` optional | Device SSE |
+| `GET /v1/fs/dirs` | `path` optional; empty lists start roots | `{path,parent?,dirs:[{name,path}]}` |
+| `GET /v1/docs/:kind` | Only `app.shared-state` | `{kind,value,revision}` |
+
+`DeviceInfo` includes `uid`, `name`, `hostname`, `platform`, `apiVersion`, `durableVersion`, `startedAt`, `startDirs`, `models`, `defaultModel` (an ID string), `storage:{dataDir,catalogPath,appStatePath}`, `codeDir`, `capabilities`, `jobs` and `packs`.
+
+A model item contains `id`, `provider`, `name`, `tier`, `icon`, `contextWindow`, `reasoning`, `cost:{input,output}`. Request model references use `modelId`, **not** `id`.
+
+Directory results contain at most 500 sorted non-hidden child directories, excluding `node_modules`; start roots are not an access boundary. `parent` is absent at a filesystem root. `~` expands on the backend.
+
+## Sessions
+
+| Route | Query/body | Response |
+|---|---|---|
+| `GET /v1/sessions` | — | `SessionSummary[]` |
+| `POST /v1/sessions` | `{name,cwd,model:{provider,modelId},thinkingLevel?}` | **201** `SessionSummary` |
+| `GET /v1/sessions/:s` | — | `SessionSummary` |
+| `PATCH /v1/sessions/:s` | `{name}` | `SessionSummary` |
+| `DELETE /v1/sessions/:s` | — | `{archived:<absolute directory>}` |
+| `GET /v1/sessions/:s/compaction` | — | `CompactionSettings` |
+| `PATCH /v1/sessions/:s/compaction` | `{enabled?,reserveTokens?,backgroundTokens?,keepRecentTokens?}` | `CompactionSettings` |
+| `GET /v1/sessions/:s/events` | — | Session SSE |
+| `GET /v1/sessions/:s/tasks` | `status=live|terminal` (default `terminal`); terminal `limit` default 20, clamped 1–200 | `TaskNode[]` live / `TaskOutcome[]` terminal |
+| `POST /v1/sessions/:s/tasks/:taskId/abort` | — | `{status}` from runtime abort |
+| `GET /v1/sessions/:s/inspect` | — | pi-durable recovery inspection |
+| `GET /v1/sessions/:s/submissions/:id` | `waitMs` optional, capped at 300000 | `SendResult` (HTTP 200, even queued/pending) |
+
+`SessionSummary`: `{id,name,cwd,model,createdAt,dbPath,busy,agents,compaction,error?}`. `model` is an ID string; obtain the provider from agent config. Unavailable sessions retain catalog metadata and `error`, with empty `agents` and `busy:false`.
+
+Creation requires an existing backend directory. Relative cwd resolves against the first start root, or backend home. Names are trimmed/truncated to 100 characters; blank create names become `Untitled session`. Renames require nonblank names.
+
+Archive aborts foreground/background work, closes the harness, moves its database directory and removes active catalog/name records. It does not delete the workspace. No restore route exists.
+
+`CompactionSettings`: `{enabled,reserveTokens,backgroundTokens,keepRecentTokens}`. Accepted integer ranges: reserve 1024–1000000, background 0–1000000, recent 500–200000. These are margins, not absolute trigger positions; see [compaction](agents-and-sessions.md#reset-fork-compaction).
+
+## Agents and messages
+
+| Route | Query/body | Response |
+|---|---|---|
+| `GET /v1/sessions/:s/agents` | — | `AgentSummary[]` |
+| `POST /v1/sessions/:s/agents` | `{from?,name?}`; `from` is an agent ref, default 1 | **201** `AgentSummary` |
+| `GET C` | — | `AgentDetail` |
+| `PATCH C` | `{name}` | `AgentSummary` |
+| `GET C/events` | `docs=demo.job-runs,demo.workspace` optional | Agent SSE |
+| `GET C/entries` | `scope=all|active`; all-entry `cursor`, `limit` default 500, clamped 1–2000 | `{items,next?}`; active returns unpaged `{items}` |
+| `GET C/transcript` | `format=json|markdown`, default json | `{format:"json",items}` / `{format:"markdown",text}` |
+| `POST C/messages` | `{content,requestId,whenBusy?,waitMs?}` | **202** queued/pending or **200** done/unanswered |
+| `DELETE C/inbox/:submissionId` | — | `{status}` from withdrawing this conversation's input |
+| `POST C/abort` | `{background?}`; only boolean `true` includes background work | `{ok:true}` |
+| `POST C/fork` | `{entryId,name?}` | **201** `AgentSummary` |
+| `GET C/config` | — | `AgentConfig` |
+| `PATCH C/config` | `{model?,thinkingLevel?,instructions?,cwd?,readOnly?}` | `AgentConfig` |
+| `GET C/extensions` | — | `AgentExtensions` |
+| `PATCH C/extensions` | `{name,enabled}` or `{prompt,enabled}` | `AgentExtensions` |
+| `PATCH C/packs/:pack` | `{enabled:boolean}`; built-in agent-scope bundle ID | `AgentExtensions` |
+| `POST C/compact` | `{instructions?}` | `{taskId}` |
+| `POST C/reset` | `{note?}` | `{ok:true}` |
+| `GET C/docs/:kind` | Kind is `demo.job-runs` or `demo.workspace` | `{kind,value}` |
+| `POST C/state` | `{operation,path,value?,expectedRevision?}` | `{ok:true,value,revision}` |
+
+`AgentSummary` fields: `{id,name,named,kind,busy,background,parentId?,forkedAt?,ownerAgentId?,ownerTaskId?}`. `kind` is `root|fork|subagent`; `background` is a count. `AgentDetail` adds `{sessionId,config,tools,extensions}`. Each tool has `{name,description,replay,parameters,writes,offered}`; replay is `safe|unsafe`.
+
+Create-agent copies the source's model, cwd, thinking and instructions, **not history**. It selects coding tools plus Workspace rather than copying all extension/filter choices. Fork preserves history through the selected entry and normally inherits source configuration; managed incident forks drop their managed extension/isolation. Agent names are trimmed/truncated to 100 characters and cannot be all digits; `main` is reserved for agent 1.
+
+### Message and config fields
+
+- `content`: nonblank string, at most 100000 characters (also subject to the JSON byte limit).
+- `requestId`: nonempty string, at most 128 characters; stable across retries of one logical message to one agent.
+- `whenBusy`: `followUp` (default), `steer`, `reject`.
+- `waitMs`: use a nonnegative integer; positive waits cap at 300000 ms. Zero/omitted returns queued immediately, including a repeated submission.
+- `thinkingLevel`: `off|minimal|low|medium|high|xhigh`.
+- `instructions`: string, truncated to 12000 characters.
+- `cwd`: existing backend directory; config changes cannot move managed incident agents out of their worktree.
+- `readOnly`: boolean; filters Fleet's known writer names from offered tools, not arbitrary extension effects.
+
+`SendResult` always includes a numeric `submissionId`:
+
+```typescript
+{ submissionId: number, status: "queued" | "pending" }
+{ submissionId: number, status: "done", answer: { entryId: number, text: string } }
+{ submissionId: number, status: "unanswered", reason: string }
+```
+
+`AgentExtensions` is `{extensions,packs,builtIn}`. Individual extension items expose enabled state and optional prompt checklists. Pack items expose `{id,version,active,partial}`. Changes apply to subsequent requests. New agents include Workspace; previously persisted selections are not upgraded automatically.
+
+### State body
+
+`operation` is `create|update|delete|increment`. `path` is a JSON Pointer; empty string addresses the root. `value` is **native JSON**, unlike the agent tool's JSON-encoded `value_json` string. `expectedRevision` is an optional nonnegative safe integer; stale revisions return `409 conflict`.
+
+The backend also accepts shorthand `{goal:string}`, `{increment:true}` or `{note:string}`, optionally with `expectedRevision`. Prefer explicit operations for new clients. The requesting agent receives a state-change entry; storage remains device-wide. See [state constraints](agents-and-sessions.md#app-state-is-device-wide).
+
+## Durable jobs
+
+| Route | Body | Response |
+|---|---|---|
+| `GET C/jobs` | — | `JobDef[]`, even if Workspace is disabled |
+| `POST C/jobs` | `{job,input?}`; accepts `Idempotency-Key` | **201** `{taskId}` |
+| `POST C/jobs/:taskId/approval` | `{approved:boolean}` | `{ok:true}`; `409 conflict` unless approval is pending in this agent's run record |
+
+There is no standalone job-run GET route. Fetch `C/docs/demo.job-runs`, subscribe to `C/events?docs=demo.job-runs`, or use Workspace `check_durable_job`.
+
+| Job | Inputs: default; limits | Phases |
+|---|---|---|
+| `workspace-snapshot` | `path:"."` | scan → measure → save → verify |
+| `release-check` | `commits:5`; integer 1–20 | plan → gather → approve → publish → verify |
+| `change-watch` | `path:"."`, `checks:5` (2–20), `interval_seconds:4` (2–60) | baseline → repeated watch → report |
+
+Inputs must be an object; unknown keys are invalid. Paths are nonblank strings without NUL. Integer inputs also accept numeric strings. Omitted/null values use defaults. Starts require every extension in the owning `fleet-workspace` bundle to be selected; otherwise `409 conflict`.
+
+Definitions/runs carry a version; stable task kinds are `demo.job.<id>`. Successful workflows save to shared App State `/jobs/<id>`. [Tasks and jobs](tasks-and-jobs.md) covers ownership, approval, retention and recovery limits.
+
+## Packs
+
+| Route | Body | Response |
+|---|---|---|
+| `GET /v1/packs` | — | Built-in and installed manifests; agent activation is per agent |
+| `POST /v1/packs/install` | ZIP bytes; `application/zip` or `application/octet-stream`, maximum 64 MiB | **201** installed core manifest with `active:false,builtIn:false` |
+| `POST /v1/packs/:id/activate` | No body required | `{id,active:true}` |
+| `POST /v1/packs/:id/deactivate` | No body required | `{id,active:false}` |
+| `DELETE /v1/packs/:id` | — | `{id,uninstalled:true}` |
+| `GET /v1/packs/:id/assets/*asset` | — | Active pack asset; `Cache-Control:no-store` |
+
+ZIP install supports core-scope packs only. Activation starts dependencies listed in `requires`; active root IDs persist across restart. A pack required by another active root cannot be deactivated/uninstalled (`409 conflict`). Deactivation stops unneeded dependencies and asset delivery; already imported browser code needs a page refresh. Uninstall leaves pack data outside its installed directory intact.
+
+See [Packs](packs.md) for install/build workflows and [Security](security.md) before loading backend code.
+
+### Optional Proactive Ops routes
+
+These exist only while the separately installed `fleet-proactive-ops` core pack is active. All paths below are prefixed `/v1` and use normal device authentication.
+
+| Route | Body | Response |
+|---|---|---|
+| `GET /proactive/state` | — | `ProactiveState` |
+| `GET /proactive/events` | — | Pack-specific SSE: `snapshot`, `log`, `verdict`, `incident` |
+| `POST /proactive/logs` | `{entries:ProactiveLogEntry[]}`; 1–100 entries | `{accepted}` |
+| `PATCH /packs/proactive-ops` | `{enabled:boolean}` | `ProactiveState`; starts/pauses watcher, not pack lifecycle |
+| `GET /proactive/incidents/:id` | — | `ProactiveIncident` |
+| `GET /proactive/incidents/:id/review` | — | `ProactiveReview` |
+| `POST /proactive/incidents/:id/decision` | `{approved:boolean,note?}`; note string, truncated to 2000 characters | Updated `ProactiveIncident` |
+| `POST /sessions/:s/proactive/agents` | `{kind:"ops-desk"}` or `{kind:"incident",incidentId}` | `AgentSummary` of persistent managed agent |
+| `POST /sessions/:s/proactive/incidents/:id/decision` | `{approved:boolean,note?}` | Updated `ProactiveIncident` |
+
+The watcher toggle deliberately uses `proactive-ops`, not the pack ID `fleet-proactive-ops`. See [Proactive Ops example](proactive-ops-example.md) for log fields, credentials and the simulated rollout.
+
+## Agent tools
+
+Coding tools are `read`, `write`, `edit`, `bash`. Workspace adds `read_state`, `update_state`, `list_durable_jobs`, `run_durable_job`, `check_durable_job`, `search_history`, `ping_on_call_engineer`, `subagent`, `start_session`, `handoff`. The safety pack groups `system-prompts` and `jev-damage-control`. Use agent detail for actual schemas/availability; see [Tasks and jobs](tasks-and-jobs.md#job-start-paths-and-activation-gate).
+
+## Streams
+
+Core SSE data is a JSON frame containing `type`; the SSE `event` matches that type. Every connection begins with `hello {apiVersion,scope,serverTime}`.
+
+| Scope | Initial and update frames |
+|---|---|
+| Device `/v1/events` | `tree {tree}`, `activity {items}`, optional `doc {kind,value,revision}` |
+| Session `/v1/sessions/:s/events` | `session {agents,tasks,usage}`, then `agents`, `tasks`, `usage` |
+| Agent `C/events` | `snapshot {snapshot,inbox}`, `batch {events}`, `inbox {items}`, optional `doc {kind,value}` |
+
+Core streams ping every 15 seconds, disconnect slow viewers above a 2,000,000-byte output buffer and provide fresh snapshots rather than replay on reconnect. `docs` is a comma-separated allowlisted set; unknown kinds return `400 invalid`. Device tree updates are deduplicated/coalesced at 250 ms and their `tree.at` is normalized to `0`; activity timestamps remain actual observation times.
+
+The optional Proactive stream is different: no core `hello` or sequence IDs; event data is the payload itself, with 15-second `keep-alive` comments. Do not assume core framing/buffer behavior applies to it.
+
+The web hub's `/api/stream` is not a backend `/v1` route. It multiplexes subscriptions and adds stream/network/fault/disconnected envelopes. Use SDK `AgentModel` to render agent batches; see [Core API streams](core-api.md#sse-streams).

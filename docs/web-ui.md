@@ -1,0 +1,133 @@
+# Web UI
+
+Use Fleet Web to browse devices, open agent conversations, steer work, and inspect tasks. Agents run on their cores: closing a browser tab does not stop them.
+
+The local **hub** serves the Vue frontend, remembers your view, and connects it to registered cores. It can run without a local core.
+
+## Start and develop
+
+From the checkout root:
+
+```sh
+./fleet setup ui
+./fleet ui
+```
+
+Open the URL printed by the launcher; its default UI port is `14781`. The standalone hub defaults to `http://127.0.0.1:4781`.
+
+For hot reload:
+
+```sh
+npm --prefix apps/fleet-web run dev
+```
+
+`npm --prefix apps/fleet-web start` runs the normal hub; `npm --prefix apps/fleet-web run build` type-checks frontend/hub and builds the frontend. See [Development](development.md) for dependencies.
+
+Standalone hub options `--host` and `--port` override `FLEET_HUB_HOST` and `FLEET_HUB_PORT`. Keep the hub on loopback unless you have deliberately secured remote access: it has device tokens and **no login of its own**. See [Security](security.md).
+
+## Open a conversation
+
+1. Add/register devices with the [network CLI](cli-reference.md), not the browser.
+2. Start Fleet Web and find a device in the network sidebar.
+3. Select a session, then an agent. Roots, forks, and subagents share the tree.
+4. Use the conversation to send messages and inspect tool activity. Use the Inspector for session settings, Tasks, Tools, and Extend.
+
+Device and agent streams update the view while it is open. An unavailable device can retain its last-known tree; that is not proof that work is still running or stopped.
+
+## Registry, status, and UI state
+
+The shared local registry is:
+
+```text
+${FLEET_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/meall-fleet}/network.sqlite
+```
+
+At startup, the hub can seed it from `fleet-network.yaml`; `FLEET_NETWORK_FILE` selects another file. The registry stores tokens, device identity/status/tree metadata, and UI preferences. Browser-facing `/api/network` data excludes device tokens.
+
+| Device state | What to do |
+|---|---|
+| `checking` | Wait for the probe |
+| `online` | Open a session/agent |
+| `offline` | Check reachability and whether the core is running |
+| `unauthorized` | Correct/register the device token |
+| `mismatch` | Resolve the saved device UID versus the core now answering that URL |
+| `incompatible` | Use a core speaking API v1 |
+
+Offline retries back off from one to 30 seconds. Authentication, identity, and API-version problems retry more slowly. A manual check triggers a fresh probe through `POST /api/devices/:id/check`.
+
+Selection, panel layout, and tree width are saved through `/api/ui-state/:key`. Provider credentials and execution state belong to the cores, not the UI preference store. See [Configuration](configuration.md) and [Devices and Network](devices-and-network.md).
+
+## Installed UI packs and limits
+
+1. Install a reviewed ZIP on the core with the [pack CLI](packs.md#install-review-then-activate).
+2. Select that core and open the Inspector's **Extend** tab.
+3. Activate the core pack. Agent bundles have separate per-agent toggles.
+4. Open the panel tab supplied by the pack. Reload if installation happened outside the UI.
+
+Fleet discovers panel metadata and dynamically imports the pack's browser entry. Generic **Web Components** supply both panel tabs and custom transcript cards; no Web UI rebuild is needed. ZIP agent packs are not supported.
+
+**Proactive Ops uses this generic mechanism.** Its dashboard and incident review card come from the optional `fleet-proactive-ops` archive. There is no Fleet-owned special Proactive tab renderer. See [the walkthrough](proactive-ops-example.md).
+
+Pack activation runs trusted code. Deactivation blocks new assets and stops backend dispatch, but cannot remove JavaScript already imported in a tab. Refresh after deactivation or replacement. See [pack trust boundaries](packs.md#security-trust-and-limitations).
+
+### Dynamic component protocol
+
+The UI entry exports optional maps:
+
+```js
+export const panels = { "panel-id": "my-pack-panel" };
+export const transcriptRenderers = { "my.event": "my-pack-event" };
+```
+
+- Panels match manifest component IDs; the manifest `element` is a fallback tag. Components marked `transcriptOnly` do not get tabs.
+- Transcript cards require a declared matching `entryKinds` value and an exported renderer mapping. Import failure falls back to ordinary event rendering.
+- Core packs must be active. Built-in agent bundles must have all their member extensions enabled for the selected agent.
+- The host supplies selection attributes; transcript cards also receive `entry` and `data` properties. A panel can dispatch `fleet-navigate-agent` to select a conversation.
+
+Use [Pack development](pack-development.md#browser-entry-contract) for the full attribute/property contract, a working panel, navigation payloads, and module-cache limitations.
+
+## Hub and core responsibilities
+
+| Hub on your workstation | Core on each device |
+|---|---|
+| Registry, device probes, browser preferences | Sessions, agents, workspaces, execution |
+| Static frontend, REST proxy, SSE multiplexing | Device authentication, provider credentials |
+| Loads pack UI into the browser | Installs packs and runs backend entries |
+
+The hub does not provision devices, host agents, or migrate provider credentials between cores. See [Architecture](architecture.md).
+
+## REST proxy and credentials
+
+Browser requests go to `/api/devices/:id/v1/...`. The hub looks up the device and injects both `Authorization: Bearer <device-token>` and `X-Fleet-Token` upstream. It forwards JSON bodies and an `Idempotency-Key` when supplied; responses preserve upstream status, content type, and bytes.
+
+Unknown devices return `404`. Devices not online or without a token return `503`. Upstream transport failures return `502` and schedule a probe. Requests time out after 330 seconds and abort when the browser disconnects.
+
+The API guard checks Host headers and rejects cross-origin requests and non-JSON POST/PUT/PATCH writes. Binary ZIP uploads therefore belong in the CLI/SDK, not this proxy. Device APIs require their own token; only the core's `GET /healthz` is unauthenticated.
+
+## Event streams and tree
+
+Each tab opens one `GET /api/stream` SSE connection, receives a stream ID, then replaces its subscriptions using `PUT /api/stream/:streamId` with `{ "subs": [...] }`.
+
+Supported subscription keys:
+
+| Key | Updates |
+|---|---|
+| `network` | Registry/live status |
+| `<device>/device[?docs=...]` | Core tree/activity and optional documents |
+| `<device>/session/<sessionId>` | Session agents, tasks, usage |
+| `<device>/agent/<sessionId>/<agentId>[?docs=...]` | Agent snapshot, events, inbox, optional documents |
+
+The hub authenticates upstream streams and tags frames with their subscription keys. Reconnection provides fresh snapshots rather than replaying all missed history. Streams observe work; closing them does not stop it.
+
+The REST proxy rejects `/events` paths. Arbitrary pack SSE endpoints are not automatically added to the mux; pack panels may use REST polling instead. See [API stream contracts](api-reference.md#streams).
+
+## Hub API summary
+
+| Route | Purpose |
+|---|---|
+| `GET /api/network` | Token-free registry view, status, info, last tree |
+| `POST /api/devices/:id/check` | Probe device; send JSON (for example `{}`) |
+| `GET` / `PUT /api/ui-state/:key` | Read/write browser preferences |
+| `GET /api/stream` | Open a tab's multiplexed SSE connection |
+| `PUT /api/stream/:streamId` | Replace subscriptions |
+| `ALL /api/devices/:id/v1/*` | Authenticated device REST/asset proxy |

@@ -32,12 +32,12 @@ Build and install Proactive Ops:
 
 ```sh
 (cd apps/fleet-backend && npm run pack:proactive)
-./fleet core pack list trashcan
-./fleet core pack install trashcan dist/fleet-proactive-ops.zip
+./fleet core pack list sandbox
+./fleet core pack install sandbox dist/fleet-proactive-ops.zip
 # Review the archive and returned manifest before activation.
-./fleet core pack activate trashcan fleet-proactive-ops
-./fleet core pack deactivate trashcan fleet-proactive-ops
-./fleet core pack uninstall trashcan fleet-proactive-ops
+./fleet core pack activate sandbox fleet-proactive-ops
+./fleet core pack deactivate sandbox fleet-proactive-ops
+./fleet core pack uninstall sandbox fleet-proactive-ops
 ```
 
 The archive includes its backend implementation, dynamic Web UI dashboard and incident-review/approval renderer, and mock repository template. Proactive Ops analyzes demo/mock logs and simulates rollout only.
@@ -48,6 +48,19 @@ The archive includes its backend implementation, dynamic Web UI dashboard and in
 - SSH access and a compatible service manager for SSH provisioning.
 - Docker Engine for managed Docker sandboxes.
 - `curl` for the local launcher and service utilities. Tailscale or another private network is recommended for remote cores.
+
+## Install all local components
+
+On Linux with systemd, `./fleet install` installs the shared SDK/network dependencies, Web UI, TUI, and one local core. It installs and starts the local core service and enables/starts the Web UI user service. The core is named `workstation` by default, reuses a single already-configured local core, or accepts an explicit name:
+
+```sh
+./fleet install
+./fleet install --name workstation
+```
+
+`./fleet uninstall` removes the local core service/device entry, local Web UI service, installed component dependencies, and generated Web UI build. It preserves core data, provider credentials, Fleet network registry, and `fleet-network.yaml`; remote cores are not stopped or removed. `./fleet uninstall --purge` asks for explicit confirmation, then also deletes local Fleet data and this checkout's `fleet-network.yaml`. The source checkout and `.git` directory are retained. Exit any foreground UI or TUI process before uninstalling.
+
+The local core service may request your sudo password during install or uninstall. Local component cleanup does not change services on SSH, Docker, exe.dev, or URL devices.
 
 ## Quick start
 
@@ -68,7 +81,18 @@ From this repository root:
 
 The Web UI hub runs in the foreground. In another terminal, `./fleet tui` opens a device picker; `./fleet tui workstation` connects directly. The hub and TUI can be installed without a local core. `./fleet status` shows the hub's live view, and `./fleet status --json` returns machine-readable data. Start the hub before using those two status commands.
 
-Install the hub as a user systemd service on Linux with `./fleet service install`, then start it with `./fleet service start`. `./fleet service status|stop|restart` manages that service; `./fleet service uninstall` removes the unit without deleting Fleet data.
+### Update a local core
+
+`./fleet device add local workstation` installs a local core service that runs the backend directly from this checkout. After pulling or editing code, update it with:
+
+```sh
+./fleet device update workstation
+```
+
+This reinstalls backend dependencies, preserves the device token and core data, reinstalls/restarts the core service, and waits for it to become online. After any successful device update, Fleet also refreshes the Web UI if a service from this checkout is installed; it leaves a UI installed from a different checkout alone.
+
+
+Install the hub as a user systemd service on Linux with `./fleet service install`, then start it with `./fleet service start`. `./fleet service update` reinstalls UI dependencies, rebuilds the app, and restarts it if active; an inactive service stays stopped. `./fleet service status|stop|restart` manages that service; `./fleet service uninstall` removes the unit without deleting Fleet data.
 
 ### Add a Docker sandbox
 
@@ -102,6 +126,22 @@ Provider credentials are stored on their core, not in the clients or network reg
 The client registry and hub state live under `${FLEET_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/meall-fleet}`. `fleet-network.yaml` is created locally by device commands and may contain hostnames, addresses, SSH targets, and token environment names; it is intentionally ignored by Git. Start with [`fleet-network.example.yaml`](fleet-network.example.yaml), then add devices with `./fleet device add ...`.
 
 Core data and provider credentials remain on each core host. Docker sandboxes use named volumes so normal image updates preserve their data, workspace, Tuxee state, and root home. `./fleet device remove` detaches a device from this client's registry; use the explicit stop, uninstall, or destroy options when you intend to affect the remote core.
+
+## Full documentation
+
+The [Fleet manual](docs/index.md) covers setup, day-to-day use, device management, the API, and pack development. Serve it locally:
+
+```sh
+./fleet docs
+```
+
+Open **http://127.0.0.1:8000/**. First use installs Zensical in the checkout's `.venv-docs` environment. Python 3 with venv support is required.
+
+```sh
+./fleet docs --check
+```
+
+The check builds the site in strict mode, validates internal links and navigation, and syntax-checks shell examples without executing them. `./fleet setup docs` refreshes documentation dependencies. The site configuration is in [`mkdocs.yml`](mkdocs.yml); theme overrides are in `docs/stylesheets/fleet.css`.
 
 ## Development and verification
 

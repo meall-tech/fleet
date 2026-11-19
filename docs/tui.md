@@ -1,0 +1,142 @@
+# Terminal UI
+
+Use Fleet TUI to work with one device and one selected agent at a time. Agents run on the core, not in your terminal. `/quit` closes the client without stopping them.
+
+## Launch and device selection
+
+From the checkout root:
+
+```sh
+./fleet tui                              # saved-device picker
+./fleet tui workstation                  # session picker on this device
+./fleet tui workstation:triage           # session name or ID
+./fleet tui workstation:triage:alt-path  # agent name or ID
+./fleet tui workstation --new review
+```
+
+The reference format is `<device>[:<session>[:<agent>]]`. Session and agent names must resolve uniquely. You can also use `--session` and `--agent`.
+
+With no positional device, Fleet uses `FLEET_DEVICE`; with neither, it opens the saved-device picker. Startup first probes a saved device, so a missing token or failed probe can stop startup before the picker appears. Add/register devices with the [network CLI](cli-reference.md).
+
+The session picker can select or create a session. The agent picker includes roots, forks, and subagents. Type to filter pickers.
+
+### Connect without a saved device
+
+```sh
+npm --prefix apps/fleet-tui start -- \
+  --url https://my-vm.exe.xyz --token "$FLEET_TOKEN" --save my-vm
+```
+
+`FLEET_URL` and `FLEET_TOKEN` are the environment equivalents. A URL selects direct-connection mode even when a saved-device argument is present; unset `FLEET_URL` when returning to registry-based selection.
+
+`--save` stores the direct device/token in the shared local registry after a successful probe. The TUI connects directly to the core, unlike Fleet Web's hub proxy. See [Configuration](configuration.md) for credential storage.
+
+### Start a new session
+
+```sh
+./fleet tui workstation --new review --cwd /work/project --model provider/model-id
+```
+
+Choose a model ID offered by that core. Without `--cwd`, Fleet uses the first configured start directory; if none exists, supply one. The working directory is on the **device**, not your local terminal machine.
+
+| Option | Effect |
+|---|---|
+| `-s, --session <ref>` | Session ID/name instead of picker |
+| `-a, --agent <ref>` | Agent ID, `main`, or name; default is the session root |
+| `--new <name>` | Create a session and attach |
+| `--cwd <dir>` | Directory for `--new`; absolute or relative to first start directory |
+| `--model <id>` | Model for `--new`; otherwise device default |
+| `--url <url> --token <token>` | Direct connection |
+| `--save <id>` | Save the direct URL/token in the registry |
+| `-h, --help` | Invocation help |
+
+## Keys and editing
+
+| Key | Action |
+|---|---|
+| Enter | Send; while busy, steer after the current tool round |
+| Alt+Enter | Queue a follow-up |
+| Esc | Interrupt foreground work; in pickers/panels, close them |
+| Shift+Tab | Cycle thinking level |
+| Ctrl+L | Model picker |
+| Ctrl+O | Expand/collapse tool output and thinking |
+| Ctrl+C | Close picker/panel; otherwise clear input; exit if input is empty |
+| Ctrl+D | Exit when input is empty and no panel is open |
+
+Interrupting foreground work leaves background jobs running. The transcript shows live activity and tool output; `/tasks` lists current session work.
+
+Offline message sends retry automatically up to three attempts, reusing one request ID. A final failure restores the input when the editor is empty. Manually sending it again creates a new request ID, so check the transcript before resubmitting a message whose delivery is uncertain. See [message semantics](api-reference.md#conventions).
+
+## Slash commands
+
+Commands are case-sensitive. Unknown slash-prefixed text goes to the agent as ordinary input.
+
+### Navigate and configure
+
+| Command | Action |
+|---|---|
+| `/sessions` | Switch/create session |
+| `/agents` | Pick root, fork, or subagent |
+| `/devices` | Switch device |
+| `/model` | Choose current agent model |
+| `/new [name]` | Create another agent in this session |
+| `/fork [entryId] [name]` | Fork at numeric entry ID; defaults to latest assistant reply |
+| `/thinking <level>` | Set `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` |
+| `/name <name>` | Rename current agent |
+| `/readonly [on|off|toggle]` | Inspect/change read-only mode |
+
+### Manage context and inspect work
+
+| Command | Action |
+|---|---|
+| `/compact [instructions]` | Summarize older context |
+| `/reset [note]` | Fresh context with optional handoff; stored history remains |
+| `/tools` | Show offered/filtered tools, write access, and replay characteristics |
+| `/tasks` | Show live foreground/background session tasks |
+| `/help` | Keys and command list |
+| `/quit` | Exit without stopping the agent |
+
+### Packs, extensions, and jobs
+
+| Command | Action |
+|---|---|
+| `/packs [enable|disable <pack-id>]` | List packs or change activation |
+| `/extend [enable|disable <extension-name>]` | List/toggle individual agent extensions |
+| `/jobs [run <id> [name=value ...]]` | List the device's job catalog or start a job |
+| `/proactive [enable|disable|status]` | Inspect/control the active Proactive pack's watcher |
+
+`/packs` activates core packs device-wide and agent bundles only for the selected agent. The TUI does not install ZIPs. `/extend` can leave a bundle partial; it is not the same as enabling/disabling the whole bundle. See [Extensions](extensions.md) and [pack trust](packs.md#security-trust-and-limitations).
+
+For example, inspect the catalog before choosing a job:
+
+```text
+/packs enable fleet-workspace
+/jobs
+/jobs run workspace-snapshot
+/tasks
+```
+
+Job inputs use whitespace-separated `name=value` assignments. Integer inputs must be integers; unknown input names are rejected. Defaults come from the catalog. The owning agent pack must be active.
+
+Jobs persist on the core after the TUI exits. `/jobs` uses the core's advertised job catalog, not every job record in every pack manifest. Proactive's `ops.deploy` is an internal incident workflow, not a `/jobs run` catalog entry.
+
+`/proactive` requires `fleet-proactive-ops` to be installed **and active**; enabling its watcher is separate from core pack activation. See [Proactive Ops](proactive-ops-example.md).
+
+## What the TUI displays and controls
+
+The TUI follows normalized agent transcripts and session/agent streams. It does not run browser pack Web Components, host a backend, provision devices, or move provider credentials. Use [Fleet Web](web-ui.md) for runtime pack panels and review cards; use `./fleet device` for administration.
+
+## Development
+
+Source is in `apps/fleet-tui/src/`: `main.ts` handles startup, `app.ts` layout/streams/keys, `commands.ts` slash commands, `pickers.ts` selectors, `render.ts` transcript presentation, and `theme.ts` styling. `bin/fleet-tui.mjs` launches TypeScript through `tsx`.
+
+From the checkout root:
+
+```sh
+npm --prefix apps/fleet-tui ci
+npm --prefix apps/fleet-tui run check
+npm --prefix apps/fleet-tui test
+(cd apps/fleet-tui && ./tests/smoke.sh faux)
+```
+
+The faux smoke script uses `tmux`, boots a disposable faux-provider backend, and builds/installs the Proactive pack locally. It also needs backend dependencies, `zip`, `git`, and the other [development prerequisites](development.md). Passing a saved device instead of `faux` exercises that device and can create work there; do not use it as an offline check.

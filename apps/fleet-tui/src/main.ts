@@ -52,7 +52,7 @@ const url = values.url ?? process.env.FLEET_URL;
 const requestedRef = positionals[0] ?? (url ? "" : (process.env.FLEET_DEVICE ?? ""));
 const startupDevicePicker = !url && !requestedRef;
 const deviceRef = requestedRef || (startupDevicePicker ? registry.list()[0]?.id ?? "" : "");
-const [, sessionRef = values.session, agentRef = values.agent] = deviceRef.split(":");
+const [deviceId, sessionRef = values.session, agentRef = values.agent] = deviceRef.split(":");
 
 let device: DeviceRef;
 if (url) {
@@ -61,9 +61,9 @@ if (url) {
   device = { id: values.save ?? "adhoc", name: values.save ?? new URL(url).host, url: url.replace(/\/+$/, ""), token };
 } else {
   const known = registry.list().map((d) => d.id);
-  if (!deviceRef) fail(`${USAGE}\n\nNo saved devices. Add a device to fleet-network.yaml first.`);
-  const row = registry.get(deviceRef);
-  if (!row) fail(`Unknown device "${deviceRef}". Known: ${known.join(", ") || "none (add one to fleet-network.yaml)"}`);
+  if (!deviceId) fail(`${USAGE}\n\nNo saved devices. Add a device to fleet-network.yaml first.`);
+  const row = registry.get(deviceId);
+  if (!row) fail(`Unknown device "${deviceId}". Known: ${known.join(", ") || "none (add one to fleet-network.yaml)"}`);
   if (!row.token) fail(`No token for ${row.id}. Run: npm --prefix apps/fleet-sdk run net -- register ${row.id}`);
   device = { id: row.id, name: row.name, url: row.url, token: row.token };
 }

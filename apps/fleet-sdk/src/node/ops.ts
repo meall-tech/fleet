@@ -17,6 +17,8 @@ export interface RunOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   allowFail?: boolean;
+  /** Inherit the terminal for provider authentication and sudo prompts. */
+  interactive?: boolean;
 }
 
 export function run(cmd: string, args: string[], options: RunOptions = {}): Promise<RunResult> {
@@ -24,7 +26,7 @@ export function run(cmd: string, args: string[], options: RunOptions = {}): Prom
     const child = spawn(cmd, args, {
       cwd: options.cwd,
       env: options.env ?? process.env,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: options.interactive ? "inherit" : ["pipe", "pipe", "pipe"],
     });
     let stdout = "";
     let stderr = "";
@@ -34,11 +36,11 @@ export function run(cmd: string, args: string[], options: RunOptions = {}): Prom
           stderr += `\n[timeout after ${options.timeoutMs}ms]`;
         }, options.timeoutMs)
       : undefined;
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk;
       if (options.echo) process.stdout.write(chunk);
     });
-    child.stderr.on("data", (chunk: Buffer) => {
+    child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk;
       if (options.echo) process.stderr.write(chunk);
     });
@@ -53,7 +55,7 @@ export function run(cmd: string, args: string[], options: RunOptions = {}): Prom
         reject(Object.assign(Error(`${cmd} ${args.slice(0, 3).join(" ")} … failed (exit ${result.code}): ${stderr.trim().slice(-800)}`), { result }));
       else resolve(result);
     });
-    child.stdin.end(options.stdin ?? "");
+    child.stdin?.end(options.stdin ?? "");
   });
 }
 

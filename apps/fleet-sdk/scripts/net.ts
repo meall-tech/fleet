@@ -1,13 +1,15 @@
 // Network ops CLI behind every `just` recipe. Reads fleet-network.yaml, dispatches to the driver
 // for the device's kind. Usage: net <verb> [device] [args...]
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { DpiClient } from "../src/client.js";
 import { DpiError } from "../src/errors.js";
 import { loadNetworkConfig, syncConfigToRegistry, type NetDevice } from "../src/node/config.js";
 import { drivers, type DriverContext, type Verb } from "../src/node/drivers.js";
 import { NetworkRegistry } from "../src/node/registry.js";
-import { deviceCommand } from "./device.js";
+import { deviceCommand, resolveLocalProviderDevice } from "./device.js";
 import { networkCommand } from "./network.js";
+import { coreCommand } from "./core.js";
 
 const [verb = "help", id, ...args] = process.argv.slice(2);
 const log = (line: string) => console.log(line);
@@ -23,7 +25,7 @@ const HELP = `net <verb> [device] [args]
   create | provision | deploy | env | service | expose | register <device>
   restart | down | logs <device> [lines]
   rotate <device>            new token on the device, restart, re-register
-  destroy <device> [--yes]   exe-dev only; only VMs named in fleet-network.yaml
+  destroy <device> [--yes] [--purge]  direct Docker/exe.dev driver action; prefer device remove --destroy
   probe-unauth <device>      /healthz must be 200 and /v1/device without a token 401
   pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID]`;
 
@@ -41,17 +43,22 @@ async function probe(url: string, token: string | null) {
 
 async function main() {
   if (verb === "help" || verb === "--help") return console.log(HELP);
-  const config = loadNetworkConfig();
+  if (verb === "device") return deviceCommand([...(id ? [id] : []), ...args]);
+  if (verb === "network") return networkCommand([...(id ? [id] : []), ...args]);
+  if (verb === "core") return coreCommand([...(id ? [id] : []), ...args]);
+  const config = loadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
   const registry = new NetworkRegistry();
   syncConfigToRegistry(config, registry);
   if (verb === "pack") {
     const [target, value] = args;
     if (!target) fail("pack needs a target device. Usage: net pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID]");
-    const device = registry.get(target) ?? fail(`No device "${target}" in ${config.file}`);
+    const localDevice = resolveLocalProviderDevice(config, target);
+    const targetId = localDevice?.id ?? target;
+    const device = registry.get(targetId) ?? fail(`No device "${target}" in ${config.file}`);
     const client = new DpiClient(device.url, device.token ?? undefined);
     if (id === "install") {
       if (!value) fail("pack install needs a ZIP path");
-      const pack = await client.installPack(new Uint8Array(readFileSync(value)));
+      const pack = await client.installPack(new Uint8Array(readFileSync(resolve(process.env.FLEET_INVOKE_DIR ?? process.cwd(), value))));
       console.log(`Installed · inactive\n  ${pack.title} (${pack.id}) v${pack.version}\n  ${pack.description}\n  Review the archive before activation; backend and UI code run with core/client privileges.`);
     } else if (id === "list") {
       const packs = await client.packs();

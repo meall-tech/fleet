@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -265,6 +266,66 @@ test("hub: registry from YAML, monitoring, token-injecting proxy, guard, mux, of
     await hub.stop();
     await a.stop();
     await b.stop();
+    await t.cleanup();
+  }
+});
+
+test("hub: pack assets preserve binary bytes, content types, and upstream statuses", async () => {
+  const t = await tempStore();
+  const token = newToken();
+  const binary = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0xc3, 0x28, 0x0d, 0x0a]);
+  const assets = new Map([
+    ["/v1/packs/binary/assets/image.png", { body: binary, type: "image/png", status: 200 }],
+    ["/v1/packs/binary/assets/archive.zip", { body: binary, type: "application/zip", status: 206 }],
+    ["/v1/packs/binary/assets/index.js", { body: Buffer.from('export const label = "漢字";\n'), type: "application/javascript; charset=utf-8", status: 200 }],
+    ["/v1/packs/binary/assets/missing", { body: Buffer.from('{"error":{"code":"not_found","message":"Missing asset"}}'), type: "application/json; charset=utf-8", status: 404 }],
+  ]);
+  const upstream = createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${token}` || req.headers["x-fleet-token"] !== token) {
+      res.writeHead(401).end();
+      return;
+    }
+    if (req.url === "/v1/device") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ apiVersion: 1, uid: "binary-assets-device", name: "Binary assets" }));
+    } else if (req.url === "/v1/events") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(": connected\n\n");
+    } else {
+      const asset = assets.get(req.url ?? "");
+      if (!asset) return void res.writeHead(404).end();
+      res.writeHead(asset.status, { "content-type": asset.type });
+      res.end(asset.body);
+    }
+  });
+  let stopHub: (() => Promise<void>) | undefined;
+  try {
+    const listening = once(upstream, "listening");
+    upstream.listen(0, "127.0.0.1");
+    await listening;
+    const address = upstream.address();
+    assert.ok(address && typeof address !== "string");
+    const networkFile = join(t.root, "binary-network.yaml");
+    writeFileSync(networkFile, `devices:\n  binary:\n    kind: url\n    url: http://127.0.0.1:${address.port}\n    token_env: BINARY_TOKEN\n`);
+    const hub = await bootHub(join(t.root, "hub"), networkFile, { BINARY_TOKEN: token });
+    stopHub = hub.stop;
+    const base = hub.base;
+    await until(async () => {
+      const network = await (await fetch(`${base}/api/network`)).json() as { devices: NetworkDevice[] };
+      return network.devices.find((device) => device.id === "binary")?.status === "online";
+    }, 15_000, "binary upstream online");
+    for (const [path, asset] of assets) {
+      const response = await fetch(`${base}/api/devices/binary${path}`);
+      assert.equal(response.status, asset.status, path);
+      assert.equal(response.headers.get("content-type"), asset.type, path);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), asset.body, path);
+    }
+  } finally {
+    await stopHub?.();
+    const closed = Promise.withResolvers<void>();
+    upstream.close((error) => error ? closed.reject(error) : closed.resolve());
+    upstream.closeAllConnections();
+    await closed.promise;
     await t.cleanup();
   }
 });

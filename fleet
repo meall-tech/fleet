@@ -8,18 +8,89 @@ export FLEET_HOME
 HUB_HOST=${FLEET_HUB_HOST:-127.0.0.1}
 HUB_PORT=${FLEET_HUB_PORT:-14781}
 export FLEET_HUB_HOST=$HUB_HOST FLEET_HUB_PORT=$HUB_PORT
+ui_service_matches_root() {
+  [ -f "$UNIT_FILE" ] || return 1
+  command -v systemctl >/dev/null 2>&1 || return 1
+  UI_WORKDIR=$(systemctl --user show meall-fleet-ui.service --property=WorkingDirectory --value 2>/dev/null) || return 1
+  [ "$UI_WORKDIR" = "$ROOT/apps/fleet-web" ]
+}
+
+ui_update_cleanup() {
+  UI_UPDATE_STATUS=$?
+  trap - EXIT
+  if [ "$UI_WAS_ACTIVE" -eq 1 ]; then
+    systemctl --user start meall-fleet-ui.service >/dev/null 2>&1 || UI_UPDATE_STATUS=1
+  fi
+  exit "$UI_UPDATE_STATUS"
+}
+uninstall_restore_ui() {
+  UNINSTALL_STATUS=$?
+  trap - EXIT
+  if [ "$UNINSTALL_UI_WAS_ACTIVE" -eq 1 ]; then
+    systemctl --user start meall-fleet-ui.service >/dev/null 2>&1 || true
+  fi
+  exit "$UNINSTALL_STATUS"
+}
+
+
+update_ui_service() {
+  if ! ui_service_matches_root; then
+    if [ "${1:-}" = "--if-installed" ]; then
+      printf 'Skipped Web UI refresh: no UI service for this checkout is installed.\n'
+      return 0
+    fi
+    printf 'No Web UI service is installed for this checkout. Run: ./fleet service install\n' >&2
+    return 1
+  fi
+
+  UI_WAS_ACTIVE=0
+  if systemctl --user is-active --quiet meall-fleet-ui.service; then
+    UI_WAS_ACTIVE=1
+    systemctl --user stop meall-fleet-ui.service
+  fi
+  trap 'ui_update_cleanup' EXIT
+  printf 'Updating local Web UI dependencies and build...\n'
+  (cd "$ROOT/apps/fleet-web" && npm ci --no-audit --no-fund --loglevel=error && npm run build)
+  if [ "$UI_WAS_ACTIVE" -eq 1 ]; then
+    systemctl --user start meall-fleet-ui.service
+    curl --retry 20 --retry-delay 1 --retry-connrefused --max-time 30 -fsS -o /dev/null "http://$HUB_HOST:$HUB_PORT/"
+    printf 'Web UI rebuilt, restarted, and responding at http://%s:%s/\n' "$HUB_HOST" "$HUB_PORT"
+  else
+    printf 'Web UI built; its service was inactive and remains stopped.\n'
+  fi
+  trap - EXIT
+}
+
+
+setup_docs() {
+  command -v python3 >/dev/null 2>&1 || {
+    printf 'Python 3 is required to set up the documentation environment.\n' >&2
+    return 1
+  }
+  if [ ! -x "$ROOT/.venv-docs/bin/python" ]; then
+    python3 -m venv "$ROOT/.venv-docs"
+  fi
+  printf 'Installing Zensical requirements into .venv-docs...\n'
+  "$ROOT/.venv-docs/bin/python" -m pip install -r "$ROOT/docs/requirements.txt"
+}
+
+
 
 usage() {
   cat <<'EOF'
 Usage: fleet COMMAND
-  setup ui|tui|network  Install client/network command dependencies
+  install [--name CORE]  Set up clients, local core, and local Web UI service
+  uninstall [--name CORE] [--purge]  Remove local components; preserve data by default
+  setup ui|tui|network|docs  Install component/documentation dependencies
   ui                 Run the local Web UI hub in foreground
   tui [device...]    Run the TUI; without a device, choose from the configured devices
+  docs [OPTIONS]      Serve documentation with Zensical at http://127.0.0.1:8000
   status [--json]    Show configured devices; --json prints full data
-  device add|start|edit|remove ...
+  device add|update|start|edit|remove ...
   network export|import ...  Encrypted portable network bundle
-  core login|providers|status TARGET ...
-  core pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID]
+  core login|providers|status TARGET|local ...
+  core pack install|list|activate|deactivate|uninstall TARGET|local [FILE|PACK_ID]
+  service install|update|start|stop|restart|status|uninstall  Manage local Web UI; no device target
 EOF
 }
 
@@ -27,11 +98,105 @@ case "${1:-}" in
   help|--help|-h)
     usage
     ;;
+  install)
+    shift
+    INSTALL_NAME=
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --name) [ "$#" -ge 2 ] || { echo "--name needs a value" >&2; exit 2; }; INSTALL_NAME=$2; shift 2 ;;
+        *) usage >&2; exit 2 ;;
+      esac
+    done
+    [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1 || {
+      echo "Full Fleet install currently requires Linux with systemd." >&2
+      exit 1
+    }
+    if [ -e "$UNIT_FILE" ] && ! ui_service_matches_root; then
+      echo "A Web UI service from another checkout is installed; refusing to replace it." >&2
+      exit 1
+    fi
+    cd "$ROOT"
+    export FLEET_INVOKE_DIR=$ROOT
+    "$ROOT/fleet" setup network
+    "$ROOT/fleet" setup ui
+    "$ROOT/fleet" setup tui
+    if [ -n "$INSTALL_NAME" ]; then
+      "$ROOT/fleet" device ensure-local --name "$INSTALL_NAME"
+    else
+      "$ROOT/fleet" device ensure-local
+    fi
+    "$ROOT/fleet" service install
+    "$ROOT/fleet" service start
+    echo "MeAll Fleet installed. UI: http://$HUB_HOST:$HUB_PORT/"
+    ;;
+  uninstall)
+    shift
+    UNINSTALL_NAME=
+    UNINSTALL_PURGE=0
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --name) [ "$#" -ge 2 ] || { echo "--name needs a value" >&2; exit 2; }; UNINSTALL_NAME=$2; shift 2 ;;
+        --purge) UNINSTALL_PURGE=1; shift ;;
+        *) usage >&2; exit 2 ;;
+      esac
+    done
+    if [ "$UNINSTALL_PURGE" -eq 1 ]; then
+      printf 'This permanently removes Fleet data and the checkout network file. Type PURGE to continue: '
+      IFS= read -r answer
+      [ "$answer" = PURGE ] || { echo "Cancelled." >&2; exit 1; }
+    fi
+    cd "$ROOT"
+    export FLEET_INVOKE_DIR=$ROOT
+    if [ -e "$UNIT_FILE" ] && ! ui_service_matches_root; then
+      echo "A Web UI service from another checkout is installed; refusing to remove it." >&2
+      exit 1
+    fi
+    UNINSTALL_UI_WAS_ACTIVE=0
+    if ui_service_matches_root && systemctl --user is-active --quiet meall-fleet-ui.service; then
+      systemctl --user stop meall-fleet-ui.service
+      UNINSTALL_UI_WAS_ACTIVE=1
+    fi
+    trap 'uninstall_restore_ui' EXIT
+    if [ "$UNINSTALL_PURGE" -eq 1 ]; then
+      if [ -n "$UNINSTALL_NAME" ]; then
+        "$ROOT/fleet" device remove-local --name "$UNINSTALL_NAME" --purge
+      else
+        "$ROOT/fleet" device remove-local --purge
+      fi
+    elif [ -n "$UNINSTALL_NAME" ]; then
+      "$ROOT/fleet" device remove-local --name "$UNINSTALL_NAME"
+    else
+      "$ROOT/fleet" device remove-local
+    fi
+    if [ -e /etc/systemd/system/meall-fleet-backend.service ]; then
+      echo "A local core service remains but is not tracked by the selected local device; refusing to remove dependencies." >&2
+      exit 1
+    fi
+    if ui_service_matches_root; then "$ROOT/fleet" service uninstall; fi
+    UNINSTALL_UI_WAS_ACTIVE=0
+    trap - EXIT
+    rm -rf "$ROOT/apps/fleet-backend/node_modules"
+    rm -rf "$ROOT/apps/fleet-sdk/node_modules"
+    rm -rf "$ROOT/apps/fleet-tui/node_modules"
+    rm -rf "$ROOT/apps/fleet-web/node_modules"
+    rm -rf "$ROOT/apps/fleet-web/apps/fleet-web-fe/dist"
+    rm -rf "$ROOT/.venv-docs" "$ROOT/site" "$ROOT/.cache"
+    if [ "$UNINSTALL_PURGE" -eq 1 ]; then
+      rm -rf "$FLEET_HOME"
+      [ ! -f "$ROOT/fleet-network.yaml" ] || rm -f "$ROOT/fleet-network.yaml"
+      echo "Local Fleet components removed. Source checkout retained; local data and network config purged."
+    else
+      echo "Local Fleet components removed. Source checkout, data, and network config retained."
+    fi
+    ;;
   setup)
     case "${2:-}" in
-      ui) (cd "$ROOT/apps/fleet-web" && npm ci) ;;
+      ui) if ui_service_matches_root; then update_ui_service; else (cd "$ROOT/apps/fleet-web" && npm ci --no-audit --no-fund --loglevel=error && npm run build); fi ;;
       network) (cd "$ROOT/apps/fleet-sdk" && npm ci) ;;
       tui) (cd "$ROOT/apps/fleet-tui" && npm ci) ;;
+      docs) setup_docs ;;
       *) usage >&2; exit 2 ;;
     esac
     ;;
@@ -42,6 +207,20 @@ case "${1:-}" in
   tui)
     shift
     exec node "$ROOT/apps/fleet-tui/bin/fleet-tui.mjs" "$@"
+    ;;
+  docs)
+    shift
+    if [ ! -x "$ROOT/.venv-docs/bin/zensical" ]; then
+      setup_docs
+    fi
+    cd "$ROOT"
+    if [ "${1:-}" = "--check" ]; then
+      shift
+      [ "$#" -eq 0 ] || { printf 'Usage: fleet docs --check\n' >&2; exit 2; }
+      "$ROOT/.venv-docs/bin/zensical" build --strict
+      exec "$ROOT/.venv-docs/bin/python" "$ROOT/scripts/check-docs.py"
+    fi
+    exec "$ROOT/.venv-docs/bin/zensical" serve "$@"
     ;;
   status)
     case "${2:-}" in
@@ -72,64 +251,18 @@ case "${1:-}" in
     ;;
   core)
     action=${2:-}
-    target=${3:-}
-    provider=${4:-}
-    auth=${5:-}
-    [ -n "$target" ] || { usage >&2; exit 2; }
     case "$action" in
-      pack)
-        shift 2
-        if [ ! -x "$ROOT/apps/fleet-sdk/node_modules/.bin/tsx" ]; then
-          printf 'Fleet network tools are not installed. Run: ./fleet setup network\n' >&2
-          exit 1
-        fi
-        export FLEET_INVOKE_DIR=$PWD
-        cd "$ROOT/apps/fleet-sdk"
-        exec npm run net -- pack "$@"
-        ;;
-      login)
-        [ -n "$provider" ] || { echo "Usage: fleet core login TARGET PROVIDER [oauth|api_key]" >&2; exit 2; }
-        case "$provider" in
-          codex) provider=openai-codex ;;
-          *[!a-zA-Z0-9_-]*) echo "Invalid provider id: $provider" >&2; exit 2 ;;
-        esac
-        case "$auth" in ""|oauth|api_key) ;; *) echo "Auth method must be oauth or api_key" >&2; exit 2 ;; esac
-        printf '\n== 1/3 · Authenticate %s on %s ==\n' "$provider" "$target"
-        if docker inspect "meall-fleet-$target" >/dev/null 2>&1; then
-          container=meall-fleet-$target
-          docker exec -it --workdir /opt/meall-fleet/apps/fleet-backend "$container" env FLEET_HOME=/var/lib/meall-fleet npm run provider:login -- "$provider" ${auth:+"$auth"}
-          printf '\n== 2/3 · Apply provider and restart core ==\n'
-          docker exec "$container" sh -c "F=/var/lib/meall-fleet/backend.env; if grep -q '^FLEET_PROVIDER=' \"\$F\"; then sed -i 's/^FLEET_PROVIDER=.*/FLEET_PROVIDER=$provider/' \"\$F\"; else printf '\\nFLEET_PROVIDER=$provider\\n' >> \"\$F\"; fi"
-          docker restart "$container" >/dev/null
-        else
-          ssh -t "$target" "cd ~/fleet/apps/fleet-backend && . ~/.nvm/nvm.sh && FLEET_HOME=~/.local/share/meall-fleet npm run provider:login -- $provider ${auth:+"$auth"}"
-          printf '\n== 2/3 · Apply provider and restart core ==\nA sudo prompt may appear.\n'
-          ssh -t "$target" "F=\$HOME/.local/share/meall-fleet/backend.env; if grep -q '^FLEET_PROVIDER=' \"\$F\"; then sed -i 's/^FLEET_PROVIDER=.*/FLEET_PROVIDER=$provider/' \"\$F\"; else printf '\\nFLEET_PROVIDER=$provider\\n' >> \"\$F\"; fi; sudo systemctl restart meall-fleet-backend"
-        fi
-        printf '\n== 3/3 · Provider applied ==\n'
-        ;;
-      providers)
-        case "$provider" in ""|--json) ;; *) echo "Usage: fleet core providers TARGET [--json]" >&2; exit 2 ;; esac
-        if docker inspect "meall-fleet-$target" >/dev/null 2>&1; then
-          container=meall-fleet-$target
-          docker exec "$container" env FLEET_HOME=/var/lib/meall-fleet npm --silent --prefix /opt/meall-fleet/apps/fleet-backend run provider:status ${provider:+-- "$provider"}
-        else
-          ssh "$target" "cd ~/fleet/apps/fleet-backend && . ~/.nvm/nvm.sh && FLEET_HOME=~/.local/share/meall-fleet npm --silent run provider:status ${provider:+-- $provider}"
-        fi
-        ;;
-      status)
-        if docker inspect "meall-fleet-$target" >/dev/null 2>&1; then
-          container=meall-fleet-$target
-          docker exec "$container" curl -fsS http://127.0.0.1:4780/healthz
-        else
-          ssh "$target" 'if systemctl cat meall-fleet-backend.service >/dev/null 2>&1; then systemctl status meall-fleet-backend.service --no-pager; else systemctl --user status meall-fleet-core.service --no-pager; fi'
-        fi
-        ;;
-      *)
-        usage >&2
-        exit 2
-        ;;
+      pack) shift 2; command=pack ;;
+      login|providers|status) shift; command=core ;;
+      *) usage >&2; exit 2 ;;
     esac
+    if [ ! -x "$ROOT/apps/fleet-sdk/node_modules/.bin/tsx" ]; then
+      printf 'Fleet network tools are not installed. Run: ./fleet setup network\n' >&2
+      exit 1
+    fi
+    export FLEET_INVOKE_DIR=$PWD
+    cd "$ROOT/apps/fleet-sdk"
+    exec npm --silent run net -- "$command" "$@"
     ;;
   service)
     action=${2:-}
@@ -157,6 +290,13 @@ EOF
         systemctl --user daemon-reload
         systemctl --user enable meall-fleet-ui.service
         printf 'Installed user service. Start it with: fleet service start\n'
+        ;;
+      update)
+        case "${3:-}" in
+          "") update_ui_service ;;
+          --if-installed) update_ui_service --if-installed ;;
+          *) printf 'Usage: fleet service update [--if-installed]\n' >&2; exit 2 ;;
+        esac
         ;;
       start|stop|restart|status)
         systemctl --user "$action" meall-fleet-ui.service

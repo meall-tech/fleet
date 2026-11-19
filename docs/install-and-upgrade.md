@@ -1,0 +1,109 @@
+# Install, update, and remove Fleet
+
+Fleet runs from a source checkout. There is no native installer or Windows package. The full install requires **Linux with systemd**; individual core deployment also supports macOS launchd.
+
+## Before you start
+
+- Install **Node.js 24 and npm**. The backend pins 24 in `apps/fleet-backend/.nvmrc`; backend Node-only utilities require at least 22.19.
+- Have `curl` and a writable checkout. Dependency installation needs network access.
+- For a full install, have working system and user systemd managers. Core installation may ask for your sudo password.
+- Remote devices need SSH access; Docker sandboxes need Docker Engine. exe.dev management uses `ssh exe.dev`, not a separate Fleet cloud account.
+
+## Install a local core and clients
+
+From the repository root:
+
+```sh
+./fleet install
+```
+
+This installs SDK/network and TUI dependencies, builds the Web UI, creates or updates one local core, then enables and starts the Web UI user service.
+
+The default core ID is `workstation`. To choose it explicitly, use `./fleet install --name workstation` **instead of** the command above. An existing single local core is reused and **updated**, not merely attached. Multiple local cores, a conflicting ID, or a Web UI service owned by another checkout cause a refusal.
+
+Open **http://127.0.0.1:14781/**. Check the hub and start the TUI:
+
+```sh
+./fleet status
+./fleet tui workstation
+```
+
+Newly provisioned cores default to the test provider `faux` unless configured otherwise. Set up a real provider using [provider authentication](configuration.md#authenticate-providers).
+
+## Install only what you need
+
+These commands are independent component setup steps:
+
+```sh
+./fleet setup network
+./fleet setup ui
+./fleet setup tui
+```
+
+- `network` installs the SDK command dependencies.
+- `ui` installs dependencies and builds the Web UI. If this checkout's UI service exists, it updates that service instead.
+- `tui` installs terminal-client dependencies.
+
+Run `./fleet ui` in the foreground, or `./fleet tui` to choose a saved device. A client does not need to host a local core: [add a remote or URL device](devices-and-network.md).
+
+For documentation, `./fleet setup docs` creates `.venv-docs` and installs the Zensical requirements. `./fleet docs` serves the site on `127.0.0.1:8000` and bootstraps that environment when needed. Python 3 with venv/pip support is required.
+
+## Manage the Web UI service
+
+The hub uses the **user** unit `meall-fleet-ui.service`. The core uses the **system** unit `meall-fleet-backend.service`; these are different services.
+
+```sh
+./fleet service install
+./fleet service start
+./fleet service status
+```
+
+`service install` writes and enables the unit; it does not build the UI or start it. `stop`, `restart`, and `uninstall` are also available. Service uninstall retains Fleet data.
+
+Set `FLEET_HUB_HOST` / `FLEET_HUB_PORT` before installation to change the hub's default `127.0.0.1:14781` address. The installed unit captures these values. See [security](security.md#network-exposure) before changing the bind address.
+
+## Update from your checkout
+
+Obtain the source version you intend to deploy, then:
+
+```sh
+./fleet device update workstation
+```
+
+This refreshes backend dependencies and service, restarts the core, and waits for its authenticated API. It retains its token and data. Local and SSH service installation can require sudo.
+
+A successful device update also refreshes this checkout's installed Web UI service. To rebuild only the hub:
+
+```sh
+./fleet service update
+```
+
+The hub restarts only if it was active. A service from another checkout is not refreshed. If core deployment succeeds but the hub refresh fails, the command reports that split outcome; the core is not rolled back.
+
+Docker updates rebuild/recreate the container while retaining volumes. URL devices cannot be updated by Fleet. `device start` is **not** a read-only check: for local/SSH devices it runs installation steps again.
+
+## Uninstall without deleting data
+
+```sh
+./fleet uninstall
+```
+
+The launcher removes the selected local core's service and device entry, this checkout's Web UI service, component `node_modules`, the generated Web UI build, and documentation artifacts (`.venv-docs`, `site`, `.cache`). The source/docs, core data/provider credentials, client registry, and network YAML remain.
+
+It does not stop or remove remote, Docker, exe.dev, or URL cores. Exit foreground clients first. Use `--name workstation` to select the configured local core explicitly. An untracked local systemd core blocks dependency cleanup.
+
+## Erase local data too
+
+```sh
+./fleet uninstall --purge
+```
+
+Type `PURGE` when prompted. In addition to uninstalling, this deletes the selected local core home, `$FLEET_HOME`, and the checkout's `fleet-network.yaml`. The source checkout and Git history remain; remote cores are untouched.
+
+This is not the same as a device's `remove --purge`. Read the [remove comparison](devices-and-network.md#detach-stop-uninstall-destroy) before deleting a core.
+
+## Where data lives
+
+The client registry defaults to `${XDG_DATA_HOME:-$HOME/.local/share}/meall-fleet/network.sqlite`; `FLEET_HOME` overrides its root. Managed cores use their YAML `home_dir`, which defaults independently to `~/.local/share/meall-fleet` on the core host.
+
+Network tooling searches upward from the invocation directory for `fleet-network.yaml`; `FLEET_NETWORK_FILE` overrides it. Full install/uninstall operate from the checkout root. See [configuration](configuration.md) for the separate client, core, and credential locations.

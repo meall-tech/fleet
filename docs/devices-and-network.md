@@ -1,0 +1,125 @@
+# Devices and network
+
+Add a core once, then use its device ID in the Web UI, TUI, and CLI. Definitions live in `fleet-network.yaml`; this client's bearer tokens and cached state live in `network.sqlite`. See [configuration](configuration.md) for paths.
+
+## Add a device
+
+First run `./fleet setup network`. Choose **one** example below and replace its host/path as needed.
+
+### This machine
+
+```sh
+./fleet device add local workstation
+```
+
+Linux uses a system-wide systemd core service; macOS uses a per-user launchd agent. The full `./fleet install` also installs clients and the hub, but is Linux/systemd-only.
+
+A manually written local YAML entry can omit `service`. Its `up` flow prepares dependencies/environment; you must start the backend yourself. It has no managed restart/uninstall lifecycle.
+
+### SSH host
+
+```sh
+./fleet device add ssh worker --ssh operator@worker.example --url http://worker.example:4780
+```
+
+SSH config aliases also work. Fleet detects Linux/systemd or macOS/launchd unless `--service` is specified. Provisioning installs Node through nvm, transfers backend/SDK files with rsync, and installs/starts the service.
+
+The SSH account needs noninteractive SSH access, a writable home, and tools such as `curl`, `bash`, and `rsync` on the relevant hosts. Linux system-service install may prompt for sudo. Restart/stop operations use noninteractive sudo; service policy must allow them.
+
+If your SSH alias is not a resolvable HTTP hostname, supply `--url` explicitly. Fleet does not open SSH tunnels for API traffic.
+
+### exe.dev VM
+
+```sh
+./fleet device add exe-dev build-vm --cpu 4 --memory 8G --disk 60G
+```
+
+You need working `ssh exe.dev` account access. Fleet creates/checks the VM, provisions over SSH, then configures exe.dev port sharing. CPU/memory/disk options apply only at creation.
+
+**The API port is shared publicly.** Bearer authentication is its API gate; see [network exposure](security.md#network-exposure).
+
+### Docker desktop sandbox
+
+```sh
+./fleet device add docker sandbox
+```
+
+Fleet builds the Tuxee-based image with Chromium. The add output reports two different host ports:
+
+- **Fleet API:** mapped to container port 4780.
+- **Tuxee desktop:** mapped to container HTTP port 80.
+
+Both bind to `127.0.0.1` by default. Set explicit ports with `--port 4782 --desktop-port 4783`. `--bind` takes an IPv4 address; do not expose the desktop to an untrusted network.
+
+Five named volumes retain core data, workspace, Tuxee state, `/root`, and `/init` across normal updates. On initial boot, Tuxee may print its generated root password in container logs. Retrieve it from trusted local logs and change it after login. The image supports `ROOT_PASSWORD`/`ROOT_PASSWORD_FILE`, but `device add` does not expose a pass-through option for them.
+
+### An existing API endpoint
+
+```sh
+./fleet device add url existing --url https://core.example --token-file ./core-token
+```
+
+Alternatively use `--token-env CORE_TOKEN` with that environment variable set, or omit both options for a hidden prompt. HTTP and HTTPS URLs are accepted; standard default ports are valid. Queries/fragments are rejected.
+
+A URL entry only registers/checks an external core. Fleet cannot install, start, stop, update, or uninstall it. `device start` for URL entries only retries registration and authenticated availability.
+
+## Attach without changing a core
+
+For local/SSH/exe.dev add, a `/healthz` 200 response within 2.5 seconds selects attachment rather than deployment. Attach reads the bearer token from the configured core home and checks authenticated `/v1/device`.
+
+For a known existing core, force that path:
+
+```sh
+./fleet device add ssh worker --ssh operator@worker.example --url http://worker.example:4780 --attach
+```
+
+`--attach` does not repair an unreachable core. SSH/exe.dev attachment still needs host access to read `<home_dir>/backend.env`.
+
+Docker attachment requires a running `meall-fleet-ID` container with a matching `meall.fleet.device` label. It does not start a stopped container. Once a definition is saved, `./fleet device start ID` explicitly starts an existing managed Docker container.
+
+If add fails after saving YAML, do not add the same ID again. Correct its configuration, then retry `device start ID`—noting that local/SSH start performs setup again. Use `device remove ID` to abandon only the local definition.
+
+## Attach versus update
+
+Use `device update ID` when you intend to deploy the checkout version and restart the core. Ordinary updates preserve its token and data; Docker updates rebuild/recreate the container with existing volumes.
+
+`device edit` changes configuration. Docker port/bind edits also recreate its container. Advanced paths, backend environment, and session start directories are configured in [network YAML](configuration.md#network-yaml).
+
+## Detach, stop, uninstall, destroy
+
+| Command suffix after `device remove ID` | Core/service | Data |
+|---|---|---|
+| none | Left running; detach client definition only | Retained |
+| `--stop` | Stop, then detach | Code/data retained |
+| `--uninstall` | Remove local/SSH/exe.dev service and remote deployed code | Retained; local source retained |
+| `--uninstall --purge` | Uninstall, then erase configured core home | Erased from that home |
+| `--destroy` | Remove Docker container or exe.dev VM | Docker volumes retained; exe.dev disk erased |
+| `--destroy --purge` | Docker only: remove container, volumes, image | Erased |
+
+Stop/uninstall/destroy are mutually exclusive. Uninstall/destroy ask for the device ID; `--yes` skips confirmation. exe.dev additionally asks for its VM name without `--yes`. URL entries support detach only. Docker uses destroy, not uninstall.
+
+The separate `./fleet uninstall --purge` removes local installation data, not remote cores. See [installation](install-and-upgrade.md#erase-local-data-too).
+
+## Move a network to another client
+
+1. On the source client, export and choose a long passphrase:
+
+   ```sh
+   ./fleet network export ./team.fleetbundle
+   ```
+
+2. Transfer the encrypted file securely; convey its passphrase separately.
+3. On the destination checkout, after `./fleet setup network`, import:
+
+   ```sh
+   ./fleet network import ./team.fleetbundle
+   ```
+
+4. Inspect definitions before managing anything. Imported `local` and `docker` definitions now refer to the destination machine; paths may need changes. For a core that remains elsewhere, use a URL entry rather than provisioning a new local core accidentally.
+5. If only an external endpoint changed:
+
+   ```sh
+   ./fleet device edit existing --url https://new-core.example
+   ```
+
+Import merges matching IDs from the bundle over local entries; `--keep-existing` keeps matching local definitions/tokens, but incoming YAML defaults still merge. Bundles transfer raw YAML and device tokens—not sessions, workspaces, or the core credential database. Read [transfer security](security.md#credentials-and-transfer).

@@ -278,7 +278,7 @@ const HANDLERS: Record<string, Record<string, Handler>> = {
     baseline: async (p) => {
       const dir = String(p.input.path);
       const sums = await p.step("command", label(dir, "cksum every file (2 levels)"), async () => {
-        const r = await p.shell(inDir(dir, `${FIND} -exec cksum {} + 2>/dev/null | head -300`));
+        const r = await p.shell(inDir(dir, `${FIND} -exec cksum {} +`));
         const map = checksums(r.out);
         return { value: map, detail: `${Object.keys(map).length} files` };
       });
@@ -294,7 +294,7 @@ const HANDLERS: Record<string, Record<string, Handler>> = {
       await p.sleepUntil(Number(p.data.nextAt ?? 0));
       const before = (p.data.sums ?? {}) as Record<string, string>;
       const { sums, found } = await p.step("checkpoint", `Check ${n}/${total}`, async () => {
-        const r = await p.shell(inDir(dir, `${FIND} -exec cksum {} + 2>/dev/null | head -300`));
+        const r = await p.shell(inDir(dir, `${FIND} -exec cksum {} +`));
         const now = checksums(r.out);
         const diff = [
           ...Object.keys(now).filter((f) => !(f in before)).map((f) => `+ ${f}`),
@@ -328,7 +328,7 @@ const HANDLERS: Record<string, Record<string, Handler>> = {
 
 function checksums(out: string) {
   const map: Record<string, string> = {};
-  for (const line of out.split("\n")) {
+  for (const line of out.split("\n").slice(0, 300)) {
     const m = line.match(/^(\d+)\s+(\d+)\s+(.+)$/);
     if (m) map[m[3].replace(/^\.\//, "")] = `${m[1]}:${m[2]}`;
   }
@@ -422,6 +422,8 @@ export function createJobs(deps: JobsDeps) {
       let out = "";
       const result = await env.exec(command, { timeout: 60, onOutput: (text) => void (out.length < 50_000 && (out += text)) }, ctx);
       if (!result.ok) throw Error(`${command}: ${result.error.message}`);
+      if (result.value.exitCode !== 0)
+        throw Error(`Exit ${result.value.exitCode}: ${tail(out, 4)}`);
       return { code: result.value.exitCode, out };
     };
     const step: Phase["step"] = async (kind, text, fn) => {
@@ -454,7 +456,6 @@ export function createJobs(deps: JobsDeps) {
       exec: (command, text) =>
         step("command", text ?? command, async () => {
           const r = await shell(command);
-          if (r.code !== 0) throw Error(`Exit ${r.code}: ${tail(r.out, 4)}`);
           return { value: r.out, detail: tail(r.out) || "(no output)" };
         }),
       note: (text, detail) => step("note", text, async () => ({ value: undefined, detail })),
@@ -778,8 +779,11 @@ export function createJobs(deps: JobsDeps) {
       startedAt: opts.now,
       updatedAt: opts.now,
     };
-    const ids = Object.keys(doc.items).map(Number).sort((a, b) => a - b);
-    for (const old of ids.slice(0, Math.max(0, ids.length - MAX_RUNS))) delete doc.items[String(old)];
+    const terminal = Object.values(doc.items)
+      .filter((run) => run.status !== "running" && run.status !== "waiting")
+      .sort((a, b) => a.id - b.id);
+    for (const old of terminal.slice(0, Math.max(0, Object.keys(doc.items).length - MAX_RUNS)))
+      delete doc.items[String(old.id)];
     return taskId;
   }
 

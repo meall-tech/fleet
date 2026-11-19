@@ -67,7 +67,7 @@ async function exportNetwork(args: string[]) {
   const destination = callerPath(positional[0] ?? "fleet-network.fleetbundle");
   if (existsSync(destination) && !flags.has("force")) throw Error(`${destination} exists; use --force to replace it`);
   const file = networkFile();
-  const config = tryLoadNetworkConfig();
+  const config = tryLoadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
   const registry = new NetworkRegistry();
   try {
     if (config) syncConfigToRegistry(config, registry);

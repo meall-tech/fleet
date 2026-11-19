@@ -22563,32 +22563,81 @@ Cannot execute bash commands.`, cause));
 };
 
 // src/locks.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname as dirname3 } from "node:path";
+var ownedLocks = /* @__PURE__ */ new Map();
+function processStartTime(pid) {
+  if (process.platform !== "linux") return void 0;
+  try {
+    const stat2 = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat2.slice(stat2.lastIndexOf(")") + 1).trim().split(/\s+/);
+    return /^\d+$/.test(fields[19] ?? "") ? fields[19] : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function parseOwner(contents) {
+  try {
+    const value = JSON.parse(contents);
+    if (Number.isSafeInteger(value.pid) && value.pid > 0 && typeof value.token === "string" && (typeof value.startTime === "string" || value.startTime === null)) return { pid: value.pid, token: value.token, startTime: value.startTime };
+  } catch {
+  }
+  const pid = Number(contents.trim());
+  return Number.isSafeInteger(pid) && pid > 0 ? { pid, token: "", startTime: null, legacy: true } : void 0;
+}
+function processOwnsLock(path, owner) {
+  if (ownedLocks.has(path)) return true;
+  if (owner.pid === process.pid) return false;
+  try {
+    process.kill(owner.pid, 0);
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+  }
+  const startTime = processStartTime(owner.pid);
+  if (owner.startTime && startTime) return owner.startTime === startTime;
+  if ((owner.legacy || !owner.startTime) && process.platform === "linux") {
+    try {
+      const command = readFileSync(`/proc/${owner.pid}/cmdline`, "utf8").replaceAll("\0", " ");
+      if (command.trim()) return /(?:^|\s)src\/main\.ts(?:\s|$)/.test(command);
+    } catch {
+    }
+  }
+  return true;
+}
 function lockFile(path) {
   mkdirSync(dirname3(path), { recursive: true });
-  const take = () => writeFileSync(path, String(process.pid), { flag: "wx", mode: 384 });
+  const contents = JSON.stringify({
+    pid: process.pid,
+    startTime: processStartTime(process.pid) ?? null,
+    token: randomUUID2()
+  });
+  const take = () => {
+    writeFileSync(path, contents, { flag: "wx", mode: 384 });
+    ownedLocks.set(path, contents);
+  };
   try {
     take();
-  } catch (err2) {
-    if (err2.code !== "EEXIST") throw err2;
-    const pid = Number(readFileSync(path, "utf8"));
-    let alive = false;
-    try {
-      process.kill(pid, 0);
-      alive = true;
-    } catch (e) {
-      if (e.code !== "ESRCH") alive = true;
-    }
-    if (alive && pid !== process.pid) throw Error(`Database already owned by process ${pid}: ${path}`);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    const previous = readFileSync(path, "utf8");
+    const owner = parseOwner(previous);
+    if (!owner) throw Error(`Database lock is malformed: ${path}`);
+    if (processOwnsLock(path, owner)) throw Error(`Database already owned by process ${owner.pid}: ${path}`);
+    if (readFileSync(path, "utf8") !== previous) throw Error(`Database lock changed while recovering: ${path}`);
     unlinkSync(path);
     take();
   }
   return () => {
+    let released = false;
     try {
-      if (readFileSync(path, "utf8") === String(process.pid)) unlinkSync(path);
+      if (readFileSync(path, "utf8") === contents) {
+        unlinkSync(path);
+        released = true;
+      }
     } catch {
     }
+    if (released && ownedLocks.get(path) === contents) ownedLocks.delete(path);
   };
 }
 

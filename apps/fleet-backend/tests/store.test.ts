@@ -6,6 +6,8 @@ import { mkdir } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import type { Store } from "../src/store.js";
 import { JOB_RUNS_DOC, type JobRunsDoc } from "../../fleet-sdk/src/jobs.js";
+import { JobRuns, JOB_DEFS } from "../src/jobs.js";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { faux, tempStore, until } from "./helpers.js";
 
 const jobs = async (store: Store, session: string) => {
@@ -186,7 +188,7 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
 
     let ext = await store.extensionsOf(row, c);
     assert.deepEqual(ext.extensions.map((e) => [e.name, e.enabled]), [
-      ["playground", false],
+      ["playground", true],
       ["system-prompts", false],
       ["jev-damage-control", false],
     ]);
@@ -220,7 +222,7 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
     // Extensions stack: turning one on keeps the other on.
     ext = await store.setExtension(row, c, { name: "jev-damage-control", enabled: true });
     assert.deepEqual(ext.extensions.map((e) => [e.name, e.enabled]), [
-      ["playground", false],
+      ["playground", true],
       ["system-prompts", true],
       ["jev-damage-control", true],
     ]);
@@ -229,7 +231,7 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
     await turn("!rm -rf doomed");
     assert.ok(existsSync(join(t.work, "doomed")));
     ext = await store.setExtension(row, c, { name: "system-prompts", enabled: false });
-    assert.deepEqual(ext.extensions.map((e) => e.enabled), [false, false, true]);
+    assert.deepEqual(ext.extensions.map((e) => e.enabled), [true, false, true]);
     await assert.rejects(() => store.setExtension(row, c, { name: "nope", enabled: true }), /Unknown extension/);
   } finally {
     await store.close();
@@ -266,6 +268,75 @@ test("read only: the agent is offered only tools that read; turning it off resto
     await store.configure(row, c, { readOnly: false });
     assert.ok((await offered()).includes("bash"));
     assert.equal((await store.agentDetail(row, c)).config.readOnly, false);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("task labels remain scoped to their session harness", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const first = await store.create({ name: "First", cwd: t.work, model: faux });
+    const second = await store.create({ name: "Second", cwd: t.work, model: faux });
+    const one = await store.resolveAgent(first.id, "main");
+    const two = await store.resolveAgent(second.id, "main");
+    const a = await startJob(store, first.id, "change-watch", { checks: 20, interval_seconds: 60 });
+    const b = await startJob(store, second.id, "release-check");
+    assert.equal(a, b, "separate harnesses can allocate the same task ID");
+    assert.equal((await store.liveTasks(one.h)).find((task) => task.id === a)?.label, "Change watch #1");
+    assert.equal((await store.liveTasks(two.h)).find((task) => task.id === b)?.label, "Release check #1");
+    await store.abort(one.c, true);
+    await store.abort(two.c, true);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("job retention preserves all live runs and evicts terminal records first", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const session = await store.create({ name: "Retention", cwd: t.work, model: faux });
+    const { c } = await store.resolveAgent(session.id, "main");
+    const completed = await startJob(store, session.id, "workspace-snapshot");
+    await until(async () => (await jobs(store, session.id)).items[completed]?.status === "completed", 15000, "terminal run");
+    const engine = store.opened.get(session.id)!.jobs;
+    const def = JOB_DEFS.find((job) => job.id === "change-watch")!;
+    const ids = await c.commit(async (tx) => {
+      const live: number[] = [];
+      for (let i = 0; i < 31; i++)
+        live.push(await engine.start(tx, c.id, {
+          def, input: { path: ".", checks: 20, interval_seconds: 60 }, startedBy: "you", now: Date.now(),
+        }) as number);
+      const doc = await tx.doc(JobRuns, c.id);
+      assert.equal(doc.items[String(completed)], undefined, "terminal run is evicted");
+      assert.equal(Object.keys(doc.items).length, 31, "live runs may exceed the history limit");
+      assert.ok(live.every((id) => doc.items[String(id)]?.status === "running"));
+      return live;
+    }, ctx);
+    assert.equal(ids.length, 31);
+    await store.abort(c, true);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("change-watch fails a missing scan path instead of publishing an empty report", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const session = await store.create({ name: "Missing path", cwd: t.work, model: faux });
+    const id = await startJob(store, session.id, "change-watch", { path: "missing" });
+    await until(async () => (await jobs(store, session.id)).items[id]?.status === "failed", 15000, "failed scan");
+    const run = (await jobs(store, session.id)).items[id];
+    assert.match(run.error ?? "", /Exit/);
+    assert.equal(run.phases[0].status, "failed");
+    assert.equal(run.phases[2].status, "skipped");
+    assert.equal((await store.shared.snapshot()).value.jobs, undefined);
   } finally {
     await store.close();
     await t.cleanup();

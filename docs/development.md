@@ -1,0 +1,126 @@
+# Development and contribution
+
+Install the components you change, run their checks, and exercise the affected client/core boundary. The SDK is consumed directly from source; it is not a published npm package.
+
+## Prerequisites and platform boundaries
+
+Use Node.js **24** and npm. The pin is `apps/fleet-backend/.nvmrc`, not a root `.nvmrc`; backend Node-only utilities require at least 22.19.
+
+The launcher is POSIX shell. Full local installation requires Linux/systemd; core deployment supports Linux systemd and macOS launchd. Docker workflows need Docker Engine. SSH deployment needs rsync and host access appropriate for the service manager. See [installation](install-and-upgrade.md) rather than treating a component build as a platform installer.
+
+## Repository map
+
+| Path | Responsibility |
+|---|---|
+| `fleet` | Product launcher and local hub lifecycle |
+| `apps/fleet-backend/` | Core API, durable state, tools, providers/auth |
+| `apps/fleet-sdk/src/` | Shared wire types, client and browser-safe helpers |
+| `apps/fleet-sdk/src/node/` | Registry, config, deployment drivers, subprocess/transfer tools |
+| `apps/fleet-sdk/scripts/` | Device, core, and network command entrypoints |
+| `apps/fleet-web/apps/fleet-web-hub/` | Express hub, monitoring, proxy, stream multiplexing |
+| `apps/fleet-web/apps/fleet-web-fe/` | Vue/Vite frontend and pack UI runtime |
+| `apps/fleet-tui/` | Terminal client and smoke harness |
+| `apps/proactive-dpi-demo/`, `packs/` | Demo workspace and pack sources |
+| `vendor/tuxee/` | Vendored desktop source, licenses, notices |
+
+## Install dependencies and run checks
+
+Run from the repository root. Each command keeps its own working directory, so this block can be run sequentially:
+
+```sh
+npm --prefix apps/fleet-backend ci
+npm --prefix apps/fleet-backend test
+npm --prefix apps/fleet-backend run check
+
+npm --prefix apps/fleet-sdk ci
+npm --prefix apps/fleet-sdk test
+npm --prefix apps/fleet-sdk run check
+
+npm --prefix apps/fleet-tui ci
+npm --prefix apps/fleet-tui run check
+npm --prefix apps/fleet-tui test
+
+npm --prefix apps/fleet-web ci
+npm --prefix apps/fleet-web test
+npm --prefix apps/fleet-web run build
+```
+
+Backend/SDK/TUI checks use TypeScript; tests use Node's test runner through `tsx`. The Web build type-checks both Vue and hub code before building Vite assets. Web also has `npm --prefix apps/fleet-web run lint` and `run fmt`; formatting rewrites files.
+
+There is no root test script. Choose checks for changed components and their shared consumers.
+
+## Run a core locally
+
+After backend dependencies are installed:
+
+```sh
+npm --prefix apps/fleet-backend run token
+npm --prefix apps/fleet-backend start
+```
+
+The token command creates/reuses the configured env-file token and **prints it**. Do not publish its output. A manual backend defaults to OpenRouter; use `FLEET_PROVIDER=faux npm --prefix apps/fleet-backend start` for a no-provider test core instead of the second command above.
+
+An installed core may already occupy port 4780 or own the same data directory. Use a separate `FLEET_HOME` and port for an independent development instance; do not run two backends over one core's state. See [configuration](configuration.md) and [core/API](core-api.md).
+
+## Run clients during development
+
+In separate terminals from the repository root:
+
+```sh
+# Hub with Vite middleware, default port 4781 when started directly
+npm --prefix apps/fleet-web run dev
+```
+
+```sh
+# Terminal client options
+npm --prefix apps/fleet-tui start -- --help
+```
+
+The launcher `./fleet ui` uses port 14781 by default, unlike the direct npm Web commands. Configure cores through network YAML/SDK tools; the browser hub reads device definitions and proxies authenticated requests, not provisioning operations.
+
+### TUI integration smoke
+
+With backend and TUI dependencies installed, plus `tmux`, `curl`, and OpenSSL:
+
+```sh
+apps/fleet-tui/tests/smoke.sh faux
+```
+
+This launches an isolated faux backend, drives the TUI in tmux, and builds/installs the Proactive Ops pack. It writes generated pack output under `dist/`.
+
+The alternative `tests/smoke.sh DEVICE` uses a real registered core/model, creates a session, sends prompts, and runs a shell tool. It is not read-only and may incur provider costs. Its cleanup attempts an archive through a hub hardcoded at `localhost:4781`; do not assume it cleans up a launcher-port or remote-hub session.
+
+## Documentation
+
+The site uses **Zensical** with `mkdocs.yml`. No global MkDocs install is needed.
+
+```sh
+./fleet setup docs
+./fleet docs --check
+```
+
+`--check` performs a strict Zensical build, then checks generated links/fragments/assets, navigation coverage, and shell example syntax. It does not execute examples or prove remote provisioning works.
+
+Preview with `./fleet docs`; options such as `--dev-addr 127.0.0.1:8001` pass to `zensical serve`. Generated `.venv-docs/`, `site/`, and `.cache/` are local artifacts, not documentation sources.
+
+## Local integration workflow
+
+1. Read the component implementation, nearby tests, and shared SDK types before changing a contract.
+2. Update behavior, affected callers, tests, and docs together.
+3. Run narrow checks first, then affected component checks before handoff.
+4. For API changes, exercise backend plus Web/TUI/SDK consumers. Use the [v1 API](api-reference.md) rather than a second client-specific contract.
+5. For deployment changes, use an explicitly selected test device. `device add` safe attach must not become a deployment; URL devices must remain externally managed.
+
+Keep core ownership of credentials, workspace, and durable execution. Preserve request-id/idempotency behavior and state compatibility. Packs require review and explicit activation; never auto-load agent-generated code. See [pack trust boundaries](packs.md).
+
+## Docker and Tuxee image development
+
+`apps/fleet-backend/Dockerfile.tuxee` builds Fleet core/SDK, vendored Tuxee frontend/backend/native keeper, and adds Chromium to the Tuxee runtime image. Inspect that file, `docker/fleet-init.sh`, SDK Docker driver, and vendored initialization code together when changing startup.
+
+Keep the two published services distinct: core API on container 4780, desktop HTTP on 80. Preserve loopback publication and the five named volumes across normal recreation. Test image/lifecycle changes only against an intended sandbox; a successful TypeScript check does not prove the Docker image boots.
+
+## Release and distribution limits
+
+Fleet is distributed as this source checkout; native installers, Windows packaging, and a published SDK package are not provided. Updates deploy the selected checkout version, not an automatic release download. Network bundles move connection definitions/tokens, not core data.
+
+Preserve vendored Tuxee license/attribution/third-party notices. Do not commit network YAML, credential databases, backend env files, tokens, or secret-bearing exports. See [security](security.md) for operational boundaries.

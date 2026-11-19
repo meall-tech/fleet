@@ -42,11 +42,11 @@ export function proxy(registry: NetworkRegistry, monitor: DeviceMonitor): Reques
         body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
         signal: AbortSignal.any([closed.signal, AbortSignal.timeout(330_000)]),
       });
-      const text = await upstream.text();
+      const body = Buffer.from(await upstream.arrayBuffer());
       res
         .status(upstream.status)
         .type(upstream.headers.get("content-type") ?? "application/json")
-        .send(text);
+        .send(body);
     } catch (e) {
       if (closed.signal.aborted) return;
       monitor.check(id);

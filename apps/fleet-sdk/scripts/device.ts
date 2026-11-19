@@ -135,7 +135,7 @@ async function add(id: string, type: string, parsed: ParsedArgs) {
   const attach = forceAttach || reachable || dockerManaged || type === "url";
   if (attach && type !== "url" && device.kind !== "local" && device.kind !== "ssh" && device.kind !== "exe-dev" && device.kind !== "docker")
     throw Error(`${id}: cannot attach this device kind`);
-  if (attach && !reachable && type !== "url" && !forceAttach)
+  if (attach && !reachable && type !== "url" && !dockerManaged && !forceAttach)
     throw Error(`${id}: endpoint is not responding; refusing to overwrite. Use --attach to attempt attachment or verify the URL.`);
   const backup = writeNetworkDocument(file, next);
   const registry = new NetworkRegistry();
@@ -171,7 +171,7 @@ async function remove(id: string, parsed: ParsedArgs) {
   const file = networkFile();
   const document = readNetworkDocument(file);
   const entry = document.devices?.[id] as Record<string, unknown> | undefined;
-  const config = loadNetworkConfig();
+  const config = loadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
   const device = config.devices[id];
   const registry = new NetworkRegistry();
   try {
@@ -219,6 +219,14 @@ async function edit(id: string, parsed: ParsedArgs) {
       entry = { kind: "url", name: row.name, url: row.url };
       document.devices![id] = entry;
     }
+    if (entry.kind === "docker" && parsed.values.has("port") && !parsed.values.has("url") && typeof entry.url === "string") {
+      const url = new URL(entry.url);
+      const oldPort = String(entry.port ?? 4780);
+      if ((url.port || (url.protocol === "https:" ? "443" : "80")) === oldPort) {
+        url.port = parsed.values.get("port")!;
+        entry.url = url.toString().replace(/\/+$/, "");
+      }
+    }
     for (const key of ["url", "name", "ssh", "service", "docker-bind", "port", "desktop-port"] as const) {
       const value = parsed.values.get(key);
       if (value !== undefined) entry[key === "docker-bind" ? "docker_bind" : key === "desktop-port" ? "desktop_port" : key] = value;
@@ -230,7 +238,7 @@ async function edit(id: string, parsed: ParsedArgs) {
     const updated = config.devices[id]!;
     const tokenFile = parsed.values.get("token-file");
     if (updated.kind === "url" && tokenFile) registry.setToken(id, readFileSync(callerPath(tokenFile), "utf8").trim());
-    if (updated.kind === "docker" && (parsed.values.has("docker-bind") || parsed.values.has("port"))) {
+    if (updated.kind === "docker" && ["docker-bind", "port", "desktop-port"].some((key) => parsed.values.has(key))) {
       await drivers.docker.destroy!(updated, { config, registry, args: [], log: console.log });
       await drivers.docker.up!(updated, { config, registry, args: [], log: console.log });
     }
@@ -239,7 +247,7 @@ async function edit(id: string, parsed: ParsedArgs) {
   } finally { registry.close(); }
 }
 async function start(id: string) {
-  const config = loadNetworkConfig();
+  const config = loadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
   const device = config.devices[id];
   if (!device) throw Error(`Unknown device: ${id}`);
   const registry = new NetworkRegistry();
@@ -249,7 +257,7 @@ async function start(id: string) {
   } finally { registry.close(); }
 }
 async function update(id: string) {
-  const config = loadNetworkConfig();
+  const config = loadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
   const device = config.devices[id];
   if (!device) throw Error(`Unknown device: ${id}`);
   if (device.kind === "url") throw Error(`${id} is URL-managed; Fleet cannot update its installation`);
@@ -259,7 +267,63 @@ async function update(id: string) {
     const step = drivers[device.kind].update;
     if (!step) throw Error(`Core updates are unsupported for ${device.kind}`);
     await step(device, { config, registry, args: [], log: console.log });
+    try {
+      await run(resolve(config.root, "fleet"), ["service", "update", "--if-installed"], {
+        cwd: config.root,
+        timeoutMs: 900_000,
+        echo: true,
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw Error(`${id}: core updated, but the local Web UI refresh failed: ${detail}`);
+    }
   } finally { registry.close(); }
+}
+
+export function resolveLocalProviderDevice(config: ReturnType<typeof loadNetworkConfig>, target: string) {
+  const locals = Object.values(config.devices).filter((device) => device.kind === "local");
+  if (target === "local") {
+    if (locals.length !== 1)
+      throw Error(locals.length ? `Multiple local cores are configured: ${locals.map((device) => device.id).join(", ")}` : "No local core is configured");
+    return locals[0]!;
+  }
+  const device = config.devices[target];
+  return device?.kind === "local" ? device : undefined;
+}
+
+
+async function ensureLocalDevice(requested?: string) {
+  const config = tryLoadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
+  const locals = Object.values(config?.devices ?? {}).filter((device) => device.kind === "local");
+  if (locals.length > 1)
+    throw Error(`Multiple local cores are configured (${locals.map((device) => device.id).join(", ")}); resolve them before installing Fleet`);
+  const id = requested ?? locals[0]?.id ?? "workstation";
+  const existing = config?.devices[id];
+  if (existing && existing.kind !== "local")
+    throw Error(`${id} is already configured as ${existing.kind}, not local`);
+  if (locals.length === 1 && locals[0]!.id !== id)
+    throw Error(`Local core ${locals[0]!.id} already exists; use --name ${locals[0]!.id} or remove it first`);
+  console.log(`Local core ${id}: ${existing ? "updating" : "installing"}`);
+  if (existing) await update(id);
+  else await add(id, "local", { positional: [], values: new Map(), switches: new Set() });
+}
+
+async function removeLocalDevice(requested?: string, purge = false) {
+  const config = tryLoadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
+  const locals = Object.values(config?.devices ?? {}).filter((device) => device.kind === "local");
+  if (!locals.length) {
+    console.log("No configured local core; remote devices were left untouched.");
+    return;
+  }
+  if (locals.length > 1)
+    throw Error(`Multiple local cores are configured (${locals.map((device) => device.id).join(", ")}); resolve them before uninstalling Fleet`);
+  const id = requested ?? locals[0]!.id;
+  const selected = config?.devices[id];
+  if (!selected) throw Error(`Unknown local core: ${id}`);
+  if (selected.kind !== "local") throw Error(`${id} is ${selected.kind}, not a local core`);
+  const switches = new Set(["uninstall", "yes"]);
+  if (purge) switches.add("purge");
+  await remove(id, { positional: [id], values: new Map(), switches });
 }
 
 
@@ -267,6 +331,14 @@ async function update(id: string) {
 export async function deviceCommand(args: string[]) {
   const [action, ...rest] = args;
   const parsed = parseArgs(rest);
+  if (action === "ensure-local") {
+    const id = parsed.positional[0] ?? parsed.values.get("name");
+    return ensureLocalDevice(id);
+  }
+  if (action === "remove-local") {
+    const id = parsed.positional[0] ?? parsed.values.get("name");
+    return removeLocalDevice(id, parsed.switches.has("purge"));
+  }
   if (action === "update") {
     const [id] = parsed.positional;
     if (!id) throw Error("Usage: fleet device update <name>");

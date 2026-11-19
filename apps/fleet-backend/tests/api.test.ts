@@ -84,7 +84,7 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     assert.equal(reviewer.kind, "root");
     const detail = await client.agent(s1.id, "reviewer").get();
     assert.ok(detail.tools.some((tool) => tool.name === "bash"));
-    assert.equal((await client.agent(s1.id, "reviewer").extensions()).packs.find((pack) => pack.id === "fleet-workspace")?.active, false);
+    assert.equal((await client.agent(s1.id, "reviewer").extensions()).packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
     assert.equal(detail.config.model?.modelId, "echo");
     const config = await client.agent(s1.id, "reviewer").configure({ thinkingLevel: "high", instructions: "Be brief." });
     assert.equal(config.thinkingLevel, "high");
@@ -93,14 +93,11 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     const agents = await client.session(s1.id).agents();
     assert.deepEqual(agents.map((a) => a.name).sort(), ["Lead", "branch", "reviewer"]);
 
-    // Built-in agent packs are bulk controls over their member extensions; individual changes produce an explicit partial state.
+    // Fleet Workspace is active by default on the root agent and agents created from it.
     const before = await main.extensions();
-    assert.equal(before.packs.find((pack) => pack.id === "fleet-workspace")?.active, false);
-    assert.equal((await main.get()).tools.some((tool) => tool.name === "read_state"), false);
-    assert.equal((await client.device()).packs?.some((pack) => pack.id === "fleet-workspace"), true);
-    await assert.rejects(() => main.startJob("workspace-snapshot"), (e: DpiError) => e.code === "conflict" && /fleet-workspace/.test(e.message));
-    assert.equal((await main.setPack("fleet-workspace", true)).packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
+    assert.equal(before.packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
     assert.equal((await main.get()).tools.some((tool) => tool.name === "read_state"), true);
+    assert.equal((await client.device()).packs?.some((pack) => pack.id === "fleet-workspace"), true);
     const both = await main.setPack("fleet-agent-safety", true);
     assert.equal(both.packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
     assert.equal(both.packs.find((pack) => pack.id === "fleet-agent-safety")?.active, true);
@@ -206,6 +203,55 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     });
     assert.equal(bad.status, 400);
     assert.equal((await bad.json()).error.code, "invalid");
+  } finally {
+    await server.stop();
+    await t.cleanup();
+  }
+});
+
+test("concurrent idempotency keys admit one session and one job; invalid revisions never mutate state", async () => {
+  const t = await tempStore();
+  const token = newToken();
+  const server = await bootServer({ home: join(t.root, "home"), startDirs: t.work, token });
+  try {
+    const client = new DpiClient(server.base, token);
+    const sessions = await Promise.all(Array.from({ length: 12 }, () =>
+      client.createSession({ name: "Concurrent", cwd: t.work, model: faux }, "concurrent-session")));
+    assert.equal(new Set(sessions.map((session) => session.id)).size, 1);
+    assert.equal((await client.sessions()).length, 1);
+    const session = sessions[0];
+    const route = `/v1/sessions/${session.id}/agents/main`;
+    const postJob = () => fetch(`${server.base}${route}/jobs`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "idempotency-key": "concurrent-job" },
+      body: JSON.stringify({ job: "change-watch", input: { checks: 20, interval_seconds: 60 } }),
+    });
+    const responses = await Promise.all(Array.from({ length: 12 }, postJob));
+    assert.ok(responses.every((response) => response.status === 201));
+    assert.equal(responses.filter((response) => response.headers.get("Idempotent-Replay") === "true").length, 11);
+    const runs = await Promise.all(responses.map((response) => response.json() as Promise<{ taskId: number }>));
+    assert.equal(new Set(runs.map((run) => run.taskId)).size, 1);
+    const doc = await client.agent(session.id, "main").doc<JobRunsDoc>("demo.job-runs");
+    assert.equal(Object.keys(doc.value.items).length, 1);
+    await assert.rejects(
+      () => client.createSession({ name: "Wrong route", cwd: t.work, model: faux }, "concurrent-job"),
+      (error: DpiError) => error.code === "invalid",
+    );
+    await assert.rejects(
+      () => client.createSession({ name: "Invalid", cwd: "/definitely/missing", model: faux }, "retry-failed"),
+      (error: DpiError) => error.code === "invalid",
+    );
+    await client.createSession({ name: "Retry", cwd: t.work, model: faux }, "retry-failed");
+
+    const before = await client.deviceDoc("app.shared-state");
+    for (const expectedRevision of ["0", null, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      await assert.rejects(
+        () => client.request("POST", `${route}/state`, { operation: "increment", path: "/counter", value: 1, expectedRevision }),
+        (error: DpiError) => error.code === "invalid",
+      );
+    }
+    assert.deepEqual(await client.deviceDoc("app.shared-state"), before);
+    await client.agent(session.id, "main").abort(true);
   } finally {
     await server.stop();
     await t.cleanup();

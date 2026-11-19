@@ -1,0 +1,75 @@
+site_name: MeAll Fleet
+site_description: Operator, user, architecture, and pack-development documentation for MeAll Fleet.
+
+strict: true
+
+theme:
+  variant: classic
+  logo: assets/meall-mark.svg
+  favicon: assets/meall-mark.svg
+  font:
+    text: DM Sans
+    code: IBM Plex Mono
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.tracking
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+  palette:
+    - scheme: slate
+      primary: green
+      accent: light green
+
+extra_css:
+  - stylesheets/fleet.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Start here:
+      - Overview: index.md
+      - Install Fleet: install-and-upgrade.md
+      - Connect devices: devices-and-network.md
+      - Configuration: configuration.md
+  - Use Fleet:
+      - Web UI: web-ui.md
+      - Terminal UI: tui.md
+      - Sessions and agents: agents-and-sessions.md
+      - Tasks and durable jobs: tasks-and-jobs.md
+      - Extensions: extensions.md
+      - Packs: packs.md
+  - Build packs:
+      - Pack authoring: pack-development.md
+      - Proactive Ops example: proactive-ops-example.md
+  - Reference:
+      - CLI commands: cli-reference.md
+      - API guide: core-api.md
+      - API routes: api-reference.md
+      - Architecture: architecture.md
+      - Glossary: glossary.md
+  - Operate:
+      - Security: security.md
+      - Troubleshooting: troubleshooting.md
+  - Develop:
+      - Contributing: development.md

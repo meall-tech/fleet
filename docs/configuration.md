@@ -1,0 +1,132 @@
+# Configuration and state
+
+Use the network CLI to manage connections. Configure providers and runtime settings **on each core**, not in the browser or TUI.
+
+## Local home and network registry
+
+The client data root is:
+
+```text
+${FLEET_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/meall-fleet}
+```
+
+Its `network.sqlite` stores device definitions, bearer tokens, last-known device/tree state, and hub UI preferences. Web, TUI, and SDK tools share this registry on one machine.
+
+Network tooling searches upward from the invocation directory for `fleet-network.yaml`. `FLEET_NETWORK_FILE` selects another file. The hub searches from its app directory at startup; TUI startup also syncs a found file. Restart the hub after YAML changes to reseed its definitions.
+
+Config sync upserts YAML devices and removes registry entries previously sourced from YAML when their IDs disappear. TUI-saved URL entries are retained separately. The Web UI does not provision or edit devices.
+
+## Network YAML
+
+For example, an SSH core with a non-default data home and default provider:
+
+```yaml
+defaults:
+  node: 24
+  port: 4780
+  start_dirs: ["~/fleet-work"]
+devices:
+  worker:
+    kind: ssh
+    ssh: operator@worker.example
+    service: systemd
+    url: http://worker.example:4780
+    code_dir: ~/fleet
+    home_dir: ~/.local/share/fleet-worker
+    env:
+      FLEET_PROVIDER: openrouter
+```
+
+Deploying this definition writes the core environment and service. Editing the file alone does not update the running core; use `./fleet device update worker` intentionally.
+
+| Field | Meaning/default |
+|---|---|
+| `kind` | `local`, `ssh`, `exe-dev`, `docker`, or `url` |
+| `name` | Client display name; defaults to ID |
+| `url` | Client API endpoint; local/Docker/exe.dev have derived defaults |
+| `port`, `host` | Core listener; 4780, loopback for local and `0.0.0.0` otherwise |
+| `node` | nvm Node major; 24 |
+| `code_dir` | Remote source deployment directory; `~/fleet` |
+| `home_dir` | Managed core `FLEET_HOME`; `~/.local/share/meall-fleet` |
+| `service` | `systemd` or `launchd`; required for SSH, default systemd for exe.dev |
+| `start_dirs` | Session start directories; `["~/fleet-work"]` |
+| `env` | Literal backend environment; device values merge over `defaults.env` |
+| `env_keys` | Explicit environment names to copy from checkout `.env`, then caller environment |
+| `token_env` | URL device token environment-variable name |
+| `docker_bind`, `desktop_port` | Docker host publication address/desktop port |
+| `vm`, `create` | exe.dev VM name and creation CPU/memory/disk settings |
+
+`FLEET_TOKEN`, device name, listener host/port, and start directories have dedicated fields; do not duplicate them in `env`. Literal environment values must be single-line strings, numbers, or booleans. A name cannot appear in both `env` and `env_keys`.
+
+The deployment source root is the directory containing the network file. Keep an alternate network file beside the source tree's `apps/` and launcher when using deployment commands.
+
+For local/SSH/exe.dev, the environment writer retains an existing token and unrelated environment entries; absent provider configuration gets `FLEET_PROVIDER=faux`. Docker uses its fixed container paths and a volume-backed environment file; it does not apply the generic YAML `env`/`env_keys` writer.
+
+New YAML writes are private and existing files get timestamped `.backup-*` copies. Backups may contain old secrets too.
+
+## Authenticate providers
+
+For an installed local core:
+
+```sh
+./fleet core providers workstation
+./fleet core login workstation openrouter api_key
+./fleet core providers workstation --json
+```
+
+Login prompts on the target core, saves credentials in its data directory, sets `FLEET_PROVIDER`, and restarts the managed core. Use `openai-codex oauth` for Codex; `codex` is a launcher alias. Available providers/auth methods come from the bundled provider library, not a fixed Fleet allowlist. Not every provider offers both OAuth and API-key login.
+
+`providers` reports saved credential type, **not** whether a token is still valid or a provider currently accepts it. Follow provider prompts for browser/device-code steps. API keys use hidden input.
+
+### Use more than one provider
+
+A core registers all bundled providers, and its model list includes available models across them. `FLEET_PROVIDER` selects the default for new sessions; it is not a single-provider restriction. Existing sessions retain their selected model/provider.
+
+To add credentials **without changing the default**, run the backend script in that core's environment. For the default local core home:
+
+```sh
+npm --prefix apps/fleet-backend run provider:login -- openai-codex oauth
+npm --prefix apps/fleet-backend run provider:status
+```
+
+Set `FLEET_HOME` to the configured core home when it differs from your shell default. On SSH/Docker cores, run these scripts on that host/container with its backend directory and environment. Restart after manual login to refresh the available-model catalog; select a model advertised by the core. The lower-level login script saves credentials but does not switch `FLEET_PROVIDER` or restart a service.
+
+Provider tools load backend configuration too, so they need an existing valid Fleet bearer token. They are not a substitute for first creating the core environment.
+
+## Confirmed environment variables
+
+### Client and hub
+
+| Variable | Meaning |
+|---|---|
+| `FLEET_HOME` | Client registry root; also the default home for a manually run backend |
+| `XDG_DATA_HOME` | Base data directory when `FLEET_HOME` is unset |
+| `FLEET_NETWORK_FILE` | Explicit network YAML file |
+| `FLEET_HUB_HOST` | Hub bind host; default `127.0.0.1` |
+| `FLEET_HUB_PORT` | Hub port: launcher 14781; direct Web app 4781 |
+| `FLEET_URL`, `FLEET_TOKEN` | TUI direct endpoint and bearer token |
+| `FLEET_DEVICE` | TUI default saved device when no positional target/direct URL is supplied |
+
+### Backend
+
+| Variable | Default / purpose |
+|---|---|
+| `FLEET_ENV_FILE` | `$FLEET_HOME/backend.env` |
+| `FLEET_DATA_DIR` | Core home; stores durable state and provider credentials |
+| `FLEET_TOKEN` | Required API bearer token, at least 32 characters |
+| `FLEET_DEVICE_NAME` | Hostname without trailing `.local` |
+| `FLEET_HOST`, `FLEET_PORT` | `127.0.0.1`, 4780 for a manually started backend |
+| `FLEET_START_DIRS` | Colon-separated paths; `~/fleet-work` |
+| `FLEET_PROVIDER` | `openrouter` for a manual backend; provisioning normally writes `faux` |
+
+Backend flags `--env-file`, `--data-dir`, `--name`, `--host`, `--port`, and `--start-dirs` override their corresponding settings. Existing process environment takes precedence over values loaded from the env file. Changing `FLEET_HOME` on the client does not override a managed device's YAML `home_dir`.
+
+`ROOT_PASSWORD` and `ROOT_PASSWORD_FILE` belong to Tuxee initialization, not Fleet API authentication. They are image/runtime settings, not `device add` options.
+
+## Core data and credentials
+
+Each core's `FLEET_DATA_DIR` holds its catalog, app state, sessions, archive, packs, and `auth/credentials.sqlite`. Provider credentials remain there. The credential directory is mode 0700 and database mode 0600; credentials are not encrypted at rest by Fleet.
+
+The registry stores **core bearer tokens**, not provider credentials. Browser-facing device data omits those tokens. Network export does not transfer the credential database or core data, but it does include raw YAML: literal secrets placed in YAML travel with it.
+
+See [security](security.md) for exposure and backup boundaries; [Web UI](web-ui.md) and [TUI](tui.md) describe client preferences.
