@@ -1,0 +1,29 @@
+# Dockerfile.tuxee builds from the repository root. Send only its source inputs.
+**
+!apps/
+!apps/fleet-backend/
+!apps/fleet-backend/**
+!apps/fleet-sdk/
+!apps/fleet-sdk/**
+!apps/proactive-dpi-demo/
+!apps/proactive-dpi-demo/mock-repo-template/
+!apps/proactive-dpi-demo/mock-repo-template/**
+!vendor/
+!vendor/tuxee/
+!vendor/tuxee/**
+
+# Never replace image-installed dependencies with host artifacts or credentials.
+**/node_modules
+**/.git
+**/.env
+**/.env.*
+**/backend.env
+**/.data
+**/*.sqlite
+**/*.sqlite-*
+**/*.fleetbundle
+**/*.log
+**/dist
+**/coverage
+**/test-results
+**/__pycache__

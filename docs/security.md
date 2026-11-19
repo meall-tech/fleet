@@ -60,6 +60,8 @@ Prefer private networking and restrict ports/accounts to the operators who need 
 
 Tuxee can print an initial generated root password in container logs. Restrict log access and change that password after login. `ROOT_PASSWORD`/`ROOT_PASSWORD_FILE` are image initialization features; Fleet's add command does not pass them through automatically.
 
+The root `.dockerignore` limits sandbox builds to the required application and vendored Tuxee sources. It excludes host dependencies, environment files, SQLite state, and generated outputs. Keep it aligned with the Dockerfile when adding build inputs; Git's ignore rules do not control Docker's context.
+
 ## Review executable packs
 
 Only activate a reviewed, trusted pack. Backend code runs with core privileges; UI code runs in the Fleet Web origin. Deactivation stops future use but cannot revoke JavaScript already loaded in a browser tab—refresh tabs afterward. See [packs](packs.md).
