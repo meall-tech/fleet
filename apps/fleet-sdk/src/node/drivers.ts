@@ -137,6 +137,7 @@ async function writeEnv(device: NetDevice, ctx: DriverContext, rotate = false) {
     `umask 077
 mkdir -p "${home}"
 F="${home}/backend.env"
+${preserveEnv}
 TOKEN=$(grep '^FLEET_TOKEN=' "$F" 2>/dev/null | head -1 | cut -d= -f2- || true)
 if [ -z "$TOKEN" ] || [ "${rotate ? 1 : 0}" = 1 ]; then TOKEN="fleet_$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\\n')"; fi
 printf 'FLEET_TOKEN=%s\\n' "$TOKEN" > "$F.tmp"

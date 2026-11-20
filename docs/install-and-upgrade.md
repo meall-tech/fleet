@@ -70,7 +70,7 @@ Obtain the source version you intend to deploy, then:
 ./fleet device update workstation
 ```
 
-This refreshes backend dependencies and service, restarts the core, and waits for its authenticated API. It retains its token and data. Local and SSH service installation can require sudo.
+This refreshes backend dependencies and service, restarts the core, and waits for its authenticated API. It keeps the token, provider selection, custom data-directory setting, and unrelated backend environment values. Local and SSH service installation can require sudo.
 
 A successful device update also refreshes this checkout's installed Web UI service. To rebuild only the hub:
 

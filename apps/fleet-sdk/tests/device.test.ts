@@ -142,3 +142,39 @@ printf '%s\\n' "$*" > "$FLEET_TEST_SUDO_LOG"
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("rewriting managed environment retains the provider, data directory and unrelated settings", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "fleet-env-preserve-"));
+  const home = join(directory, "core");
+  const savedHome = process.env.HOME;
+  const registry = new NetworkRegistry(join(directory, "network.sqlite"));
+  try {
+    process.env.HOME = directory;
+    await mkdir(home);
+    const token = `fleet_${"b".repeat(43)}`;
+    await writeFile(join(home, "backend.env"), [
+      `FLEET_TOKEN=${token}`,
+      "FLEET_PROVIDER=openai-codex",
+      "FLEET_DATA_DIR=/retained/data",
+      "CUSTOM_SETTING=keep",
+      "FLEET_HOST=old-host",
+      "",
+    ].join("\n"));
+    const config = parseNetworkConfig(JSON.stringify({
+      devices: { workstation: { kind: "local", home_dir: home, start_dirs: [join(directory, "work")] } },
+    }), join(directory, "fleet-network.yaml"));
+    await drivers.local.env!(config.devices.workstation, { config, registry, args: [], log: () => {} });
+    const env = await readFile(join(home, "backend.env"), "utf8");
+    assert.ok(env.includes(`FLEET_TOKEN=${token}\n`));
+    assert.ok(env.includes("FLEET_PROVIDER=openai-codex\n"));
+    assert.ok(env.includes("FLEET_DATA_DIR=/retained/data\n"));
+    assert.ok(env.includes("CUSTOM_SETTING=keep\n"));
+    assert.ok(env.includes("FLEET_HOST=127.0.0.1\n"));
+    assert.ok(!env.includes("FLEET_PROVIDER=faux"));
+  } finally {
+    if (savedHome === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHome;
+    registry.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
