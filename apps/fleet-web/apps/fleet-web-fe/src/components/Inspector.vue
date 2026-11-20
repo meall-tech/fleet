@@ -55,7 +55,7 @@ const signatures = computed(
   () => new Map(detail.value?.tools.map((t) => [t.name, toolSignature(t.name, t.parameters)])),
 );
 
-watch(() => [device.value?.id, JSON.stringify(device.value?.info?.packs ?? [])] as const,
+watch([() => device.value?.id, () => JSON.stringify(device.value?.info?.packs ?? [])],
   ([id]) => { if (id) void loadDevicePacks(id); }, { immediate: true });
 const activePacks = computed(() => {
   const selectedExtensions = new Set(detail.value?.extensions ?? []);

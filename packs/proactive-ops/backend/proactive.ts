@@ -519,7 +519,7 @@ export class ProactiveOps extends EventEmitter {
     if (request.kind === "ops-desk") {
       const managed = await row.ensureAgent({
         key: "ops-desk", name: "Proactive Ops Desk",
-        agent: { extensions: ["proactive-ops-desk"], instructions: "You are the Fleet Ops desk for the Lumen Market mock service. Use the proactive tools to answer the on-call engineer. You do not edit code or deploy." },
+        agent: { instructions: "You are the Fleet Ops desk for the Lumen Market mock service. Use the proactive tools to answer the on-call engineer. You do not edit code or deploy." },
         policy: { requiredExtensions: ["proactive-ops-desk"], derivedAgent: "detach" },
       }, ctx);
       return managed.summary;
@@ -536,7 +536,7 @@ export class ProactiveOps extends EventEmitter {
     const managed = await row.ensureAgent({
       key, name: `Incident ${incident.id}`,
       agent: {
-        extensions: [CodingTools, "proactive-incident-agent"], cwd: incident.worktree,
+        extensions: [CodingTools], cwd: incident.worktree,
         instructions: `Investigate ${incident.id}: ${incident.title}. Work only in isolated worktree ${incident.worktree} on branch ${incident.branch}. Never push, merge, rebase, switch branches, alter worktrees, or deploy externally. Deployment is simulated and approval-gated.`,
       },
       policy: { lockCwd: true, requiredExtensions: ["proactive-incident-agent"], derivedAgent: "detach" },

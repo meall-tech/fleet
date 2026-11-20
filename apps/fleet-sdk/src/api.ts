@@ -504,6 +504,7 @@ export type Frame =
   | { type: "hello"; apiVersion: typeof API_VERSION; serverTime: number; scope: StreamScope }
   | { type: "fault"; error: { code: ErrorCode; message: string } }
   // device scope
+  | { type: "device-info"; info: DeviceInfo }
   | { type: "tree"; tree: DeviceTree }
   | { type: "activity"; items: Activity[] }
   // session scope

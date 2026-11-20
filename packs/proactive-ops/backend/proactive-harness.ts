@@ -388,6 +388,7 @@ export function createDeployTask(ops: ProactiveOps) {
                 pending.status = run.approval === "approved" ? "deploying" : "declined";
                 pending.decidedAt = runtime.now();
               }
+              return undefined;
             }, context);
             request = (await runtime.snapshot(Deploys, context))!.items[String(task.id)];
           }

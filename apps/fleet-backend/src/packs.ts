@@ -77,6 +77,8 @@ export class PackRegistry {
   private recoveryFailures = new Map<string, string>();
   private stoppedRouters = new Set<string>();
   private operation = Promise.resolve();
+  revision = 0;
+  private changed() { ++this.revision; this.store.notify(); }
   constructor(private readonly root: string, private readonly dataDir: string, private readonly store: Store) {}
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     const result = this.operation.then(work, work);
@@ -235,7 +237,7 @@ export class PackRegistry {
       this.installed.set(manifest.id, { manifest, dir, active: false, lifecycle: "inactive", diagnostics, archiveSha256 });
     } catch (error) { await rm(temp, { recursive: true, force: true }); throw error; }
     await this.store.recoverPackSessions();
-    this.store.notify();
+    this.changed();
     return this.list().find((pack) => pack.id === manifest.id)!;
   }
   private async start(item: Installed, draining = false) {
@@ -279,7 +281,7 @@ export class PackRegistry {
     const problems = this.recoveryProblems();
     if (problems.length) {
       await this.store.recoverPackSessions();
-      this.store.notify();
+      this.changed();
       throw new ApiFault("unavailable", problems.join("; "));
     }
     try { await this.store.recoverPackSessions(); }
@@ -289,7 +291,7 @@ export class PackRegistry {
       await this.persist("quarantined", this.quarantinedIds);
       throw error;
     }
-    this.store.notify();
+    this.changed();
   }); }
   deactivate(id: string) { return this.serialize(() => this.deactivateNow(id)); }
   private async deactivateNow(id: string) {
@@ -315,7 +317,7 @@ export class PackRegistry {
       } finally { this.stoppedRouters.delete(item.manifest.id); }
     }
     await this.finishDrainingNow();
-    this.store.notify();
+    this.changed();
   }
   finishDraining() { return this.serialize(() => this.finishDrainingNow()); }
   private async finishDrainingNow() {
@@ -334,7 +336,7 @@ export class PackRegistry {
       await this.persist("draining", this.drainingIds);
       changed = true;
     }
-    if (changed) this.store.notify();
+    if (changed) this.changed();
   }
   async quiesce() {
     await this.operation;
@@ -383,7 +385,7 @@ export class PackRegistry {
     await this.store.forgetPackMembers(id);
     await this.restore();
     await this.store.recoverPackSessions();
-    this.store.notify();
+    this.changed();
   }); }
   async asset(id: string, name: string) {
     const item = this.installed.get(id);

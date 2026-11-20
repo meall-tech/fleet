@@ -128,7 +128,7 @@ curl -NsS "$U/v1/events?docs=app.shared-state" \
 
 Core streams send `hello`, initial state and then updates. They send `: ping` comments every 15 seconds. Treat roughly 45 seconds without traffic as a reconnect signal.
 
-- Device: tree, activity transitions and requested shared-state document.
+- Device: device info initially and when the pack catalog changes, tree, activity transitions and requested shared-state document. The hub forwards catalog changes so an open Web UI can discover installed/activated panels without rebuilding or reloading.
 - Session: agents, live tasks and usage.
 - Agent: pi-durable snapshot/inbox, event batches and requested conversation documents.
 

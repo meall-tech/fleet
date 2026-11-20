@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { DpiClient } from "../../fleet-sdk/src/client.js";
 import { bootServer, faux, newToken, tempStore } from "./helpers.js";
 
@@ -48,6 +48,37 @@ test("pending pack review is delivered once across request retry, core restart a
     assert.equal(declined.status, "declined");
     assert.equal((await client.packs()).some((pack) => pack.id === "review-delivery"), false);
   } finally {
+    await server.stop();
+    await temp.cleanup();
+  }
+});
+
+test("an already-connected device stream discovers newly activated shipped pack capabilities", async () => {
+  const temp = await tempStore(), token = newToken();
+  const server = await bootServer({ home: join(temp.root, "home"), startDirs: temp.work, token });
+  const cancelled = new AbortController();
+  const client = new DpiClient(server.base, token);
+  const stream = client.deviceEvents(AbortSignal.any([cancelled.signal, AbortSignal.timeout(15_000)]));
+  try {
+    await client.createSession({ name: "Catalog subscriber", cwd: temp.work, model: faux });
+    let initial = await stream.next();
+    while (!initial.done && initial.value.type !== "device-info") initial = await stream.next();
+    assert.ok(!initial.done && initial.value.type === "device-info");
+    assert.equal(initial.value.info.packs?.some((pack) => pack.id === "fleet-browser"), false);
+    await client.installPack(new Uint8Array(await readFile(resolve(import.meta.dirname, "../../../dist/fleet-browser.zip"))));
+    await client.activatePack("fleet-browser");
+    let discovered = false;
+    for await (const frame of stream) {
+      if (frame.type === "device-info" && frame.info.packs?.some((pack) => pack.id === "fleet-browser" && pack.active)) {
+        assert.ok(frame.info.jobs?.some((job) => job.id === "browser.capture"));
+        discovered = true;
+        break;
+      }
+    }
+    assert.equal(discovered, true, "catalog update arrives without reconnecting the existing stream");
+  } finally {
+    cancelled.abort();
+    await stream.return(undefined);
     await server.stop();
     await temp.cleanup();
   }

@@ -45,7 +45,7 @@ A bare `/workspace/output/chart.png` or `file:///workspace/output/chart.png` is 
 
 A recognizable filename does not make a file safe to execute or preview. The core examines bytes and clients restrict preview types. Images whose dimensions cannot be checked safely, unsupported encodings and unknown formats remain downloadable.
 
-Video/audio controls do not autoplay. PDF viewing depends on the browser's native viewer; the full download remains available if embedding is unsupported. Downloading a document does not install a local viewer.
+Video/audio controls do not autoplay. PDF viewing depends on the browser's native viewer; the full download remains available if embedding is unsupported. Its response policy permits the renderer's scripts without granting same-origin access, forms, popups or top navigation. PDF scripting supported by the browser runs in its isolated document runtime, not as Web page scripts in Fleet's DOM. Other artifact types retain the non-scripted content policy. Downloading a document does not install a local viewer.
 
 ## Terminal images
 

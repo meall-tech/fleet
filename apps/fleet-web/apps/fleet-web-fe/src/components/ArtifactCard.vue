@@ -51,7 +51,7 @@ watch(() => [url.value, source.value, retry.value] as const, async ([contentUrl,
       <template v-else-if="presentation === 'pdf'">
         <button class="secondary" :aria-expanded="showPdf" @click="showPdf = !showPdf">{{ showPdf ? 'Hide PDF viewer' : 'Show PDF viewer' }}</button>
         <iframe v-if="showPdf" class="artifact-pdf" :src="url" :title="`PDF viewer: ${artifact.name}`" referrerpolicy="no-referrer" />
-        <p class="hint">Native browser PDF viewer. If unavailable in this browser, use Open or Download.</p>
+        <p class="hint">Native browser PDF viewer, isolated from Fleet. If unavailable in this browser, use Open or Download.</p>
       </template>
     </template>
     <template v-if="source">

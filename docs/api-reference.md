@@ -216,7 +216,7 @@ Core SSE data is a JSON frame containing `type`; the SSE `event` matches that ty
 
 | Scope | Initial and update frames |
 |---|---|
-| Device `/v1/events` | `tree {tree}`, `activity {items}`, optional `doc {kind,value,revision}` |
+| Device `/v1/events` | `device-info {info}` initially/on pack catalog changes, `tree {tree}`, `activity {items}`, optional `doc {kind,value,revision}` |
 | Session `/v1/sessions/:s/events` | `session {agents,tasks,usage}`, then `agents`, `tasks`, `usage` |
 | Agent `C/events` | `snapshot {snapshot,inbox}`, `batch {events}`, `inbox {items}`, optional `doc {kind,value}` |
 

@@ -130,8 +130,13 @@ export function deviceStream(store: Store, req: Request, res: Response) {
   const docs = parseDocs(req.query.docs, DEVICE_DOC_KINDS);
   const sse = openSse(res, { kind: "device" });
   let previous: DeviceTree | undefined;
+  let packRevision = -1;
   const push = coalesce(async () => {
     if (sse.closed) return;
+    if (packRevision !== store.packs.revision) {
+      packRevision = store.packs.revision;
+      sse.send({ type: "device-info", info: store.deviceInfo() });
+    }
     const tree = await store.tree();
     const { at: _at, ...stable } = tree;
     const items = diffActivity(previous, tree);

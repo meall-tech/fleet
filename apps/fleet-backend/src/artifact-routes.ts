@@ -37,11 +37,16 @@ function disposition(artifact: ArtifactMetadata, download: boolean): string {
   return `${download || artifact.presentation === "download" ? "attachment" : "inline"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 function headers(res: Response, artifact: ArtifactMetadata, download: boolean) {
+  // Chromium's native PDF renderer needs its own scripts. Do not grant
+  // same-origin access, forms, popups or top navigation. Other content retains
+  // the fully non-scripted sandbox, including explicit downloads.
+  const sandbox = !download && artifact.presentation === "pdf" && artifact.mimeType === "application/pdf"
+    ? "sandbox allow-scripts" : "sandbox";
   res.set({
     "Content-Type": artifact.mimeType,
     "Content-Disposition": disposition(artifact, download),
     "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "default-src 'none'; sandbox; frame-ancestors 'self'",
+    "Content-Security-Policy": `default-src 'none'; ${sandbox}; frame-ancestors 'self'`,
     "Cross-Origin-Resource-Policy": "same-origin",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "private, max-age=31536000, immutable",

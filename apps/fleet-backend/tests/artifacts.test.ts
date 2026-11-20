@@ -187,7 +187,7 @@ test("artifact HTTP streams bytes with HEAD, conditional single ranges, safe hea
     const full = await fetch(url);
     assert.equal(full.status, 200); assert.equal(await full.text(), "0123456789");
     assert.equal(full.headers.get("x-content-type-options"), "nosniff");
-    assert.match(full.headers.get("content-security-policy")!, /sandbox/);
+    assert.equal(full.headers.get("content-security-policy"), "default-src 'none'; sandbox; frame-ancestors 'self'");
     assert.match(full.headers.get("content-disposition")!, /filename\*=UTF-8''r%C3%A9/);
     const etag = full.headers.get("etag")!;
     const partial = await fetch(url, { headers: { range: "bytes=2-5", "if-range": etag } });
@@ -206,6 +206,49 @@ test("artifact HTTP streams bytes with HEAD, conditional single ranges, safe hea
     assert.equal((await fetch(url.replace(artifact.id, "0".repeat(32)))).status, 404);
     assert.deepEqual(artifactRange("bytes=0-99", 10), { start: 0, end: 9 });
     assert.equal(artifactRange("bytes=0-1,3-4", 10), undefined);
+  } finally {
+    const closed = Promise.withResolvers<void>();
+    server.close((error) => error ? closed.reject(error) : closed.resolve());
+    await closed.promise;
+    await f.harness.close(ctx); await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test("only inline byte-detected PDFs permit native renderer scripts without granting same-origin access", async () => {
+  const f = await fixture();
+  const app = express(), router = Router();
+  mountArtifactRoutes(router, { resolve: () => ({ store: f.store, harness: f.harness, sessionId: "session", agentId: f.conversation.id, context: ctx }) });
+  app.use("/v1", router); app.use(errorMiddleware);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${address.port}/v1/sessions/session/agents/main/artifacts`;
+  const passivePolicy = "default-src 'none'; sandbox; frame-ancestors 'self'";
+  const pdfPolicy = "default-src 'none'; sandbox allow-scripts; frame-ancestors 'self'";
+  try {
+    // The response policy follows detected bytes, never a caller's PDF filename.
+    const candidates = [
+      { name: "document.pdf", bytes: Buffer.from("%PDF-1.7\n"), policy: pdfPolicy },
+      { name: "html.pdf", bytes: Buffer.from("<!doctype html><script>parent.document.body.replaceChildren()</script>"), policy: passivePolicy },
+      { name: "image.pdf", bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'), policy: passivePolicy },
+      { name: "source.txt", bytes: Buffer.from("plain source"), policy: passivePolicy },
+    ];
+    for (const [index, candidate] of candidates.entries()) {
+      const artifact = await f.store.publish(f.harness, { ...f.input, bytes: candidate.bytes, name: candidate.name, receiptKey: `policy:${index}` }, ctx);
+      const url = `${base}/${artifact.id}/content`;
+      for (const request of [{}, { method: "HEAD" }, { headers: { range: "bytes=0-4" } }]) {
+        const response = await fetch(url, request);
+        assert.equal(response.headers.get("content-security-policy"), candidate.policy);
+        assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+        assert.equal(response.headers.get("cross-origin-resource-policy"), "same-origin");
+        if (candidate.policy === pdfPolicy) assert.equal(response.headers.get("content-type"), "application/pdf");
+        await response.body?.cancel();
+      }
+      const download = await fetch(`${url}?download=1`);
+      assert.equal(download.headers.get("content-security-policy"), passivePolicy);
+      assert.match(download.headers.get("content-disposition")!, /^attachment;/);
+      await download.body?.cancel();
+    }
   } finally {
     const closed = Promise.withResolvers<void>();
     server.close((error) => error ? closed.reject(error) : closed.resolve());

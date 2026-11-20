@@ -174,6 +174,8 @@ export class DeviceMonitor {
         this.update(id, { status: "online", error: undefined, info, lastSeenAt: Date.now() });
         backoff = 1_000;
         for await (const frame of client.stream("/v1/events", signal)) {
+          if (frame.type === "device-info")
+            this.update(id, { info: frame.info, lastSeenAt: Date.now() });
           if (frame.type === "tree")
             this.update(id, {
               status: "online",
