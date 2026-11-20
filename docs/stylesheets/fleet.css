@@ -47,10 +47,10 @@ html { scroll-padding-top: 6rem; }
 body { -webkit-font-smoothing: antialiased; }
 .md-grid { max-width: 92rem; }
 .md-header { border-bottom: 1px solid var(--fleet-line); box-shadow: none; }
-.md-header__inner { min-height: 3.4rem; gap: .3rem; }
-.md-header__button.md-logo { padding: .2rem; }
+.md-header__inner { min-height: 3.4rem; padding-inline: .6rem; gap: .6rem; }
+.md-header__button.md-logo { margin: 0; padding: 0; }
 .md-header__button.md-logo img { width: 2rem; height: 2rem; }
-.md-header__title { font-size: .95rem; font-weight: 750; letter-spacing: -.025em; }
+.md-header .md-header__title { margin: 0; font-size: .95rem; font-weight: 750; letter-spacing: -.025em; }
 .md-tabs { border-bottom: 1px solid var(--fleet-line); }
 .md-tabs__link { font-size: .72rem; font-weight: 600; }
 .md-tabs__link--active, .md-tabs__link:hover { color: var(--fleet-green); }
@@ -122,7 +122,6 @@ body { -webkit-font-smoothing: antialiased; }
 }
 @media (max-width: 44.984375em) {
   .md-header__button.md-logo img { width: 1.6rem; height: 1.6rem; }
-  .md-header__title { margin-left: .2rem; }
   .md-content__inner { padding: 0 .3rem; }
   .md-typeset { font-size: .8rem; }
   .md-typeset h1 { font-size: 1.8rem; }
