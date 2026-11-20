@@ -63,7 +63,7 @@ Inside a core, an agent can use `validate_pack` directly rather than assuming `.
 - Requested activation and extension selection.
 - Declared access and validation results.
 
-Review the actual code and assets, not just their description. Declarations explain intended access; trusted backend code is not confined to a manifest permission list.
+Review the actual code and assets, not just their description. Ask the agent to publish the candidate ZIP as a conversation artifact, then compare its SHA-256 with the proposal before inspecting it. A normal workspace path is not a remote download. Declarations explain intended access; trusted backend code is not confined to a manifest permission list.
 
 Approval is bound to the staged archive hash. Editing the workspace ZIP after staging does not change the request. Changing staged bytes is rejected. A different revision needs a new request and a new approval.
 
