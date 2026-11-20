@@ -33,9 +33,9 @@ const items: TranscriptItem[] = [
   { kind: "tool-result", id: 4, name: "read", text: `${wide}\n${long}`, isError: true },
   { kind: "tool", id: "d", call: { callId: "d", name: "grep", args: { pattern: wide }, status: "pending" } },
   { kind: "event", id: 5, entryKind: "pi.compaction", text: `Context compacted ${wide}` },
-  { kind: "user", id: 6, text: `![capture](fleet-artifact:${"a".repeat(32)})`, images: [{ mimeType: "image/png", data: "AA==" }] },
+  { kind: "user", id: 6, text: `![capture](fleet-artifact:${"a".repeat(32)})`, images: [{ type: "image", mimeType: "image/png", data: "AA==" }] },
   { kind: "artifact", id: 7, artifact: { version: 1, id: "a".repeat(32), sessionId: "session", agentId: 1, name: `capture ${wide}.png`, mimeType: "image/png", size: 100, sha256: "b".repeat(64), createdAt: 1, presentation: "image" } },
-  { kind: "tool-result", id: 8, name: "capture", text: `![capture](fleet-artifact:${"a".repeat(32)})`, isError: false, images: [{ mimeType: "image/jpeg", data: "AA==" }] },
+  { kind: "tool-result", id: 8, name: "capture", text: `![capture](fleet-artifact:${"a".repeat(32)})`, isError: false, images: [{ type: "image", mimeType: "image/jpeg", data: "AA==" }] },
   { kind: "event", id: 9, entryKind: "fleet.pack-review", text: "Review requested", data: { version: 1, proposalId: "review-original-target" } },
 ];
 

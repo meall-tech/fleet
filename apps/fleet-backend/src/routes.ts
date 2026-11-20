@@ -65,6 +65,7 @@ export function v1(store: Store) {
   r.post("/packs/:id/activate", route(async (req, res) => {
     const id = param(req, "id");
     await store.packs.activate(id);
+    await store.packWorkflow.repairReviews();
     res.json({ id, active: store.packs.isActive(id) });
   }));
   r.post("/packs/:id/deactivate", route(async (req, res) => {

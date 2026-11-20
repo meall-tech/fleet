@@ -81,9 +81,12 @@ type Ledger = { version: 1; proposals: PackProposal[]; receipts: Record<string, 
 export class PackWorkflow {
   private ledger: Ledger = { version: 1, proposals: [], receipts: {} };
   private operation: Promise<unknown> = Promise.resolve();
+  private closing = false;
+  private validations = new Set<Promise<PackValidation>>();
   private readonly root: string;
   constructor(private readonly adapter: PackWorkflowAdapter) { this.root = join(adapter.dataDir, "pack-reviews"); }
   private serialize<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.closing) return Promise.reject(new ApiFault("unavailable", "Pack workflow is closing"));
     const result = this.operation.then(fn, fn); this.operation = result.catch(() => undefined); return result;
   }
   private async persist() { await durableWrite(join(this.root, "ledger.json"), JSON.stringify(this.ledger)); this.adapter.notify(); }
@@ -106,6 +109,10 @@ export class PackWorkflow {
     await this.repairReviews();
     for (const p of this.ledger.proposals) if (p.status === "approved" || p.status === "applying") await this.apply(p);
     return this;
+  }
+  async close() {
+    this.closing = true;
+    await Promise.allSettled([this.operation, ...this.validations]);
   }
   /** Retry missing conversation receipts after recovery quarantine clears, without changing proposal targets/status. */
   repairReviews(): Promise<void> {
@@ -172,7 +179,14 @@ export class PackWorkflow {
     }
     return path;
   }
-  async validate(path: string, target: PackTarget, runtime = true): Promise<PackValidation> {
+  validate(path: string, target: PackTarget, runtime = true): Promise<PackValidation> {
+    if (this.closing) return Promise.reject(new ApiFault("unavailable", "Pack workflow is closing"));
+    const validation = this.validateCandidate(path, target, runtime);
+    this.validations.add(validation);
+    void validation.then(() => this.validations.delete(validation), () => this.validations.delete(validation));
+    return validation;
+  }
+  private async validateCandidate(path: string, target: PackTarget, runtime: boolean): Promise<PackValidation> {
     if (typeof runtime !== "boolean") throw invalid("runtime must be a boolean");
     const bytes = await this.source(path, target); const result = inspectPack(bytes, this.adapter.versions);
     if (runtime && result.static.status === "passed") {

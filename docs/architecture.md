@@ -28,7 +28,7 @@ A hub or proxy forwards requests to the selected device. Registry tokens stay in
 
 ## Runtime and deployment
 
-The backend requires Node 22.19 or newer; the checkout pins Node 24. `npm start` loads configuration, opens the catalog and shared state, opens catalogued sessions, resumes their harnesses, restores active core packs, then listens.
+The backend requires Node 22.19 or newer; the checkout pins Node 24. Startup restores compatible pack definitions before opening and resuming persisted session/service work. It repairs review receipts and approved application intents before listening. Incompatible recovery-required packs remain visible but quarantine scheduling until explicit compatible recovery; they are not imported optimistically.
 
 The default listener is `127.0.0.1:4780`. Binding to `0.0.0.0` also prints available IPv4 addresses. Fleet itself serves HTTP; HTTPS belongs at a proxy or another trusted transport boundary.
 
@@ -43,9 +43,12 @@ The Linux/systemd installation runs tools as the backend service account. Docker
 | `catalog.sqlite` | Persistent device UID; session names, absolute cwd/DB paths and models; agent names; saved idempotency responses; spawned-session receipts; compaction settings; managed-agent mappings |
 | `app-state.sqlite` | Device-wide App State, initialization/revision metadata and mutation receipts |
 | `sessions/<uuid>/agent.sqlite` | Conversation entries/configuration, task graph/checkpoints and conversation documents such as `demo.job-runs` |
+| `sessions/<uuid>/artifacts/` | Immutable file blobs and publication receipts; visibility references remain in the session database |
 | `archive/<uuid>-<timestamp>/` | Session database directory moved out of the active catalog by archive |
 | `auth/credentials.sqlite` | Backend provider credentials; directory mode `0700`, database mode `0600` |
-| `packs/<pack-id>/` and `packs/active.json` | Installed core-pack files and explicitly active pack IDs |
+| `packs/<pack-id>/`, `active.json`, `draining.json`, `quarantined.json` | Installed bytes plus explicit admission/recovery state; replaced incompatible code is retained in `packs/.replaced/` |
+| `pack-data/<pack-id>/` | Pack-owned persistence and host-managed private service harnesses |
+| `pack-reviews/` | Exact archive snapshots, validation evidence, original targets and operator decisions |
 
 Catalog, shared-state and session databases have adjacent `.lock` files to prevent concurrent Fleet processes from opening the same store. The catalog uses SQLite WAL mode.
 
@@ -85,9 +88,9 @@ Default model selection is `anthropic/claude-sonnet-5.5` for OpenRouter, `gpt-5.
 
 ## Pack boundary
 
-State, durable jobs, history and orchestration are always core capabilities, not optional pack members. Device capabilities and the job catalog advertise core support. Built-in **agent packs** group optional conversation extensions: `fleet-agent-safety` offers prompt guidance and Jev shell review. Forks inherit optional selections; individual switches can leave a group partial.
+State, durable jobs, history, orchestration, authenticated file publication and reviewed pack authoring are core capabilities. Built-in **agent packs** group optional extensions: `fleet-agent-safety` offers prompt guidance and Jev shell review. Forks inherit optional selections but detach managed role identity; individual switches can leave a group partial.
 
-Installed **core packs** run backend code in the Fleet process and may provide routes, UI assets and Web Components. Installation does not activate code. Explicit activation loads it, and active roots are restored after restart. See [Packs](packs.md) and [Security](security.md).
+Installed **core packs** use the public versioned SDK and run trusted backend code in the Fleet process. They can add tools, documents, durable tasks/jobs, managed agents, routes and runtime Web Components. Install is inactive. Activation loads definitions; draining stops new work while retaining admitted work and decision UI. Agents can propose immutable revisions, but a human must authorize the exact hash. See [Packs](packs.md), [Pack SDK](pack-development.md) and [Security](security.md).
 
 ## HTTP and event transport
 

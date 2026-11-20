@@ -65,23 +65,25 @@ export class SessionPacks {
     const extensionNames = new Set(snapshot.installed().map((extension) => extension.name));
     const toolNames = new Set(snapshot.tools().map(({ tool }) => tool.name));
     const taskNames = new Set(snapshot.tasks().map((task) => task.definition.name));
-    const ownedTasks = new Set<string>();
+    const ownedTools = new Map<string, ToolRegistration>();
+    const ownedTasks = new Map<string, AnyTask>();
     const addTask = (task: AnyTask) => {
-      if (taskNames.has(task.definition.name)) throw invalid(`Task collision: ${task.definition.name}`);
-      taskNames.add(task.definition.name); ownedTasks.add(task.definition.name);
+      const name = task.definition.name, previous = ownedTasks.get(name);
+      if (taskNames.has(name) || (previous !== undefined && previous.definition !== task.definition)) throw invalid(`Task collision: ${name}`);
+      ownedTasks.set(name, task);
     };
     for (const member of extensions) {
       if (!member.extension.name || extensionNames.has(member.extension.name)) throw invalid(`Extension collision: ${member.extension.name}`);
       extensionNames.add(member.extension.name);
       for (const tool of member.extension.tools ?? []) {
-        if (toolNames.has(tool.name)) throw invalid(`Tool collision: ${tool.name}`);
-        toolNames.add(tool.name);
+        const previous = ownedTools.get(tool.name);
+        if (toolNames.has(tool.name) || (previous !== undefined && previous !== tool)) throw invalid(`Tool collision: ${tool.name}`);
+        ownedTools.set(tool.name, tool);
       }
       for (const task of member.extension.tasks ?? []) addTask(task);
     }
-    const contributedTools = new Set(extensions.flatMap(({ extension }) => (extension.tools ?? []).map((tool) => tool.name)));
     const readOnlyTools = new Set(contributions.readOnlyTools ?? []);
-    if ([...readOnlyTools].some((name) => !contributedTools.has(name))) throw invalid("Read-only tool declarations must name tools owned by this pack");
+    if ([...readOnlyTools].some((name) => !ownedTools.has(name))) throw invalid("Read-only tool declarations must name tools owned by this pack");
     const jobs = contributions.jobs ?? [];
     const jobIds = new Set([...this.coreJobs.defs, ...[...this.bundles.values()].flatMap((bundle) => bundle.jobs.map((job) => job.definition))].map((def) => def.id));
     for (const job of jobs) {
@@ -97,15 +99,26 @@ export class SessionPacks {
     }
     const definitionName = `fleet.pack.${id}.definitions`;
     if (extensionNames.has(definitionName)) throw invalid(`Extension collision: ${definitionName}`);
-    // Wrapping execution, not registration, preserves instructions/hooks paired with the selected extension.
+    // Shared registrations retain one guarded identity across the owner's selectable extensions.
+    const guardedTools = new Map<ToolRegistration, ToolRegistration>();
+    const guardTool = (tool: ToolRegistration): ToolRegistration => {
+      let guarded = guardedTools.get(tool);
+      if (!guarded) {
+        guarded = { ...tool, execute: async (args, api, context) => {
+          if (!await this.admitTool(id, api.taskId)) throw new Error(`Pack ${id} is not accepting new work`);
+          return tool.execute(args, api, context);
+        } };
+        guardedTools.set(tool, guarded);
+      }
+      return guarded;
+    };
     const guarded = extensions.map((member) => ({ ...member, extension: {
       ...member.extension,
-      tools: member.extension.tools?.map((tool): ToolRegistration => ({ ...tool, execute: async (args, api, context) => {
-        if (!await this.admitTool(id, api.taskId)) throw new Error(`Pack ${id} is not accepting new work`);
-        return tool.execute(args, api, context);
-      } })),
+      tools: member.extension.tools && [...new Set(member.extension.tools)].map(guardTool),
+      // Tasks are global definitions, not selectable capabilities; install each owned instance once.
+      tasks: undefined,
     } }));
-    return { id, extensions: guarded, definitions: { name: definitionName, tasks: [...(contributions.tasks ?? []), ...jobs.map((job) => job.task)] }, documents: contributions.documents ?? [], jobs, taskNames: ownedTasks, readOnlyTools };
+    return { id, extensions: guarded, definitions: { name: definitionName, tasks: [...ownedTasks.values()] }, documents: contributions.documents ?? [], jobs, taskNames: new Set(ownedTasks.keys()), readOnlyTools };
   }
   publish(bundle: ContributionBundle) {
     this.registry.install(bundle.definitions);

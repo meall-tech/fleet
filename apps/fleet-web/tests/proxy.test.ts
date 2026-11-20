@@ -38,8 +38,9 @@ async function fixture(handler: (req: IncomingMessage, res: ServerResponse) => v
   };
 }
 
-test("proxy preserves artifact range, conditional, disposition, security and HEAD/206/416 semantics", async () => {
+test("proxy preserves artifact range, conditional, disposition, security and HEAD/206/416 semantics", { timeout: 10000 }, async () => {
   const seen: { method?: string; range?: string; ifRange?: string }[] = [];
+  const receivedHeaders: IncomingMessage["headers"][] = [];
   const security = {
     "content-type": "video/mp4", "accept-ranges": "bytes", etag: '"sha256-test"',
     "content-disposition": 'attachment; filename="safe.mp4"', "cache-control": "private, max-age=31536000, immutable",
@@ -47,9 +48,7 @@ test("proxy preserves artifact range, conditional, disposition, security and HEA
     "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin",
   };
   const f = await fixture((req, res) => {
-    assert.equal(req.headers.authorization, "Bearer private-token");
-    assert.equal(req.headers["x-fleet-token"], "private-token");
-    assert.equal(req.headers["accept-encoding"], "identity");
+    receivedHeaders.push(req.headers);
     seen.push({ method: req.method, range: req.headers.range, ifRange: req.headers["if-range"] as string | undefined });
     if (req.headers.range === "bytes=99-") res.writeHead(416, { ...security, "content-range": "bytes */8", "content-length": "0" }).end();
     else res.writeHead(206, { ...security, "content-range": "bytes 2-4/8", "content-length": "3" }).end(req.method === "HEAD" ? undefined : Buffer.from([0xff, 0x00, 0x80]));
@@ -72,6 +71,12 @@ test("proxy preserves artifact range, conditional, disposition, security and HEA
       { method: "HEAD", range: "bytes=2-4", ifRange: '"sha256-test"' },
       { method: "GET", range: "bytes=99-", ifRange: '"sha256-test"' },
     ]);
+    for (const headers of receivedHeaders) {
+      assert.equal(headers.authorization, "Bearer private-token");
+      assert.equal(headers["x-fleet-token"], "private-token");
+      // Fetch appends identity for Range even when the proxy already requests it.
+      assert.deepEqual(new Set(headers["accept-encoding"]?.split(/\s*,\s*/)), new Set(["identity"]));
+    }
   } finally { await f.close(); }
 });
 
@@ -88,13 +93,12 @@ test("proxy sends the first bytes before upstream completion and cancels its sou
     const response = await fetch(f.base, { signal: controller.signal });
     const reader = response.body!.getReader();
     assert.equal(new TextDecoder().decode((await reader.read()).value), "first chunk");
-    controller.abort();
-    await reader.cancel().catch(() => {});
+    await reader.cancel();
     await disconnected.promise;
   } finally { controller.abort(); await f.close(); }
 });
 
-test("proxy does not follow redirects that could leak device credentials", async () => {
+test("proxy does not follow redirects that could leak device credentials", { timeout: 10000 }, async () => {
   let requests = 0;
   const f = await fixture((_req, res) => {
     requests++;
@@ -131,7 +135,7 @@ test("proxy applies backpressure instead of consuming a large unread source", { 
     await delay(100);
     assert.ok(sentChunks < totalChunks, "an unread browser must not cause the whole file to be consumed");
     controller.abort();
-    await response.body?.cancel().catch(() => {});
+    await assert.rejects(response.body!.getReader().read(), { name: "AbortError" });
     await stopped.promise;
   } finally { controller.abort(); await f.close(); }
 });

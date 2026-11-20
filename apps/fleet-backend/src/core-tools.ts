@@ -15,6 +15,7 @@ import {
   AssistantEntry,
   type EntryRecord,
   type ToolExecutionApi,
+  type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
@@ -93,7 +94,7 @@ export type SpawnSession = (input: {
 }) => Promise<{ session: SessionSummary; submissionId?: number }>;
 
 /** Fleet's essential capabilities share the non-switchable CodingTools runtime identity. */
-export function createCoreTools(shared: SharedState, sessionId: string, spawn: SpawnSession, jobs: Jobs) {
+export function createCoreTools(shared: SharedState, sessionId: string, spawn: SpawnSession, jobs: Jobs, publicationTools: readonly ToolRegistration[]) {
   const readAppState = defineTool({
     name: "read_state",
     description:
@@ -453,6 +454,7 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
       subagent,
       startSession,
       handoff,
+      ...publicationTools,
     ],
     sections: [
       ...(CodingTools.sections ?? []),
@@ -462,6 +464,9 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
           `You are a concise coding agent in Fleet. Explain only what matters. Use only the tools you are offered; read only agents get no tools that write. Use read_state to inspect App State and update_state to create, update, delete, or increment any field. App State is shared across all agents, sessions, conversations and forks on this device. It survives browser closure, interrupted agents, and backend restarts. Forks use the current shared object rather than a historical copy. Read before writing because other agents and humans can change it. Use only read_state and update_state for this object, never inspect or edit its database files. App State is a flexible JSON object: numbers, booleans, strings, arrays, nested objects, and null all render as live controls in the UI. Read before editing. Use list_durable_jobs and run_durable_job to run a repeatable durable job (a named workflow with checkpointed phases) when asked; pass only the inputs list_durable_jobs documents. Runs continue in the background: check them with check_durable_job, and wait only when asked. Use search_history to look back at earlier messages, tool calls or entries by number, including what came before a reset, handoff or compaction. Use subagent only when explicitly asked to delegate. Use start_session only when asked to start a new session; it runs on its own. Never claim an action happened without using its tool. Background runs finish independently; do not wait in bash. A browser disconnect does not stop your work.`,
         { tag: false },
       ),
+      section("fleet-files-and-packs", () =>
+        "To show a workspace file to remote Web/TUI clients, call publish_artifact. Embed the returned fleet-artifact:ID URI; local paths and file:// links do not identify files on the client computer. Publication records an immutable conversation attachment for supported image, video, audio, PDF, text and downloadable files. Do not publish credentials or private harness state. For a new capability, read pack_authoring_guide, implement against the public SDK, build and validate the real ZIP, then request_pack_install with explicit activation and exact optional extensions. Explain its full hash, access and validation limits, and wait for the human's review card/CLI/TUI decision. Do not bypass review with shell or operator HTTP calls. pack_status is authoritative; approved tools and paired instructions are available on the next turn, not by executing generated code in the backend.",
+        { tag: false }),
     ],
   });
 }

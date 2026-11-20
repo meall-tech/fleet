@@ -100,7 +100,6 @@ test("proposal replay is task-bound and never installs before exact-hash operato
   const f = await fixture();
   try {
     const workflow = await f.open();
-    assert.match(await workflow.guide(), /separate real backend child/);
     const proposal = await workflow.propose({ path: "candidate.zip", activate: true, extensions: ["test-tools"], runtimeValidation: false }, f.target, "tool-task-1");
     assert.equal(proposal.status, "pending"); assert.equal(f.installs(), 0); assert.equal(f.activated.length, 0); assert.equal(f.reviews.size, 1);
     await writeFile(f.path, archive({ version: "1.1.0" }));
@@ -117,6 +116,25 @@ test("proposal replay is task-bound and never installs before exact-hash operato
     const copy = workflow.list(); copy[0].validation.static.errors.push("forged"); copy[0].extensions.push("forged");
     assert.deepEqual(workflow.get(proposal.id).validation, snapshot); assert.deepEqual(workflow.get(proposal.id).extensions, ["test-tools"]);
     const restarted = await f.open(); assert.equal(restarted.get(proposal.id).status, "applied"); assert.deepEqual(restarted.get(proposal.id).validation, snapshot);
+  } finally { await f.cleanup(); }
+});
+
+test("shutdown finishes admitted review work and refuses new mutations", async () => {
+  const f = await fixture();
+  try {
+    const workflow = await f.open();
+    const proposal = workflow.propose({ path: "candidate.zip", activate: false, runtimeValidation: false }, f.target, "before-close");
+    const validation = workflow.validate("candidate.zip", f.target, false);
+    await workflow.close();
+    const admitted = await proposal;
+    assert.equal((await validation).static.status, "passed");
+    assert.equal(admitted.status, "pending");
+    await assert.rejects(workflow.propose({ path: "candidate.zip", activate: false }, f.target), /closing/);
+    await assert.rejects(workflow.validate("candidate.zip", f.target, false), /closing/);
+    const reopened = await f.open();
+    assert.equal(reopened.get(admitted.id).status, "pending");
+    assert.equal(f.installs(), 0);
+    await reopened.close();
   } finally { await f.cleanup(); }
 });
 

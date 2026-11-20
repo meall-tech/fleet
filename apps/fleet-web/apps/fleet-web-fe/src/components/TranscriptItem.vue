@@ -178,7 +178,10 @@ const entryClass = (item: TranscriptItem) =>
       <pre v-if="item.call.output">{{ item.call.output }}</pre>
       <JobCard v-if="item.call.name === 'run_durable_job' && runByCall(item.call.callId)" :run="runByCall(item.call.callId)!" />
     </div>
-    <ArtifactCard v-else-if="item.kind === 'artifact' && artifactContext" :artifact="item.artifact" :text="item.text" :context="artifactContext" />
+    <template v-else-if="item.kind === 'artifact'">
+      <ArtifactCard v-if="artifactContext" :artifact="item.artifact" :text="item.text" :context="artifactContext" />
+      <p v-else class="event-line">{{ item.artifact.name }} · Select its conversation to open this file.</p>
+    </template>
     <PackReviewCard v-else-if="proposalId && artifactContext" :proposal-id="proposalId" :device-id="artifactContext.deviceId" />
     <component
       v-else-if="customTag && customContext"

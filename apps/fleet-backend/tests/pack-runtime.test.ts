@@ -14,7 +14,7 @@ import { createPackArchive } from "../src/pack-validation.js";
 import { PackDrain } from "../src/pack-contributions.js";
 import { faux, tempStore, until } from "./helpers.js";
 
-function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string } = {}) {
+function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean } = {}) {
   const managedName = id === "fleet-proactive-ops" ? "proactive-ops-desk" : `${id}.managed`;
   const prefix = id.replaceAll("-", "_");
   const manifest: FleetPackManifest = {
@@ -49,8 +49,9 @@ export async function register(host, context) {
     },ctx);
   }},abort:async(task,runtime,ctx)=>runtime.commit(()=>({status:'terminal',outcome:{status:'aborted'}}),ctx)});
   const tool=(name)=>({name,description:name,parameters:{type:'object',properties:{},additionalProperties:false},replay:'safe',execute:async()=>({content:[{type:'text',text:'ok'}]})});
-  const a={name:${JSON.stringify(`${id}.a`)},tools:[tool(${JSON.stringify(`${prefix}_read`)}),tool(${JSON.stringify(`${prefix}_write`)})],sections:[{key:${JSON.stringify(`${id}.guidance`)},render:()=> 'Fixture instructions'}]};
-  const b={name:${JSON.stringify(`${id}.b`)},tools:[tool(${JSON.stringify(`${prefix}_extra`)})]};
+  const readTool=tool(${JSON.stringify(`${prefix}_read`)}), writeTool=tool(${JSON.stringify(`${prefix}_write`)});
+  const a={name:${JSON.stringify(`${id}.a`)},tools:[readTool,writeTool],tasks:[Hold],sections:[{key:${JSON.stringify(`${prefix}_guidance`)},render:()=> 'Fixture instructions'}]};
+  const b={name:${JSON.stringify(`${id}.b`)},tools:[readTool,writeTool,tool(${JSON.stringify(`${prefix}_extra`)})],tasks:[Hold]};
   const managed={name:${JSON.stringify(managedName)},tools:[tool(${JSON.stringify(`${prefix}_managed`)})]};
   const definition={id:${JSON.stringify(`${id}-job`)},version:1,title:'Pack hold',summary:'Wait for release',phases:[{id:'wait',label:'Wait',summary:'Wait'}],inputs:[],approval:false,resultPath:'fixture',seconds:1};
   let service;
@@ -64,7 +65,10 @@ export async function register(host, context) {
     },context);
   }
   return {
-    session:async()=>({extensions:[{extension:a,selection:'optional',title:'A',description:'A'},{extension:b,selection:'optional',title:'B',description:'B'},...(${options.managed === true}?[{extension:managed,selection:'managed',title:'Managed',description:'Managed'}]:[])],readOnlyTools:[${JSON.stringify(`${prefix}_read`)}],documents:[{token:State,expose:'agent'}],jobs:[{definition,task:Hold,start:(tx,input)=>startJobRun(tx,{...input,definition,task:Hold})}]}),
+    session:async()=>{
+      if (${options.definitionsGate === true}) await readFile(join(host.dataDir,'definitions-ready'));
+      return {extensions:[{extension:a,selection:'optional',title:'A',description:'A'},{extension:b,selection:'optional',title:'B',description:'B'},...(${options.managed === true}?[{extension:managed,selection:'managed',title:'Managed',description:'Managed'}]:[])],tasks:[Hold,{...Hold}],readOnlyTools:[${JSON.stringify(`${prefix}_read`)}],documents:[{token:State,expose:'agent'}],jobs:[{definition,task:Hold,start:(tx,input)=>startJobRun(tx,{...input,definition,task:Hold})}]};
+    },
     ready:async(session,ctx)=>{
       const root=await session.harness.root(ctx);
       await root.commit((tx)=>tx.doc(State,root.id),ctx);
@@ -92,7 +96,10 @@ test("dynamic contributions preserve exact selections, managed identities and re
     await store.configure(target.row, target.c, { readOnly: true });
     await store.packs.install(fixture.archive);
     await store.packs.activate(fixture.manifest.id);
-    assert.ok(store.deviceInfo().jobs.some((job) => job.id === "runtime-proof-job"));
+    assert.ok(store.deviceInfo().jobs?.some((job) => job.id === "runtime-proof-job"));
+    const registry = store.opened.get(session.id)!.registry.snapshot();
+    assert.equal(registry.tasks().filter((task) => task.definition.name === "runtime-proof.hold").length, 1);
+    assert.equal(registry.extension("runtime-proof.a")?.tools?.[0], registry.extension("runtime-proof.b")?.tools?.[0]);
     assert.ok(store.agentDocKinds(target.h).includes("runtime-proof.state"));
     assert.deepEqual(await store.agentDoc(target.h, target.c, "runtime-proof.state"), { count: 0 });
     assert.ok(!(await target.c.agent(ctx)).tools.some((tool) => tool.name.startsWith("runtime_proof_")), "activation never selects optional tools");
@@ -106,9 +113,16 @@ test("dynamic contributions preserve exact selections, managed identities and re
     assert.equal(detail.tools.find((tool) => tool.name === "runtime_proof_write")?.offered, false);
     assert.ok(detail.extensions.includes("system-prompts"));
     assert.ok(!detail.extensions.includes("runtime-proof.b"));
-    assert.ok((await target.c.agent(ctx)).sections.some((section) => section.key === "runtime-proof.guidance"));
+    assert.ok((await target.c.agent(ctx)).sections.some((section) => section.key === "runtime_proof_guidance"));
+    await store.selectPackExtensions(target.row, target.c, fixture.manifest.id, ["runtime-proof.a", "runtime-proof.b"]);
+    const combined = await store.agentDetail(target.row, target.c);
+    assert.equal(combined.tools.filter((tool) => tool.name === "runtime_proof_read").length, 1);
+    assert.equal(combined.tools.filter((tool) => tool.name === "runtime_proof_write").length, 1);
+    assert.equal(combined.tools.find((tool) => tool.name === "runtime_proof_read")?.offered, true);
+    assert.equal(combined.tools.find((tool) => tool.name === "runtime_proof_write")?.offered, false);
+    assert.equal((await target.c.agent(ctx)).tools.filter((tool) => tool.name === "runtime_proof_read").length, 1);
     await store.selectPackExtensions(target.row, target.c, fixture.manifest.id, []);
-    assert.ok(!(await target.c.agent(ctx)).sections.some((section) => section.key === "runtime-proof.guidance"));
+    assert.ok(!(await target.c.agent(ctx)).sections.some((section) => section.key === "runtime_proof_guidance"));
     const host = store.createPackHost(fixture.manifest, join(t.options.dataDir, "packs", fixture.manifest.id));
     const packSession = await host.sessions.resolve(session.id, ctx);
     const managed = await packSession.findAgent("ops-desk", ctx);
@@ -149,7 +163,10 @@ test("contribution collisions fail without publishing another owner's definition
     const read = core.tools().find(({ tool }) => tool.name === "read")!.tool;
     const task = defineTask<{}, { phase: "done" }, {}>({ name: "collision-task", version: 1, initial: () => ({ phase: "done" }), phases: { done: async (_task, runtime, context) => runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: {} } }), context) }, abort: async (_task, runtime, context) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context) });
     assert.throws(() => opened.packs.prepare("bad-tool", { tools: [read] }), /Tool collision/);
-    assert.throws(() => opened.packs.prepare("bad-task", { tasks: [task, task] }), /Task collision/);
+    assert.throws(() => opened.packs.prepare("bad-task", { tasks: [task, { definition: { ...task.definition } }] }), /Task collision/);
+    assert.throws(() => opened.packs.prepare("bad-core-task", { tasks: [ToolTask] }), /Task collision/);
+    const duplicateTool = { ...read, name: "collision_tool" };
+    assert.throws(() => opened.packs.prepare("bad-tool-definition", { tools: [duplicateTool, { ...duplicateTool, description: "Different definition" }] }), /Tool collision/);
     assert.throws(() => opened.packs.prepare("bad-extension", { extensions: [{ extension: { name: CodingTools.name }, selection: "optional", title: "Bad", description: "Bad" }] }), /Extension collision/);
     const doc = defineDoc<{ value: number }>({ kind: "fleet.artifacts", version: 1, scope: "session", initial: () => ({ value: 0 }) });
     assert.throws(() => opened.packs.prepare("bad-doc", { documents: [{ token: doc, expose: "agent" }] }), /Document collision/);
@@ -159,12 +176,17 @@ test("contribution collisions fail without publishing another owner's definition
     const second = await store.create({ name: "Disjoint catalog", cwd: t.work, model: faux });
     const ownedTool = { ...read, name: "cross_owned_tool" };
     const ownerA: PackRuntime = {
-      session: async (target) => target.id === session.id ? { tools: [ownedTool] } : {},
+      session: async (target) => target.id === session.id ? { tools: [ownedTool], tasks: [task] } : {},
       quiesce: async () => {}, dispose: async () => {},
     };
     const ownerB: PackRuntime = { ...ownerA, session: async (target) => target.id === second.id ? { tools: [ownedTool] } : {} };
     await store.installPackRuntime("owner-a", ownerA);
+    assert.throws(() => opened.packs.prepare("same-session-tool-owner", { tools: [ownedTool] }), /Tool collision/);
+    assert.throws(() => opened.packs.prepare("same-session-task-owner", { tasks: [task] }), /Task collision/);
     await assert.rejects(() => store.installPackRuntime("owner-b", ownerB), /Tool collision.*owner-a/);
+    const ownerC: PackRuntime = { ...ownerA, session: async (target) => target.id === second.id ? { tasks: [task] } : {} };
+    await assert.rejects(() => store.installPackRuntime("owner-c", ownerC), /Task collision.*owner-a/);
+    assert.ok(!store.opened.get(second.id)!.registry.snapshot().task(task.definition.name));
     assert.ok(!store.opened.get(second.id)!.registry.snapshot().tools().some(({ tool }) => tool.name === ownedTool.name));
     assert.ok(!store.opened.get(session.id)!.packs.bundles.has("owner-b"));
     await store.removePackRuntime("owner-a");
@@ -186,7 +208,7 @@ test("draining persists both session and private service work and closes harness
     await until(async () => (await target.h.inspect(ctx)).tasks.some(({ record }) => (record.id as number) === taskId), 5000, "pack job admission");
     await store.packs.deactivate(fixture.manifest.id);
     assert.equal(store.packs.list()[0].lifecycle, "draining");
-    assert.ok(!store.deviceInfo().jobs.some((job) => job.id === "drain-proof-job"));
+    assert.ok(!store.deviceInfo().jobs?.some((job) => job.id === "drain-proof-job"));
     await assert.rejects(() => store.startJob(target.row, target.h, target.c, { job: "drain-proof-job" }), /job must be/);
     await assert.rejects(() => store.packs.uninstall(fixture.manifest.id), /durable work/);
     const boundary = (await target.h.snapshot(PackDrain, ctx))!.items[fixture.manifest.id];
@@ -236,7 +258,7 @@ test("draining persists both session and private service work and closes harness
 test("legacy active Proactive archive is quarantined, replaced inactive and explicitly recovered with the same agent IDs", async () => {
   const t = await tempStore();
   let store = await t.open();
-  const fixture = runtimeFixture("fleet-proactive-ops", { managed: true, version: "1.1.0" });
+  const fixture = runtimeFixture("fleet-proactive-ops", { managed: true, version: "1.1.0", definitionsGate: true });
   const packDir = join(t.options.dataDir, "packs", fixture.manifest.id);
   const importMarker = join(t.options.dataDir, "legacy-imported");
   try {
@@ -268,6 +290,16 @@ test("legacy active Proactive archive is quarantined, replaced inactive and expl
     assert.equal(store.packs.list()[0].archiveSha256, installed.archiveSha256);
     assert.equal(store.opened.size, 0);
     assert.deepEqual(JSON.parse(await readFile(join(t.options.dataDir, "packs", "active.json"), "utf8")), []);
+    await assert.rejects(() => store.packs.activate(fixture.manifest.id), { code: "ENOENT" });
+    assert.equal(store.opened.size, 0, "a loaded runtime without session definitions cannot release recovery");
+    assert.match((await store.tree()).sessions[0].error ?? "", /Recovery paused.*definitions-ready/);
+    await assert.rejects(() => store.create({ name: "Blocked", cwd: t.work, model: faux }), /Session recovery is paused/);
+    assert.deepEqual(JSON.parse(await readFile(join(t.options.dataDir, "packs", "quarantined.json"), "utf8")), [fixture.manifest.id]);
+    await store.close();
+    store = await t.open();
+    assert.equal(store.opened.size, 0, "failed explicit recovery remains quarantined after restart");
+    assert.match((await store.tree()).sessions[0].error ?? "", /Recovery paused/);
+    await writeFile(join(t.options.dataDir, "pack-data", fixture.manifest.id, "definitions-ready"), "ready");
     await store.packs.activate(fixture.manifest.id);
     const host = store.createPackHost(fixture.manifest, packDir);
     const recovered = await (await host.sessions.resolve(session.id, ctx)).findAgent("ops-desk", ctx);
@@ -277,5 +309,6 @@ test("legacy active Proactive archive is quarantined, replaced inactive and expl
     await assert.rejects(readFile(importMarker), { code: "ENOENT" });
     await assert.rejects(() => store.packs.install(runtimeFixture("fleet-proactive-ops", { version: "1.2.0" }).archive), /only unloaded incompatible archives/);
     assert.equal(store.catalog.prepare("SELECT agentId FROM proactive_agents WHERE sessionId=?").get(session.id), undefined);
+    assert.deepEqual(JSON.parse(await readFile(join(t.options.dataDir, "packs", "quarantined.json"), "utf8")), []);
   } finally { await store.close(); await t.cleanup(); }
 });

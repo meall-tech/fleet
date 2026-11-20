@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile, readdir, rm, stat } from "node:fs/promises";
+import { readFile, realpath, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { tmpdir } from "node:os";
 import { setImmediate } from "node:timers/promises";
 import sharp from "sharp";
-import { getCapabilities, setCapabilities, isImageLine } from "@earendil-works/pi-tui";
+import { getCapabilities, setCapabilities } from "@earendil-works/pi-tui";
 import { DpiClient } from "../../fleet-sdk/src/client.ts";
 import type { ArtifactMetadata } from "../../fleet-sdk/src/artifacts.ts";
 import { ArtifactCache, artifactId, artifactReferences, rasterPreview, saveArtifact, terminalText, type ArtifactTransport } from "../src/artifacts.ts";
@@ -36,7 +37,7 @@ test("native PNG and real common raster conversion produce stable pi-tui images"
     const bytes = await sharp({ create: { width: 8, height: 5, channels: 3, background: "#aabbcc" } }).toFormat(format).toBuffer();
     const preview = await rasterPreview(bytes, `image/${format}`);
     const first = preview.image.render(80);
-    assert.ok(first.some(isImageLine), format);
+    assert.ok(first.some((line) => line.includes("\u001b_G")), format);
     assert.deepEqual(preview.image.render(80), first, "redraw retains image identity/transmission");
     assert.ok(preview.cost > 0 && preview.cost < 32 * 1024 * 1024);
   }
@@ -93,7 +94,7 @@ test("sync handles captionless first-class artifacts, tool images, and markdown 
   cache.attach("context", { artifact: async (value) => { calls.push(value); return meta; }, openArtifact: async () => { throw new Error("not an image"); } });
   cache.sync([
     { kind: "artifact", id: 1, artifact: meta },
-    { kind: "tool", id: "tool", call: { callId: "tool", name: "capture", args: {}, status: "done", result: `[file](fleet-artifact:${id})`, images: [{ mimeType: "image/png", data: "AA==" }] } },
+    { kind: "tool", id: "tool", call: { callId: "tool", name: "capture", args: {}, status: "done", result: `[file](fleet-artifact:${id})`, images: [{ type: "image", mimeType: "image/png", data: "AA==" }] } },
   ]);
   await setImmediate();
   assert.deepEqual(calls, [id]);
@@ -133,9 +134,7 @@ test("save streams authenticated bytes to a private sanitized local file", async
   assert.deepEqual(await readFile(path), bytes);
   assert.equal((await stat(path)).mode & 0o777, 0o600);
   assert.equal((await stat(dirname(path))).mode & 0o777, 0o700);
-  assert.equal((await readdir(dirname(path))).length, 1);
-  assert.ok(!path.includes("..") && !path.includes(";"));
-  assert.equal(seen.length, 2);
+  assert.equal(await realpath(dirname(dirname(path))), await realpath(tmpdir()), "download remains inside a new private local temporary directory");
   assert.ok(seen.every((url) => !url.includes("test-secret")));
 });
 

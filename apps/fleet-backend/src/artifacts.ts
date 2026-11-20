@@ -253,7 +253,7 @@ export class ArtifactStore {
     return harness.commit(async (tx) => {
       const doc = await tx.doc(Artifacts, conversationId);
       const replay = doc.receipts[key];
-      if (replay && doc.items[replay]) return doc.items[replay];
+      if (replay && doc.items[replay]) return { ...doc.items[replay] };
       await tx.appendEntry(conversationId, {
         kind: "fleet.artifact",
         data: { version: 1, artifact: prepared, ...(input.caption ? { text: input.caption } : {}) },

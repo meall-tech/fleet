@@ -82,6 +82,11 @@ import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { ManagedAgent, ManagedAgentSpec, PackHost, PackRuntime, PackSession } from "../../fleet-sdk/src/node/pack-host.js";
 import { ManagedAgents, PackDrain, PackMembers, SessionPacks, validateContributionOwnership, type ContributionBundle, type PackOwnership } from "./pack-contributions.js";
 import { AgentPolicy, reconcileAgentTools } from "./agent-policy.js";
+import { Artifacts, ArtifactStore } from "./artifacts.js";
+import { createArtifactTools } from "./artifact-tools.js";
+import { PackWorkflow } from "./pack-workflow.js";
+import { createPackAuthoringTools } from "./pack-authoring-tools.js";
+import { PackReviewReceipts, appendPackReview } from "./pack-review.js";
 
 
 export const DURABLE_VERSION = "1.0.3";
@@ -95,6 +100,9 @@ export const WRITE_TOOLS = new Set([
   "run_durable_job",
   "subagent",
   "start_session",
+  "publish_artifact",
+  "validate_pack",
+  "request_pack_install",
 ]);
 
 /** Upgrade saved selections before recovery, and historical selections whenever a conversation is forked. */
@@ -149,7 +157,7 @@ export interface StoreOptions {
 /** apps/fleet-backend/src → the checkout root. */
 const CODE_DIR = resolve(import.meta.dirname, "../../..");
 const DEFAULT_CODEX_MODEL_ID = "gpt-5.5";
-const AGENT_DOCS = { [JOB_RUNS_DOC]: JobRuns, "demo.workspace": Workspace } as const;
+const AGENT_DOCS = { [JOB_RUNS_DOC]: JobRuns, "demo.workspace": Workspace, "fleet.artifacts": Artifacts } as const;
 export const AGENT_DOC_KINDS = Object.keys(AGENT_DOCS);
 export const DEVICE_DOC_KINDS = ["app.shared-state"];
 const PackSelections = defineDoc<{ receipts: Record<string, boolean> }>({
@@ -185,6 +193,8 @@ export class Store {
   readonly opened = new Map<string, Opened>();
   readonly errors = new Map<string, string>();
   readonly packs: PackRegistry;
+  readonly packWorkflow: PackWorkflow;
+  private artifactStores = new Map<string, ArtifactStore>();
   readonly catalog: DatabaseSync;
   readonly startedAt = Date.now();
   shared!: SharedState;
@@ -256,6 +266,30 @@ export class Store {
     this.uid = uid?.value ?? randomUUID();
     if (!uid) this.catalog.prepare("INSERT INTO meta(key,value) VALUES('device_uid',?)").run(this.uid);
     this.catalog.prepare("DELETE FROM requests WHERE createdAt < ?").run(Date.now() - 24 * 3600_000);
+    this.packWorkflow = new PackWorkflow({
+      dataDir: options.dataDir,
+      codeDir: resolve(import.meta.dirname, ".."),
+      versions: { sdk: 1, fleetApi: 1, piDurable: DURABLE_VERSION },
+      validationImage: process.env.FLEET_PACK_VALIDATOR_IMAGE,
+      packs: {
+        list: () => this.packs.list(),
+        install: (archive) => this.packs.install(archive),
+        activate: (id) => this.packs.activate(id),
+      },
+      resolveAgent: async (target) => {
+        const { row, c } = await this.resolveAgent(target.sessionId, target.agentId);
+        return { cwd: (await c.agent(ctx)).cwd ?? row.cwd };
+      },
+      setAgentPack: async (target, id, extensions, receiptKey) => {
+        const { row, c } = await this.resolveAgent(target.sessionId, target.agentId);
+        await this.selectPackExtensions(row, c, id, extensions, receiptKey);
+      },
+      appendReview: async (target, id, receiptKey) => {
+        const { h, c } = await this.resolveAgent(target.sessionId, target.agentId);
+        await appendPackReview(h, c.id, id, receiptKey, ctx);
+      },
+      notify: this.notify,
+    });
   }
 
   static async open(options: StoreOptions) {
@@ -287,6 +321,7 @@ export class Store {
       for (const { row } of store.opened.values()) {
         for (const [id, runtime] of store.runtimes) await runtime.ready?.(store.packSession(id, row), ctx);
       }
+      await store.packWorkflow.open();
       store.running = true;
       if (!store.recoveryHeld) {
         for (const { harness } of store.opened.values()) harness.resume();
@@ -327,13 +362,14 @@ export class Store {
       platform: `${platform()}-${process.arch} node ${process.version}`,
       apiVersion: 1,
       durableVersion: DURABLE_VERSION,
+      packSdkVersion: 1,
       startedAt: this.startedAt,
       startDirs: this.startDirs,
       models: this.modelList,
       defaultModel: this.defaultModel(),
       storage: { dataDir: this.options.dataDir, catalogPath: this.catalogPath, appStatePath: this.sharedStatePath },
       codeDir: CODE_DIR,
-      capabilities: ["events", "docs", "jobs", "packs"],
+      capabilities: ["events", "docs", "jobs", "packs", "artifacts", "pack-authoring"],
       jobs: [...new Map([...JOB_DEFS, ...[...this.opened.values()].flatMap(({ jobs }) => jobs.defs)].map((def) => [def.id, def])).values()],
       packs: [
         ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
@@ -477,19 +513,20 @@ export class Store {
       this.notify();
       return;
     }
-    for (const row of this.list()) {
-      try { await this.openAgent(row); }
-      catch (error) { this.errors.set(row.id, error instanceof Error ? error.message : String(error)); }
-    }
     try {
+      for (const row of this.list()) await this.openAgent(row);
       for (const { row } of this.opened.values())
         for (const [id, runtime] of this.runtimes) await runtime.ready?.(this.packSession(id, row), ctx);
     } catch (error) {
       for (const row of this.list()) this.errors.set(row.id, `Recovery paused: ${error instanceof Error ? error.message : String(error)}`);
+      this.notify();
       throw error;
     }
     this.recoveryHeld = false;
-    for (const { harness } of this.opened.values()) harness.resume();
+    for (const { row, harness } of this.opened.values()) {
+      this.errors.delete(row.id);
+      harness.resume();
+    }
     for (const services of this.services.values()) for (const { harness } of services.values()) harness.resume();
     this.notify();
   }
@@ -950,6 +987,7 @@ export class Store {
       }
       this.opened.delete(row.id);
     }
+    this.artifactStores.delete(row.id);
     await mkdir(this.archiveDir, { recursive: true });
     const target = join(this.archiveDir, `${row.id}-${Date.now()}`);
     try {
@@ -983,7 +1021,10 @@ export class Store {
         (id, taskId) => harness ? this.admitPackTask(id, harness, taskId) : false);
       const jobs = packs.jobs();
       const compaction = () => this.compactionOf(row.id);
-      const coreTools = createCoreTools(this.shared, row.id, this.spawnSession, jobs);
+      const coreTools = createCoreTools(this.shared, row.id, this.spawnSession, jobs, [
+        ...createArtifactTools((input, context) => this.publishArtifact({ ...input, sessionId: row.id, agentId: String(input.agentId) }, context)),
+        ...createPackAuthoringTools(this.packWorkflow, row.id),
+      ]);
       registry.install(coreTools);
       // Optional add-ons are installed but not selected by default.
       const addons = createAddons({
@@ -1007,6 +1048,8 @@ export class Store {
           conversationCreated: async (tx, c) => {
             await tx.doc(Workspace, c.id);
             await tx.doc(JobRuns, c.id);
+            await tx.doc(Artifacts, c.id);
+            await tx.doc(PackReviewReceipts, c.id);
             await ensureCoreAgent(tx, c.id);
             await reconcileAgentTools(tx, c.id, this.writerNames(packs));
           },
@@ -1197,6 +1240,23 @@ export class Store {
     if (!c) throw notFound(`No agent "${agentRef}" in session ${row.name}`);
     this.conversationHomes.set(c, h);
     return { row, h, c };
+  }
+
+  artifactsFor(row: SessionRow) {
+    let artifacts = this.artifactStores.get(row.id);
+    if (!artifacts) {
+      artifacts = new ArtifactStore(dirname(row.dbPath), { deniedRoots: [this.options.dataDir] });
+      this.artifactStores.set(row.id, artifacts);
+    }
+    return artifacts;
+  }
+
+  async publishArtifact(input: Parameters<PackHost["artifacts"]["publish"]>[0], context: Context) {
+    const { row, h, c } = await this.resolveAgent(input.sessionId, input.agentId);
+    return this.artifactsFor(row).publish(h, {
+      ...input, sessionId: row.id, agentId: c.id as number,
+      cwd: (await c.agent(context)).cwd ?? row.cwd,
+    }, context);
   }
 
   async agentSummary(row: SessionRow, c: Conversation): Promise<AgentSummary> {
@@ -1481,7 +1541,7 @@ export class Store {
   async agentDoc(h: Harness, c: Conversation, kind: string) {
     const opened = [...this.opened.values()].find((item) => item.harness === h);
     const member = [...(opened?.packs.bundles.values() ?? [])].flatMap((bundle) => bundle.documents).find((doc) => doc.expose === "agent" && doc.token.definition.kind === kind);
-    const token = AGENT_DOCS[kind as keyof typeof AGENT_DOCS] ?? member?.token;
+    const token = (Object.hasOwn(AGENT_DOCS, kind) ? AGENT_DOCS[kind as keyof typeof AGENT_DOCS] : undefined) ?? member?.token;
     if (!token) throw notFound(`Unknown agent document ${kind}. Known: ${this.agentDocKinds(h).join(", ")}`);
     const value = token.definition.scope === "session" ? await h.snapshot(token as SessionDocToken<JsonObject>, ctx) : await h.snapshot(token as ConversationDocToken<JsonObject>, c.id, ctx);
     return JSON.parse(JSON.stringify(value ?? (kind === JOB_RUNS_DOC ? { counts: {}, items: {} } : {}))) as unknown;
@@ -1799,12 +1859,14 @@ export class Store {
     await this.sessionOperation;
     await Promise.allSettled(this.serviceLoads.values());
     const errors: unknown[] = [];
+    try { await this.packWorkflow.close(); } catch (error) { errors.push(error); }
     try { await this.packs.quiesce(); } catch (error) { errors.push(error); }
     for (const { harness, unlock, unsubscribe } of this.opened.values()) {
       unsubscribe();
       try { await harness.close(ctx); } catch (error) { errors.push(error); } finally { unlock(); }
     }
     this.opened.clear();
+    this.artifactStores.clear();
     for (const id of this.services.keys()) {
       try { await this.closePackServices(id); } catch (error) { errors.push(error); }
     }

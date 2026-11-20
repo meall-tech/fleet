@@ -47,7 +47,7 @@ For isolated runtime validation, build the trusted validator image once on the m
 ./fleet pack validate ./dist/my-pack.zip --runtime --json
 ```
 
-Runtime validation uses a disposable Docker core. The candidate does not receive the operator's home, credentials or Docker socket. Its output is untrusted text; the validation report identifies which host-controlled checks ran.
+Runtime validation uses a disposable Docker core without the operator's home, credentials, Docker socket or external networking. Its trusted reporter is separate from the non-root, zero-capability candidate process and has signal-activated debugging disabled. A read-only root, bounded writable tmpfs, CPU, memory, PIDs and deadlines constrain the run. The reporter retains only the capabilities needed to switch child identity, read the mounted archive and terminate its child. Candidate output cannot authorize a passing report.
 
 If Docker or the trusted image is unavailable, runtime validation reports **not-run**, with a reason. That is not a passing runtime test. Read this distinction before approving. Even a passed test does not prove that a pack is harmless or that every business behavior is correct.
 

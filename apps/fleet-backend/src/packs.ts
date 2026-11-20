@@ -282,7 +282,13 @@ export class PackRegistry {
       this.store.notify();
       throw new ApiFault("unavailable", problems.join("; "));
     }
-    await this.store.recoverPackSessions();
+    try { await this.store.recoverPackSessions(); }
+    catch (error) {
+      // A loaded runtime is not recovery-ready until every saved session has its definitions.
+      this.quarantinedIds.add(id);
+      await this.persist("quarantined", this.quarantinedIds);
+      throw error;
+    }
     this.store.notify();
   }); }
   deactivate(id: string) { return this.serialize(() => this.deactivateNow(id)); }
