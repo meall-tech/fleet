@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Activity, Braces, Check, GitFork, Info, Layers, Wrench } from "lucide-vue-next";
 import type { TranscriptItem, ToolCallView } from "@sdk/transcript";
 import { markdown } from "../client/markdown";
@@ -10,6 +10,12 @@ import JobCard from "./JobCard.vue";
 
 const props = defineProps<{ item: TranscriptItem }>();
 const emit = defineEmits<{ fork: [entryId: number] }>();
+const anchoredJob = computed(() => {
+  const item = props.item;
+  if (item.kind !== "event" || item.entryKind !== "demo.job") return;
+  const taskId = (item.data as { taskId?: unknown } | undefined)?.taskId;
+  return typeof taskId === "number" ? runById(taskId) : undefined;
+});
 const customTag = ref<string>();
 const customContext = ref<Record<string, unknown>>();
 let rendererSequence = 0;
@@ -170,6 +176,7 @@ const entryClass = (item: TranscriptItem) =>
       :session-id="customContext.sessionId"
       :agent-id="customContext.agentId"
     />
+    <JobCard v-else-if="anchoredJob" :run="anchoredJob" />
     <template v-else
       ><div class="event-line">
         <Braces v-if="item.entryKind === 'demo.state-change'" :size="18" /><Layers

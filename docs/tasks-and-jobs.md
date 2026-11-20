@@ -26,6 +26,14 @@ A live node includes `id`, `kind`, `conversationId`, optional owner task, `backg
 
 Workspace is selected on new Main/API-created agents. Persisted agents keep prior choices. Definitions remain listable when disabled, but a direct start returns `409 conflict` unless all extensions in the owning pack are selected.
 
+### Run a job in the Web UI
+
+1. Select an agent and open **Tasks**.
+2. Click **Run** beside a job.
+3. Follow its card in the conversation: phases, recorded steps, results, and any approval controls appear there.
+
+**Show in chat** scrolls to that run's card. For Release check, use **Approve & continue** or **Decline** on the conversation card. Reloading the page restores the card and any pending approval.
+
 ### Start directly through HTTP
 
 Use `A`, `U`, `T`, `S` and `KEY` from the [faux Core API recipe](core-api.md#create-and-message-an-offline-agent). These commands capture the real task ID and poll its record:
