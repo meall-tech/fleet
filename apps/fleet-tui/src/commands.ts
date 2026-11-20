@@ -6,6 +6,7 @@ import type { JobDef } from "../../fleet-sdk/src/jobs.ts";
 import type { InstalledPack } from "../../fleet-sdk/src/packs.ts";
 import { Panel, pickAgent, pickDevice, pickModel, pickSession } from "./pickers.ts";
 import { c } from "./theme.ts";
+import { reviewCommand } from "./pack-review.ts";
 
 export const COMMANDS: SlashCommand[] = [
   { name: "sessions", description: "switch or create a session on this device" },
@@ -29,7 +30,8 @@ export const COMMANDS: SlashCommand[] = [
   { name: "tools", description: "show available tools and access" },
   { name: "readonly", description: "show or change read-only mode", argumentHint: "[on|off|toggle]" },
   { name: "jobs", description: "list jobs or run one", argumentHint: "[run <id> [name=value ...]]" },
-  { name: "proactive", description: "inspect or control Proactive Ops automation", argumentHint: "[enable|disable|status]" },
+  { name: "artifact", description: "download a private local artifact file, optionally open it", argumentHint: "save|open <artifact-id>" },
+  { name: "pack-review", description: "inspect and decide persisted pack reviews", argumentHint: "[list|info ID|approve ID SHA256 [note]|decline ID [note]]" },
   { name: "tasks", description: "live tasks in this session" },
   { name: "help", description: "keys and commands" },
   { name: "quit", description: "exit (the agent keeps running)" },
@@ -65,6 +67,7 @@ function extensionLines(extension: HarnessExtensionInfo) {
 function jobAvailable(job: JobDef, packs: readonly InstalledPack[], state?: AgentExtensions) {
   if (!job.packId) return true;
   const pack = packs.find((item) => item.id === job.packId);
+  if (pack?.lifecycle === "draining") return false;
   return pack?.activation === "core" ? !!pack.active : !!state?.packs.find((item) => item.id === job.packId)?.active;
 }
 
@@ -149,6 +152,8 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         if (action) {
           const pack = packs.find((item) => item.id === id);
           if (!pack) throw new Error(`Unknown pack: ${id}`);
+          if (action === "enable" && pack.lifecycle === "draining") throw new Error(`${pack.title} is draining; recovery/decisions remain available, but new work is stopped.`);
+          if (action === "enable" && pack.compatibilityDiagnostics?.length) throw new Error(`${pack.title}: ${pack.compatibilityDiagnostics.join("; ")}`);
           if (pack.activation === "core") {
             if (action === "enable") await app.client.activatePack(id);
             else await app.client.deactivatePack(id);
@@ -170,6 +175,9 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
             ? pack.active ? c.secondary("● core active") : c.muted("○ core inactive")
             : !state ? c.muted("○ choose agent") : agent?.active ? c.secondary("● agent active") : agent?.partial ? c.warn("◐ partial") : c.muted("○ agent inactive");
           lines.push(`${status} ${c.bold(pack.title)} v${pack.version} (${pack.id})${pack.builtIn ? " · built in" : ""}`);
+          if (pack.lifecycle) lines.push(`  Lifecycle: ${pack.lifecycle}`);
+          if (pack.compatibilityDiagnostics?.length)
+            lines.push(`  Compatibility: ${pack.compatibilityDiagnostics.join("; ")}`);
           lines.push(`  ${pack.description}`);
           if (members.length) {
             lines.push(c.muted(`  Extensions · ${members.filter((extension) => extension.enabled).length}/${members.length} enabled on this agent`));
@@ -200,6 +208,8 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         if (action) {
           const extension = state.extensions.find((item) => item.name === name);
           if (!extension) throw new Error(`Unknown extension: ${name}`);
+          const owner = extensionOwner(extension, await app.client.packs());
+          if (action === "enable" && owner?.lifecycle === "draining") throw new Error(`${owner.title} is draining; new work is stopped.`);
           await handle.setExtension({ name, enabled: action === "enable" });
           app.flash(`${name}: ${action === "enable" ? "enabled" : "disabled"}`);
           return;
@@ -209,7 +219,7 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         for (const pack of packs) {
           const members = state.extensions.filter((extension) => extensionOwner(extension, packs)?.id === pack.id);
           if (!members.length) continue;
-          lines.push(`${c.bold(pack.title)} · ${members.filter((extension) => extension.enabled).length}/${members.length} enabled`);
+          lines.push(`${c.bold(pack.title)} · ${members.filter((extension) => extension.enabled).length}/${members.length} enabled${pack.lifecycle === "draining" ? " · draining (new work stopped)" : ""}`);
           for (const extension of members) lines.push(...extensionLines(extension));
           lines.push("");
         }
@@ -252,6 +262,7 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
     }
     case "jobs": {
       const [action, ...parts] = arg.split(/\s+/).filter(Boolean);
+      app.info = await app.client.device();
       const jobs: JobDef[] | undefined = app.info.jobs;
       if (action === "run") {
         if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
@@ -273,6 +284,8 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
           } else input[key] = raw;
         }
         await app.run(async () => {
+          const [packs, state] = job.packId ? await Promise.all([app.client.packs(), handle.extensions()]) : [[], undefined] as const;
+          if (!jobAvailable(job, packs, state)) throw new Error(`Job ${job.id} is unavailable: its pack is inactive or draining.`);
           const result = await handle.startJob(id, input);
           app.flash(`Started ${job.title}: ${JSON.stringify(result)}`);
         });
@@ -286,7 +299,8 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
           : [[], undefined] as const;
         for (const job of jobs ?? []) {
           const active = jobAvailable(job, packs, state);
-          const status = !job.packId ? c.secondary("core · always available") : active ? c.secondary("active") : c.muted(`enable ${job.packId}`);
+          const draining = packs.find((pack) => pack.id === job.packId)?.lifecycle === "draining";
+          const status = draining ? c.warn("draining · new runs stopped") : !job.packId ? c.secondary("core · always available") : active ? c.secondary("active") : c.muted(`enable ${job.packId}`);
           lines.push(`${c.bold(job.title)} (${job.id}) · ${status}`, `  ${job.summary}`);
           for (const input of job.inputs) lines.push(`  ${input.name}: ${input.type}, default ${String(input.default)} — ${input.description}`);
         }
@@ -295,28 +309,16 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
       }
       break;
     }
-    case "proactive": {
-      const action = arg || "status";
-      if (!["enable", "disable", "status"].includes(action))
-        return app.flash("Usage: /proactive [enable|disable|status]", true), true;
-      await app.run(async () => {
-        const state = await app.client.proactiveState();
-        if (action !== "status") await app.client.setProactiveEnabled(action === "enable");
-        const current = action === "status" ? state : await app.client.proactiveState();
-        const lines = [
-          c.bold(c.accent("Fleet Proactive Ops")),
-          "",
-          `Automation: ${current.enabled ? c.secondary("active") : c.muted("inactive")}`,
-          `Watcher: ${current.status}`,
-          `Incidents: ${current.incidents.length}`,
-          `Recent log rows: ${current.logs.length}`,
-          "",
-          c.muted("/proactive enable|disable|status · esc close"),
-        ];
-        app.overlay(new Panel(() => lines, () => app.closeOverlay()));
-      });
+    case "artifact": {
+      const [action, id, extra] = arg.split(/\s+/);
+      if ((action !== "save" && action !== "open") || !id || extra)
+        return app.flash("Usage: /artifact save|open <artifact-id>", true), true;
+      await app.run(() => app.artifactAction(action, id));
       break;
     }
+    case "pack-review":
+      await app.run(() => reviewCommand(app, arg));
+      break;
     case "tasks":
       app.overlay(
         new Panel(() => {

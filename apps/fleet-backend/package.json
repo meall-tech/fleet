@@ -14,18 +14,26 @@
     "codex:login": "tsx scripts/codex-login.ts",
     "codex:logout": "tsx scripts/codex-logout.ts",
     "migrate-web": "tsx scripts/migrate-fleet-web.ts",
-    "pack:proactive": "tsx scripts/build-proactive-pack.ts"
+    "pack:proactive": "tsx scripts/build-proactive-pack.ts",
+    "pack:browser": "tsx scripts/build-browser-pack.ts",
+    "pack:build": "tsx scripts/build-pack.ts",
+    "pack:validate": "tsx scripts/validate-pack.ts",
+    "pack:validator": "tsx scripts/build-pack-validator.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.0.3",
     "@earendil-works/pi-ai": "1.0.3",
     "@earendil-works/pi-durable": "1.0.3",
     "express": "^5.1.0",
-    "tsx": "^4.20.0"
+    "semver": "^7.8.6",
+    "tsx": "^4.20.0",
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
+    "@types/semver": "^7.8.0",
+    "@types/ws": "^8.18.2",
     "esbuild": "0.28.2",
     "typescript": "5.9.3"
   },

@@ -8,6 +8,8 @@ import {
   type Component,
 } from "@earendil-works/pi-tui";
 import type { ToolCallView, TranscriptItem } from "../../fleet-sdk/src/transcript.ts";
+import type { WireImage } from "../../fleet-sdk/src/api.ts";
+import { ArtifactCache, artifactReferences, terminalText } from "./artifacts.ts";
 import { c, markdownTheme } from "./theme.ts";
 
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -86,9 +88,40 @@ class Stack implements Component {
   }
 }
 
+/** Slots read the App cache at render time, preserving the cache's stable Image instance. */
+class ArtifactSlot implements Component {
+  constructor(private cache: ArtifactCache | undefined, private id: string, private hash?: string, private name?: string) {}
+  render(width: number) {
+    const preview = this.cache?.lookup(this.id, this.hash);
+    const meta = preview?.metadata;
+    const label = terminalText(meta ? `${meta.name} · ${meta.mimeType} · ${meta.size} bytes` : this.name ?? `Artifact ${this.id}`);
+    return [
+      ...new Wrapped(label, c.accent("▧ "), c.secondary).render(width),
+      ...new Wrapped(`/artifact save ${this.id} · /artifact open ${this.id}`, "  ", c.muted).render(width),
+      ...(preview?.image?.render(width) ?? new Wrapped(terminalText(preview?.state ?? "Loading preview…"), "  ", c.muted).render(width)),
+    ];
+  }
+  invalidate() { this.cache?.lookup(this.id, this.hash)?.image?.invalidate(); }
+}
+class WireImageSlot implements Component {
+  constructor(private cache: ArtifactCache | undefined, private image: WireImage) {}
+  render(width: number) {
+    const preview = this.cache?.wire(this.image);
+    return preview?.image?.render(width) ?? new Wrapped(terminalText(`[${this.image.mimeType}] ${preview?.state ?? "Loading image…"} · preserved message image`), "  ", c.muted).render(width);
+  }
+  invalidate() { this.cache?.wire(this.image)?.image?.invalidate(); }
+}
+function referenceComponents(text: string, cache?: ArtifactCache): Component[] {
+  return artifactReferences(text).map((id) => new ArtifactSlot(cache, id));
+}
+function toolComponent(call: ToolCallView, expand: boolean, cache?: ArtifactCache): Component {
+  return new Stack([new ToolRow(call, expand), ...(call.images ?? []).map((image) => new WireImageSlot(cache, image)), ...referenceComponents(call.result ?? call.output ?? "", cache)]);
+}
+
 /** Assistant message: Markdown text blocks (reused across deltas), thinking, tool rows, errors. */
 class AssistantView extends Stack {
   private markdown = new Map<number, Markdown>();
+  constructor(private media?: ArtifactCache) { super(); }
   update(item: Extract<TranscriptItem, { kind: "assistant" }>, expand: boolean) {
     const parts: Component[] = [new Line("")];
     item.blocks.forEach((block, i) => {
@@ -99,13 +132,14 @@ class AssistantView extends Stack {
           this.markdown.set(i, md);
         } else md.setText(block.text);
         parts.push(md);
+        parts.push(...referenceComponents(block.text, this.media));
       } else if (block.type === "thinking") {
         parts.push(
           expand
             ? new Wrapped(block.text, c.muted("∴ "), (s) => c.italic(c.muted(s)))
             : new Line(c.italic(c.muted(`∴ ${block.text.replace(/\s+/g, " ")}`))),
         );
-      } else parts.push(new ToolRow(block.call, expand));
+      } else parts.push(toolComponent(block.call, expand, this.media));
     });
     if (item.streaming && !item.blocks.length) parts.push(new Line(c.muted("…")));
     if (item.error) parts.push(new Line(c.err(`! ${item.error}`)));
@@ -113,30 +147,39 @@ class AssistantView extends Stack {
   }
 }
 
-export function itemComponent(item: TranscriptItem, expand: boolean): Component {
+export function itemComponent(item: TranscriptItem, expand: boolean, media?: ArtifactCache): Component {
   switch (item.kind) {
     case "user":
-      return new Stack([new Line(""), new Wrapped(item.text, c.user("› "), c.user)]);
+      return new Stack([new Line(""), new Wrapped(item.text, c.user("› "), c.user), ...(item.images ?? []).map((image) => new WireImageSlot(media, image)), ...referenceComponents(item.text, media)]);
     case "assistant": {
-      const view = new AssistantView();
+      const view = new AssistantView(media);
       view.update(item, expand);
       return view;
     }
     case "tool-result":
-      return new ToolRow(
-        { callId: String(item.id), name: item.name, args: undefined, status: item.isError ? "error" : "done", result: item.text },
-        expand,
+      return toolComponent(
+        { callId: String(item.id), name: item.name, args: undefined, status: item.isError ? "error" : "done", result: item.text, images: item.images },
+        expand, media,
       );
     case "tool":
-      return new ToolRow(item.call, expand);
-    default:
+      return toolComponent(item.call, expand, media);
+    case "artifact":
+      return new Stack([new Line(""), ...(item.text ? [new Wrapped(terminalText(item.text), "", c.secondary)] : []), new ArtifactSlot(media, item.artifact.id, item.artifact.sha256, item.artifact.name)]);
+    case "event": {
+      if (item.entryKind === "fleet.pack-review" && item.data && typeof item.data === "object" && "proposalId" in item.data) {
+        const id = item.data.proposalId;
+        if (typeof id === "string")
+          return new Wrapped(terminalText(`Pack review ${id}: /pack-review info ${id} (original exact target; operator approval required)`), "▣ ", c.secondary);
+      }
       return new Line(c.muted(`── ${item.text} `));
+    }
   }
 }
 
 export class TranscriptView extends Container {
   private cache = new Map<string, { sig: string; component: Component }>();
   expand = false;
+  constructor(private media?: ArtifactCache) { super(); }
 
   update(items: readonly TranscriptItem[]) {
     const next = new Map<string, { sig: string; component: Component }>();
@@ -148,7 +191,7 @@ export class TranscriptView extends Container {
       if (!entry || entry.sig !== sig) {
         if (entry && item.kind === "assistant" && entry.component instanceof AssistantView)
           entry.component.update(item, this.expand);
-        else entry = { sig, component: itemComponent(item, this.expand) };
+        else entry = { sig, component: itemComponent(item, this.expand, this.media) };
         entry.sig = sig;
       }
       next.set(key, entry);

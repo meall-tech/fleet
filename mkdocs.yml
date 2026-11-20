@@ -57,10 +57,13 @@ nav:
       - Terminal UI: tui.md
       - Sessions and agents: agents-and-sessions.md
       - Tasks and durable jobs: tasks-and-jobs.md
+      - Files and media: artifacts.md
       - Extensions: extensions.md
       - Packs: packs.md
   - Build packs:
       - Pack authoring: pack-development.md
+      - Agent-authored packs: agent-authored-packs.md
+      - Browser capability: browser-pack.md
       - Proactive Ops example: proactive-ops-example.md
   - Reference:
       - CLI commands: cli-reference.md

@@ -26,6 +26,7 @@ await build({
   format: "esm",
   target: "node22",
   external: ["node:*"],
+  banner: { js: 'import { createRequire as __fleetCreateRequire } from "node:module"; const require = __fleetCreateRequire(import.meta.url);' },
   outfile: backendEntry,
   sourcemap: false,
   legalComments: "none",

@@ -29,6 +29,7 @@ import { Line, spinner, TranscriptView } from "./render.ts";
 import { COMMANDS, runCommand } from "./commands.ts";
 import { pickDevice, pickModel, pickSession, Prompt } from "./pickers.ts";
 import { c, editorTheme } from "./theme.ts";
+import { ArtifactCache, artifactId, openLocalArtifact, saveArtifact } from "./artifacts.ts";
 
 export interface DeviceRef {
   id: string;
@@ -53,7 +54,8 @@ export class App {
   agentId?: number;
   handle?: AgentHandle;
   private header = new Line("");
-  private view = new TranscriptView();
+  private artifacts = new ArtifactCache(() => this.tui.requestRender());
+  private view = new TranscriptView(this.artifacts);
   private status = new Text("", 1, 0);
   private editor = new Editor(this.tui, editorTheme, { paddingX: 1 });
   private footer = new Line("");
@@ -110,6 +112,7 @@ export class App {
     this.sessionId = sessionId;
     this.agentId = agentId;
     this.handle = this.client.agent(sessionId, agentId);
+    this.artifacts.attach(JSON.stringify([this.device.id, this.device.url, sessionId, agentId]), this.handle);
     this.model.clear();
     this.view.reset();
     if (!sameSession) this.session.clear();
@@ -140,6 +143,7 @@ export class App {
     await this.run(async () => {
       this.info = await client.device({ timeoutMs: 8000 });
       this.streams?.abort();
+      this.artifacts.detach();
       this.device = { id: row.id, name: row.name, url: row.url, token: row.token! };
       this.client = client;
       this.sessionId = undefined;
@@ -202,7 +206,14 @@ export class App {
   private async submit(text: string, whenBusy: WhenBusy) {
     const content = text.trim();
     if (!content) return;
-    if (content.startsWith("/") && (await runCommand(this, content))) return;
+    if (content.startsWith("/")) {
+      try {
+        if (await runCommand(this, content)) return;
+      } catch (error) {
+        this.flash((error as Error).message, true);
+        return;
+      }
+    }
     if (!this.handle) return this.flash("Pick a session first (/sessions).", true);
     // The same requestId on every retry: the device admits the message exactly once.
     const requestId = newId();
@@ -285,7 +296,22 @@ export class App {
     }
   }
 
+  /** Explicit operator action: capture context before awaiting remote bytes. */
+  async artifactAction(action: "save" | "open", value: string) {
+    const id = artifactId(value);
+    if (!id) throw new Error("Expected an artifact ID or fleet-artifact:ID, not a path/URL");
+    const handle = this.handle;
+    const signal = this.streams?.signal;
+    if (!handle || !signal) throw new Error("Pick an agent first (/sessions).");
+    const path = await saveArtifact(handle, id, signal);
+    signal.throwIfAborted();
+    if (action === "open") await openLocalArtifact(path);
+    signal.throwIfAborted();
+    this.flash(`Saved private local file: ${path}`);
+  }
+
   exit() {
+    this.artifacts.detach();
     this.streams?.abort();
     clearInterval(this.ticker);
     this.tui.stop();
@@ -356,7 +382,10 @@ export class App {
 
   private redraw(items = true) {
     const s = this.model.state;
-    if (items) this.view.update(s.items);
+    if (items) {
+      this.artifacts.sync(s.items);
+      this.view.update(s.items);
+    }
     const running = s.items.some(
       (i) => (i.kind === "tool" && i.call.status === "running") || (i.kind === "assistant" && i.blocks.some((b) => b.type === "tool" && b.call.status === "running")),
     );

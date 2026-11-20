@@ -5,7 +5,7 @@ import type { Request, Response } from "express";
 import { watchEvents, type Conversation, type Harness } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Activity, DeviceTree, Frame, StreamScope } from "../../fleet-sdk/src/api.js";
-import { AGENT_DOC_KINDS, DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
+import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
 import { invalid } from "./errors.js";
 
 const MAX_BUFFER = 2_000_000;
@@ -196,7 +196,7 @@ export async function agentStream(
   res: Response,
 ) {
   const { row, h, c } = target;
-  const docs = parseDocs(req.query.docs, AGENT_DOC_KINDS);
+  const docs = parseDocs(req.query.docs, store.agentDocKinds(h));
   const stream = await watchEvents(h, c.id, ctx);
   const sse = openSse(res, { kind: "agent", sessionId: row.id, agentId: c.id as number });
   sse.send({

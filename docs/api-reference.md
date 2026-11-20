@@ -147,15 +147,15 @@ Definitions/runs carry a version; stable task kinds are `demo.job.<id>`. Success
 | `POST /v1/packs/:id/activate` | No body required | `{id,active:true}` |
 | `POST /v1/packs/:id/deactivate` | No body required | `{id,active:false}` |
 | `DELETE /v1/packs/:id` | — | `{id,uninstalled:true}` |
-| `GET /v1/packs/:id/assets/*asset` | — | Active pack asset; `Cache-Control:no-store` |
+| `GET /v1/packs/:id/assets/*asset` | — | Active/draining recovery UI asset; no public token in URL |
 
-ZIP install supports core-scope packs only. Activation starts dependencies listed in `requires`; active root IDs persist across restart. A pack required by another active root cannot be deactivated/uninstalled (`409 conflict`). Deactivation stops unneeded dependencies and asset delivery; already imported browser code needs a page refresh. Uninstall leaves pack data outside its installed directory intact.
+ZIP install supports core-scoped runtimes. Compatibility, dependency ranges and contribution ownership are checked before execution. Explicit activation and draining/recovery requirements persist across restart. New work stops during draining, but existing decisions and definitions remain available. Unsafe uninstall or dependency removal returns `409 conflict`; persistent pack data is retained.
 
 See [Packs](packs.md) for install/build workflows and [Security](security.md) before loading backend code.
 
 ### Optional Proactive Ops routes
 
-These exist only while the separately installed `fleet-proactive-ops` core pack is active. All paths below are prefixed `/v1` and use normal device authentication.
+These require the separately installed `fleet-proactive-ops` pack. Read/decision routes remain available while draining; ingestion and new managed-agent work require active admission. All paths below use `/v1` and normal device authentication.
 
 | Route | Body | Response |
 |---|---|---|
@@ -171,9 +171,44 @@ These exist only while the separately installed `fleet-proactive-ops` core pack 
 
 The watcher toggle deliberately uses `proactive-ops`, not the pack ID `fleet-proactive-ops`. See [Proactive Ops example](proactive-ops-example.md) for log fields, credentials and the simulated rollout.
 
+## Artifacts and file streams
+
+Let `A` be `/v1/sessions/:s/agents/:a`.
+
+| Route | Query/headers | Response |
+|---|---|---|
+| `GET A/artifacts/:id` | — | `ArtifactMetadata`; context visibility checked |
+| `GET A/artifacts/:id/content` | `Range`, `If-Range`; optional `download=1` | Authenticated complete/partial byte stream |
+| `HEAD A/artifacts/:id/content` | Same content/range query | Identical content headers, no body |
+
+IDs are opaque references, not paths or bearer capabilities. Metadata includes original publishing context, safe filename, detected MIME, size, SHA-256, timestamp and presentation kind. A fork sees only inherited references at its boundary. Cross-session and unrelated sibling references return `404`.
+
+Content supports single ranges (`206`), unsatisfiable/unsupported ranges (`416` with `Content-Range: bytes */SIZE`), immutable ETags and `If-Range`. Responses preserve exact length, safe disposition, private caching, CSP and `nosniff` through the hub. There is no arbitrary filesystem-serving route. See [Files and media](artifacts.md).
+
+## Pack authoring and review
+
+| Route | Body | Response |
+|---|---|---|
+| `GET A/pack-authoring-guide` | — | `{markdown}` from the shipped core guide |
+| `POST A/pack-validation` | `{path,runtime?}` | Fleet-generated `PackValidation`; runtime defaults to requested |
+| `GET A/pack-proposals` | — | Array of this agent's proposals |
+| `POST A/pack-proposals` | `{path,activate,extensions?,runtimeValidation?}` | **201** immutable staged `PackProposal` |
+| `GET A/pack-proposals/:id` | — | Original-target proposal |
+| `POST A/pack-proposals/:id/decision` | `{approved,sha256?,note?}` | Updated proposal; approval requires exact SHA-256 |
+| `POST A/pack-proposals/:id/cancel` | — | Cancel a pending proposal |
+| `GET /v1/packs/proposals` | — | Operator inbox array, across sessions |
+| `GET /v1/packs/proposals/:id` | — | Global operator inspection of the exact original target |
+| `POST /v1/packs/proposals/:id/decision` | `{approved,sha256?,note?}` | Same decision, never retargeted |
+| `POST /v1/packs/proposals/:id/cancel` | — | Cancel a pending request |
+
+Proposal paths refer to files on the target agent's workspace, not the caller's filesystem. Runtime validation imports candidate code only inside a disposable isolated core. `not-run` is not a pass. Agent-supplied output is not accepted as a trusted validation report.
+
+Review records use string agent IDs and ISO timestamps; artifact metadata uses numeric conversation IDs and millisecond timestamps. Proposal status is `pending`, `approved`, `applying`, `applied`, `declined`, `failed` or `cancelled`. Persisted decisions bind the exact archive hash and target; changing bytes requires another review. See [Agent-authored packs](agent-authored-packs.md).
+
+
 ## Agent tools
 
-Core tools are `read`, `write`, `edit`, `bash`, `read_state`, `update_state`, `list_durable_jobs`, `run_durable_job`, `check_durable_job`, `search_history`, `subagent`, `start_session`, `handoff`. They are not optional pack members. Read-only filters and managed-agent restrictions still apply. The optional Safety pack groups `system-prompts` and `jev-damage-control`. Use agent detail for actual schemas/availability; see [Tasks and jobs](tasks-and-jobs.md#job-start-paths).
+Core tools include coding/state/jobs/history/orchestration, `publish_artifact`, `pack_authoring_guide`, `validate_pack`, `request_pack_install` and `pack_status`. They are not optional pack members. There is no agent approval tool. Read-only filters and managed-agent restrictions still apply. Use agent detail for actual schemas/availability; optional packs contribute their own tools through the same catalog.
 
 ## Streams
 

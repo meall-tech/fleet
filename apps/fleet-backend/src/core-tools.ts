@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
-import { JobRuns, jobDef, resolveJobInput, type Jobs } from "./jobs.js";
+import { JobRuns, resolveJobInput, type Jobs } from "./jobs.js";
 import { searchHistory } from "./history.js";
 
 export const Workspace = defineDoc<AppState>({
@@ -208,7 +208,7 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
     }),
     replay: "safe",
     execute: async (args, api, ctx) => {
-      const def = jobDef(args.job);
+      const def = jobs.defs.find((definition) => definition.id === args.job);
       if (!def) throw Error(`Unknown job ${args.job}. Jobs: ${jobs.defs.map((d) => d.id).join(", ")}`);
       const input = resolveJobInput(def, args.input ?? {});
       const wait = args.wait === true;

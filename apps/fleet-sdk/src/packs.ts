@@ -16,6 +16,9 @@ export interface PackJobComponent extends PackComponent {
 }
 
 export interface FleetPackManifest {
+  schemaVersion?: 1;
+  compatibility?: { sdk: 1; fleetApi: { min: number; max: number }; piDurable: string; packVersions?: Record<string, string> };
+  access?: { kind: "network" | "filesystem" | "credentials" | "process" | "browser"; description: string; targets?: string[] }[];
   id: string;
   version: string;
   title: string;
@@ -38,6 +41,9 @@ export interface InstalledPack extends FleetPackManifest {
   /** Core activation state. Agent-scope packs report per-agent state through AgentPackState. */
   active?: boolean;
   builtIn: boolean;
+  lifecycle?: "active" | "draining" | "inactive";
+  compatibilityDiagnostics?: string[];
+  archiveSha256?: string;
 }
 
 export interface AgentPackState {

@@ -1,252 +1,232 @@
 # Pack development
 
-Build a core pack with an authenticated backend route and a runtime-loaded Web Component. This example needs no bundler or third-party pack dependencies.
+A pack is a self-contained ZIP with a manifest, a backend module, optional browser code and assets. It extends a core through the public SDK; it does not import `Store` or another Fleet backend implementation file.
 
-For installation behavior and trust boundaries, see [Packs](packs.md). For agent tools and durable workflows, read [Extensions](extensions.md) and the larger [Proactive Ops example](proactive-ops-example.md).
+Use [Agent-authored packs](agent-authored-packs.md) for the review workflow. This page covers the code and lifecycle contract.
 
-## Minimal pack layout
+## Source and archive layout
 
-From the checkout root, create:
-
-```sh
-mkdir -p my-pack/backend my-pack/ui dist
-```
-
-The final layout is:
+A source directory can contain TypeScript, tests and a development `package.json`:
 
 ```text
-my-pack/
+packs/example-pack/
 ├── fleet-pack.json
-├── backend/index.mjs
-└── ui/index.js
+├── backend/index.ts
+├── ui/index.js
+└── assets/
 ```
 
-### 1. Declare the route's panel
+Build it with:
 
-Save as `my-pack/fleet-pack.json`:
+```sh
+./fleet pack build ./packs/example-pack --out ./dist/example-pack.zip
+```
+
+The builder bundles backend code into `backend/index.mjs`. Source dependencies must be available while building; the installed pack does not run `npm install`. Public engine packages already shipped with the core are available to the generic builder. Additional dependencies belong to the pack's source package.
+
+The ZIP has `fleet-pack.json` at its root, not inside another directory. Its payload contains only deliberate `backend/`, `ui/` and `assets/` outputs. Do not include credentials, `.env`, private repositories, `node_modules` or unrelated build files.
+
+## Declare compatibility and capabilities
+
+A tool-only pack can use this manifest:
 
 ```json
 {
+  "schemaVersion": 1,
   "id": "example-pack",
   "version": "1.0.0",
-  "title": "Example Pack",
-  "description": "Show a status response from an authenticated pack route.",
+  "title": "Workspace counter",
+  "description": "Count entries in the selected agent's workspace.",
   "activation": "core",
   "installed": true,
-  "runtime": {
-    "backendEntry": "backend/index.mjs",
-    "uiEntry": "ui/index.js"
+  "compatibility": {
+    "sdk": 1,
+    "fleetApi": { "min": 1, "max": 1 },
+    "piDurable": "1.0.3"
   },
+  "access": [{
+    "kind": "filesystem",
+    "description": "Read directory entries in the selected workspace."
+  }],
+  "runtime": { "backendEntry": "backend/index.mjs" },
   "components": {
-    "extensions": [],
+    "extensions": [{
+      "id": "example.workspace",
+      "title": "Workspace counter",
+      "description": "Read the number of entries in the working directory."
+    }],
     "tools": [],
     "jobs": [],
-    "ui": [
-      {
-        "id": "example-panel",
-        "title": "Example",
-        "description": "Read the pack's status.",
-        "element": "fleet-example-panel"
-      }
-    ],
+    "ui": [],
     "triggers": []
   }
 }
 ```
 
-All five component arrays are required, even when empty. This pack advertises a panel, not agent tools or jobs.
+All five component arrays are required. They advertise capabilities; they do not create implementations. The runtime contributes the actual extensions, tools, documents and tasks.
 
-### 2. Implement the backend
+`schemaVersion`, SDK compatibility and Fleet API compatibility are separate from the pack's release `version`. Engine compatibility accepts a supported version range. Dependency IDs go in `requires`; optional `compatibility.packVersions` binds those dependencies to compatible release ranges.
 
-Save as `my-pack/backend/index.mjs`:
-
-```js
-export function register({ router, packId }) {
-  router.get("/example-pack/status", (_req, res) => {
-    res.json({ packId, message: "Example pack is active" });
-  });
-}
-```
-
-The device URL is `/v1/example-pack/status`. Fleet supplies authentication and mounts the router only while the pack is active.
-
-### 3. Implement the panel
-
-Save as `my-pack/ui/index.js`:
-
-```js
-class FleetExamplePanel extends HTMLElement {
-  static observedAttributes = ["device-id"];
-  #request;
-
-  constructor() {
-    super();
-    const root = this.attachShadow({ mode: "open" });
-    const button = document.createElement("button");
-    button.textContent = "Refresh status";
-    button.addEventListener("click", () => void this.refresh());
-    root.append(button, document.createElement("p"));
-  }
-
-  connectedCallback() { void this.refresh(); }
-  attributeChangedCallback() {
-    if (this.isConnected) void this.refresh();
-  }
-  disconnectedCallback() { this.#request?.abort(); }
-
-  async refresh() {
-    this.#request?.abort();
-    const request = this.#request = new AbortController();
-    const output = this.shadowRoot.querySelector("p");
-    const deviceId = this.getAttribute("device-id");
-    output.textContent = deviceId ? "Loading…" : "Select a device.";
-    if (!deviceId) return;
-    try {
-      const response = await fetch(
-        `/api/devices/${encodeURIComponent(deviceId)}/v1/example-pack/status`,
-        { signal: request.signal, credentials: "same-origin" },
-      );
-      if (!response.ok) throw new Error(`Status request failed: ${response.status}`);
-      const status = await response.json();
-      if (!request.signal.aborted) output.textContent = `${status.packId}: ${status.message}`;
-    } catch (error) {
-      if (!request.signal.aborted) output.textContent = String(error);
-    }
-  }
-}
-
-if (!customElements.get("fleet-example-panel")) {
-  customElements.define("fleet-example-panel", FleetExamplePanel);
-}
-export const panels = { "example-panel": "fleet-example-panel" };
-```
-
-Use the device proxy, not a hardcoded backend address or browser-embedded token. Render API and transcript data with `textContent` or equivalent escaping.
-
-## Build, test and review workflow
-
-### 4. Package the contents, not the enclosing folder
-
-From the checkout root:
-
-```sh
-(cd my-pack && zip -q -r ../dist/example-pack.zip fleet-pack.json backend ui)
-unzip -l dist/example-pack.zip
-unzip -p dist/example-pack.zip fleet-pack.json
-```
-
-`fleet-pack.json` must be at archive root. Review the exact archived code and assets; exclude secrets and unrelated outputs. See [archive limits](packs.md#security-trust-and-limitations).
-
-For TypeScript or dependencies, bundle the backend to `backend/index.mjs` for the host's Node runtime. Relative modules must be included or bundled. Fleet does not install dependencies from a pack's `package.json`. The Proactive builder uses esbuild targeting Node 22; it is an example, not a universal pack generator.
-
-### 5. Install on a disposable core, then activate
-
-Replace `TARGET` with your disposable registered device:
-
-```sh
-./fleet core pack install TARGET dist/example-pack.zip
-./fleet core pack list TARGET
-# Review the manifest and artifact before running its code.
-./fleet core pack activate TARGET example-pack
-```
-
-In Fleet Web, select that device and open the Inspector's **Example** tab. It should show the response from the route. If packs were changed outside the Web UI, reload the page to rediscover them.
-
-Check the route directly when you have that disposable core's URL and token:
-
-```sh
-curl --fail-with-body \
-  -H "Authorization: Bearer $FLEET_TOKEN" \
-  "$FLEET_URL/v1/example-pack/status"
-```
-
-### 6. Check the lifecycle before distributing
-
-```sh
-./fleet core pack deactivate TARGET example-pack
-./fleet core pack activate TARGET example-pack
-./fleet core pack deactivate TARGET example-pack
-./fleet core pack uninstall TARGET example-pack
-```
-
-Also check inactive asset/route rejection, restart restoration, cleanup, request failures, and dependency failures where applicable. Packaging success alone does not verify runtime behavior. Refresh browser tabs after changing pack code or activation.
-
-To ship a replacement with the same ID, uninstall the old archive before installing the new one. Plan data migrations yourself: external persistent data survives uninstall.
+Declared access is review information, not an operating-system sandbox. Backend modules have core process privileges; browser modules execute in Fleet's trusted origin after activation.
 
 ## Backend entry contract
 
-The supported path is exactly `backend/index.mjs`. It must export `register(host)`, optionally async.
+Save this as `packs/example-pack/backend/index.ts`:
 
-| Host field | Meaning |
+```ts
+import { readdir } from "node:fs/promises";
+import { Type } from "@earendil-works/pi-ai";
+import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
+import type { PackHost, PackRuntime, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
+
+export async function register(host: PackHost): Promise<PackRuntime> {
+  let accepting = true;
+  host.recoveryRouter.get("/example-pack/status", (_req, res) => {
+    res.json({ packId: host.manifest.id, accepting });
+  });
+
+  return {
+    async session(session: PackSession) {
+      const count = defineTool({
+        name: "count_workspace_entries",
+        description: "Read the number of immediate entries in this agent's working directory.",
+        parameters: Type.Object({}),
+        replay: "safe",
+        async execute(_args, api, context) {
+          const cwd = (await api.agent(context)).cwd ?? session.cwd;
+          const entries = await readdir(cwd, { withFileTypes: true });
+          return { content: [{ type: "text", text: JSON.stringify({
+            files: entries.filter(entry => entry.isFile()).length,
+            directories: entries.filter(entry => entry.isDirectory()).length
+          }) }] };
+        }
+      });
+      return {
+        extensions: [{
+          extension: defineExtension({
+            name: "example.workspace",
+            tools: [count],
+            sections: [section("example-workspace", () =>
+              "Use count_workspace_entries for a quick workspace directory count; it does not recurse.")]
+          }),
+          selection: "optional",
+          title: "Workspace counter",
+          description: "Read a workspace directory count."
+        }],
+        readOnlyTools: ["count_workspace_entries"]
+      };
+    },
+    async quiesce() { accepting = false; },
+    async dispose() { accepting = false; }
+  };
+}
+```
+
+The example owns no timers, processes or files requiring disposal. Larger packs must stop producers in `quiesce()` and release their remaining resources in `dispose()`. Fleet owns admission while a pack drains; do not break an already admitted durable continuation by treating every tool invocation as new work.
+
+For TypeScript annotations, use `PackHost`, `PackRuntime` and `PackSession` from `apps/fleet-sdk/src/node/pack-host.ts`. This is a Node-only entry; browser components use the browser-safe wire types instead.
+
+### Host services
+
+| Service | Purpose |
 |---|---|
-| `router` | Express router mounted below authenticated `/v1`, after built-in routes |
-| `packId` | Installed manifest ID |
-| `packDir` | Extracted archive directory |
-| `dataDir` | Core data directory, shared with other core services |
-| `store` | Internal Fleet `Store`; not a stable generic registration API |
+| `manifest`, `sdkVersion` | Reviewed package identity and host SDK contract |
+| `packDir` | Installed, immutable package assets |
+| `dataDir` | Pack-owned persistent storage |
+| `legacyDataDir` | Explicit migration from older shared storage; not a normal new-data location |
+| `router` | Authenticated routes accepting new work while active |
+| `recoveryRouter` | Read/decision routes that remain available while draining |
+| `sessions` | Resolve public session contexts and canonical managed agents |
+| `models` | Resolve models and access the public engine model catalog |
+| `credentials` | Resolve permitted provider credentials without putting them in packs or logs |
+| `durable.open()` | Host-owned service harness, storage lock and lifecycle |
+| `events` | Notify subscribers and attach removable listeners |
+| `artifacts.publish()` | Publish complete results to remote clients |
 
-Return nothing, or a sync/async cleanup function. Stop timers/watchers, detach listeners, and close resources there. Keep persistent data in a clearly named pack-owned location, not in unrelated core files.
+Never start a second harness over a session's database. Use its public `session.harness` or `host.durable.open()` for an owned service harness.
 
-**Clean up failed initialization inside `register()`.** If it throws before returning, Fleet has no cleanup callback to call. Use `try`/`catch` around initialization that acquires resources. Import-time side effects have the same risk; acquire resources during registration instead.
+## Per-session contributions
 
-Route collisions are not reserved or validated. Choose pack-specific paths and validate input. There is no public `host.registerTool()` or `host.registerJob()` method. Manifest tool/job/trigger records alone do nothing; Proactive's deeper integration uses Fleet internal source and must track that revision.
+`session()` constructs contributions for each existing or future session **before recovery**. Its context exposes the session ID and cwd. Use the harness in execution closures or `ready()`, after construction; do not access it prematurely while building pre-open definitions.
+
+| Contribution | Responsibility |
+|---|---|
+| `extensions` | Actual engine extension plus optional/managed selection and UI metadata |
+| `tools` | Tools placed in a host-owned selectable extension |
+| `tasks` | Durable task definitions, installed once |
+| `documents` | Document tokens and whether clients may inspect them |
+| `jobs` | Job definition, registered task and atomic start operation |
+
+Fleet rejects ownership collisions instead of allowing one pack to replace another pack's extension, tool, task, document or job. Register each task once; do not repeat the same definition through both an extension and the explicit task list.
+
+### Durable jobs
+
+Use the public `JobRuns` token and `startJobRun` helper in `apps/fleet-sdk/src/node/job-runtime.ts` to create the task and standard run/card record in one transaction. A task definition alone does not create a job card or catalog entry.
+
+Maintain the standard run record as phases execute. The browser pack's `backend/capture-job.ts` is a complete example, including logical checkpoints and artifact publication. [Tasks and jobs](tasks-and-jobs.md) explains the user-facing lifecycle.
+
+Task kinds and integer task/document versions are durable identities. A pack release bump does not migrate them. pi-durable loads one definition per task name; a newer definition must supply a compatible checkpoint/input migration when required.
+
+### Managed agents
+
+Use `session.ensureAgent()` with a stable pack/session-local key. Fleet commits canonical identity together with conversation creation, so retrying does not create another canonical agent.
+
+A managed policy can lock cwd and require role extensions. Forks and ordinary clones detach from canonical identity rather than becoming a second Ops desk or incident owner. Keep incident-specific naming, briefing and worktree logic in the pack.
+
+## Lifecycle and recovery
+
+Installation leaves code inactive. Activation checks compatibility before import, registers contributions and enables new-work routes. The selected agent's optional extensions remain a separate choice.
+
+Deactivation stops admission and producers first. A draining runtime retains definitions, resources and recovery decisions needed by already admitted work. Unsafe uninstall and removal of a required dependency are rejected. Core shutdown stops dependent harnesses before disposing pack resources.
+
+Restore must load recovery-required definitions before resuming sessions. Incompatible legacy packs are quarantined rather than imported optimistically; see [Packs](packs.md) for operator migration.
+
+Clean up partially initialized resources inside `register()` if initialization fails before returning a runtime. Avoid import-time side effects: the host cannot call a cleanup function it never received.
 
 ## Browser entry contract
 
-The supported entry is exactly `ui/index.js`. Fleet dynamically imports it from:
+Declare `runtime.uiEntry: "ui/index.js"`. The module registers custom elements and exports mappings:
 
-```text
-/api/devices/:deviceId/v1/packs/:packId/assets/ui/index.js
+```js
+export const panels = { "example-panel": "fleet-example-panel" };
+export const transcriptRenderers = { "example.event": "fleet-example-event" };
 ```
 
-### Panels
+A panel needs a `components.ui` record with `id`, `title`, `description` and optionally `element`. A conversation renderer also declares `entryKinds`; set `transcriptOnly: true` if it should not add a tab.
 
-1. Declare a component in `components.ui`, with `transcriptOnly` absent or false.
-2. Register a custom element in the UI entry.
-3. Export `panels[componentId] = customElementTag`. The manifest's `element` is the fallback tag when no mapping is exported.
+Fleet supplies `device-id`, `session-id`, `agent-id`, `pack-id` and `pack-version` attributes. Conversation renderers additionally receive `entry` and `data` properties. Watch attributes/properties when selection changes. Use `textContent` or equivalent escaping for untrusted content.
 
-Fleet supplies these attributes: `device-id`, `session-id`, `agent-id`, `pack-id`, and `pack-version`. Session/agent context can be absent; watch attributes if the component must react to selection changes. Attribute values are strings.
+Browser code uses the authenticated hub proxy, not a hardcoded core address or embedded token:
 
-To navigate from a panel to an agent, dispatch:
+```js
+const response = await fetch(
+  `/api/devices/${encodeURIComponent(deviceId)}/v1/example-pack/status`,
+  { signal: controller.signal, credentials: "same-origin" }
+);
+if (!response.ok) throw new Error(`Status request failed: ${response.status}`);
+const status = await response.json();
+```
+
+Panels can navigate to ordinary agents by dispatching:
 
 ```js
 this.dispatchEvent(new CustomEvent("fleet-navigate-agent", {
   bubbles: true,
   composed: true,
-  detail: { deviceId, sessionId, agentId }, // agentId is a number
+  detail: { deviceId, sessionId, agentId }
 }));
 ```
 
-The Inspector listens to panel navigation events. It does not attach that navigation handler to transcript renderers.
+The Inspector handles panel navigation. Transcript renderers must not assume the same listener is attached to their element.
 
-### Transcript renderers
+Modules are loaded from the core without rebuilding the Web UI. Custom-element definitions remain browser-global, so reload open pages after replacing a package version. Do not reuse another pack's tag names.
 
-Declare a UI component with `entryKinds: ["example.event"]` and usually `transcriptOnly: true`. Register its element and export:
+## Prove the result
 
-```js
-export const transcriptRenderers = { "example.event": "fleet-example-event" };
+```sh
+./fleet pack validator
+./fleet pack build ./my-pack --out ./dist/my-pack.zip
+./fleet pack validate ./dist/my-pack.zip --runtime --json
 ```
 
-Fleet sets `entry` and `data` as JavaScript properties, plus `device-id`, `session-id`, and `agent-id` attributes. Define property setters when updates should trigger rendering. `entry` is the SDK's normalized transcript event, not a raw database row. `data` is that event's payload.
-
-The renderer is eligible only when the active pack declares that event kind. There is **no manifest `element` fallback for transcript renderers**: the export is required. Fleet chooses the first matching module export in pack-list order. Import failure leaves ordinary event rendering available; errors inside your element still need handling.
-
-### Loading and assets
-
-Core packs must be active. Built-in agent bundles are eligible only when all their declared extensions are enabled on the selected agent; ZIP agent bundles are unsupported.
-
-UI modules are cached by pack ID/version and device asset URL. The import URL itself is not versioned, and custom-element names are browser-global. A version change is not reliable hot reload: use fresh tabs after replacement and avoid cross-pack tag collisions.
-
-All files in an active installed archive are readable through its authenticated assets route, not just `ui/`. Do not package secrets. The route serves `.js` as JavaScript, `.css` as CSS, and other files as octet-stream.
-
-## Manifest reference and validation
-
-Use the [manifest field reference](packs.md#manifest-and-declared-capabilities) and `apps/fleet-sdk/src/packs.ts`. The SDK requires `installed: true`; the current loader does not validate that field, and list responses normalize it. Component records are not deeply validated at installation.
-
-`version` is a string, not a compatibility gate. `requires` accepts IDs, not semantic-version constraints. There is no minimum Fleet version or permissions declaration. Record the Fleet revision you support and test it; pack activation grants backend/browser privileges, not a restricted permission set. See [Security](security.md).
-
-## Dependencies and failure cases
-
-A missing dependency, agent-scoped dependency, cycle, failed import, missing `register`, or thrown registration error rejects activation. Successfully started dependencies are stopped on failure where possible. Cleanup failure is not an external-data rollback.
-
-Deactivation/uninstall returns `409 conflict` while another active root needs the pack. Stop dependents first. A failed backend restore is logged and its explicit activation root removed; inspect pack state after correcting the cause and activate again.
+Then test the behavior on a disposable core: tool results, selected scope, real UI, restart recovery, pending decisions, draining and uninstall. A static manifest check does not prove functionality. See [the review workflow](agent-authored-packs.md) before proposing installation on a daily-use core.

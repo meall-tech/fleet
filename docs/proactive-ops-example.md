@@ -18,6 +18,7 @@ From the checkout root:
 
 ```sh
 npm --prefix apps/fleet-backend ci
+npm ci --prefix packs/proactive-ops --ignore-scripts
 npm --prefix apps/fleet-backend run pack:proactive
 unzip -l dist/fleet-proactive-ops.zip
 ```
@@ -68,7 +69,7 @@ The review card is another pack-owned Web Component, `fleet-proactive-review`, s
 
 ## Declared components
 
-The current manifest is version `1.0.2`, core-scoped, with no `requires` dependencies:
+The current manifest is version `1.1.0`, core-scoped, with no `requires` dependencies:
 
 | Group | Declared components |
 |---|---|
@@ -81,7 +82,7 @@ The current manifest is version `1.0.2`, core-scoped, with no `requires` depende
 
 ## Backend behavior and routes
 
-The backend calls `ProactiveOps.open()` with the core store/data directory and archived mock template. It registers these routes beneath authenticated `/v1`:
+The pack calls its own `ProactiveOps.open()` using the public host's session, model, credential and durable-service interfaces. Its business implementation lives inside the archive, not the core. It registers these routes beneath authenticated `/v1`:
 
 | Method and path | Purpose/body |
 |---|---|
@@ -122,9 +123,9 @@ To stop the pack itself and remove its archive:
 ./fleet core pack uninstall TARGET fleet-proactive-ops
 ```
 
-Cleanup removes Proactive's core extension registrations and closes its services. Refresh browser tabs to discard imported UI code.
+Deactivation quiesces producers first. Existing deployment decisions and recovery UI remain usable while work drains; unsafe uninstall is refused while durable work or managed agents reference the pack. Refresh browser pages after replacing a package version.
 
-Persistent data remains under the core data directory: `proactive-ops.sqlite`, `proactive-ops-agent.sqlite`, and the `proactive-ops/` mock repository/worktrees, plus managed records in session/core storage. Uninstall is not a data reset.
+Fresh installations use pack-owned persistent storage. Legacy migration snapshots the old Proactive database with SQLite's backup API and records provenance. It preserves the original service database and absolute repository/worktree paths so Git backlinks, agent cwd, conversations and pending tasks retain their identity. The original database remains a backup; uninstall is not a data reset.
 
 ## Safe operational interpretation
 

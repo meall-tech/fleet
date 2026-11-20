@@ -11,7 +11,7 @@ const emit = defineEmits<{ set: [patch: { name: string; enabled: boolean } | { p
       <button class="switch" role="switch" :class="{ on: extension.enabled }" :aria-checked="extension.enabled" :aria-label="extension.title" :disabled="disabled" @click="emit('set', { name: extension.name, enabled: !extension.enabled })"><span /></button>
     </div>
     <p class="ext-description">{{ extension.description }}</p>
-    <ul v-if="extension.name === 'system-prompts' && extension.prompts?.length" class="ext-prompts" :class="{ off: !extension.enabled }">
+    <ul v-if="extension.prompts?.length" class="ext-prompts" :class="{ off: !extension.enabled }">
       <li v-for="prompt in extension.prompts" :key="prompt.id">
         <label><input type="checkbox" :checked="prompt.enabled" :disabled="disabled" @change="emit('set', { prompt: prompt.id, enabled: ($event.target as HTMLInputElement).checked })" /><code>{{ prompt.id }}</code></label>
         <span>{{ prompt.description }}</span>

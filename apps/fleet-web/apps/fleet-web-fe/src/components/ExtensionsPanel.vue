@@ -3,10 +3,11 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { Puzzle } from "lucide-vue-next";
 import type { AgentExtensions, HarnessExtensionInfo } from "@sdk/api";
 import type { InstalledPack } from "@sdk/packs";
-import { devicePackError, devicePacks, devicePacksLoaded, loadDevicePacks } from "../client/packRuntime";
+import { devicePackError, devicePacks, devicePacksLoaded, loadDevicePacks, packActivationBlocked } from "../client/packRuntime";
 import { agentHandle, agentState, device, online, refreshDetail } from "../client/store";
 import { message } from "../client/hub";
 import ExtensionRow from "./ExtensionRow.vue";
+import PackReviewsPanel from "./PackReviewsPanel.vue";
 
 const data = shallowRef<AgentExtensions>();
 const loading = ref(false);
@@ -34,6 +35,8 @@ const packActive = (pack: InstalledPack) => pack.activation === "core" ? pack.ac
 const packPartial = (pack: InstalledPack) => pack.activation === "agent" && packState(pack.id)?.partial === true;
 const packSelected = (pack: InstalledPack) => packActive(pack) || packPartial(pack);
 const packStatus = (pack: InstalledPack) => {
+  if (pack.compatibilityDiagnostics?.length) return "Incompatible";
+  if (pack.lifecycle === "draining") return "Draining";
   if (pack.activation === "agent" && !packState(pack.id)) return loading.value ? "Loading…" : "Unavailable";
   return packPartial(pack) ? "Partially enabled" : packActive(pack) ? "Enabled" : "Disabled";
 };
@@ -42,7 +45,8 @@ const declaredGroups = (pack: InstalledPack) => Object.entries(pack.components).
   kind, kind === "extensions" ? items.filter((item) => !members(pack.id).some((ext) => ext.name === item.id)) : items,
 ] as const).filter(([, items]) => items.length);
 const scope = (ext: HarnessExtensionInfo) => owners.value.get(ext.name) ? `pack:${owners.value.get(ext.name)}` : `ext:${ext.name}`;
-const unavailable = (key: string) => !online.value || !agentHandle.value || !!pending.value[key];
+const unavailable = (key: string) => !online.value || !agentHandle.value || !!pending.value[key] ||
+  (key.startsWith("pack:") && packs.value.some((pack) => pack.id === key.slice(5) && packActivationBlocked(pack)));
 
 async function load() {
   const handle = agentHandle.value;
@@ -71,6 +75,7 @@ watch([agentHandle, online], () => {
   queue = Promise.resolve();
   void load();
 }, { immediate: true, flush: "sync" });
+watch(packs, () => { void load(); });
 watch(() => JSON.stringify(agentState.value.agent.extensions ?? null), () => {
   if (!Object.keys(pending.value).some((key) => !key.startsWith("device:"))) void load();
 });
@@ -137,6 +142,7 @@ async function setCorePack(id: string, active: boolean) {
 <template>
   <div class="extensions-panel">
     <div class="panel-heading"><h2>Extend</h2><Puzzle :size="18" /></div>
+    <PackReviewsPanel v-if="device" :device-id="device.id" :online="online" />
     <section class="ext-core" aria-label="Always-on Fleet core">
       <div class="ext-section-heading"><h3>Fleet core</h3><span class="ext-status">Always on</span></div>
       <p>Essential capabilities are part of Fleet, not optional packs.</p>
@@ -153,7 +159,7 @@ async function setCorePack(id: string, active: boolean) {
         <article v-for="pack in packs" :key="pack.id" class="ext-card ext-pack" :class="{ on: packActive(pack), partial: packPartial(pack) }" :data-pack="pack.id" :aria-busy="!!pending[`pack:${pack.id}`] || !!pending[`device:${pack.id}`]">
           <header class="ext-head">
             <div class="ext-identity"><strong>{{ pack.title }}</strong><code>{{ pack.id }} · v{{ pack.version }}</code></div>
-            <button v-if="pack.activation === 'core'" class="switch" role="switch" :class="{ on: packActive(pack) }" :aria-checked="packActive(pack)" :aria-label="`${packActive(pack) ? 'Deactivate' : 'Activate'} ${pack.title} device-wide`" :disabled="!online || !!pending[`device:${pack.id}`]" @click="setCorePack(pack.id, !packActive(pack))"><span /></button>
+            <button v-if="pack.activation === 'core'" class="switch" role="switch" :class="{ on: packActive(pack) }" :aria-checked="packActive(pack)" :aria-label="`${packActive(pack) ? 'Deactivate' : 'Activate'} ${pack.title} device-wide`" :disabled="!online || !!pending[`device:${pack.id}`] || pack.lifecycle === 'draining' || (!packActive(pack) && packActivationBlocked(pack))" @click="setCorePack(pack.id, !packActive(pack))"><span /></button>
             <button v-else-if="packState(pack.id) && members(pack.id).length" class="switch" role="checkbox" :class="{ on: packSelected(pack), partial: packPartial(pack) }" :aria-checked="packPartial(pack) ? 'mixed' : packActive(pack)" :aria-label="`${packSelected(pack) ? 'Disable' : 'Enable'} ${pack.title}`" :disabled="unavailable(`pack:${pack.id}`)" @click="setPack(pack.id, !packSelected(pack))"><span /></button>
           </header>
           <div class="ext-badges">
@@ -164,6 +170,9 @@ async function setCorePack(id: string, active: boolean) {
           <p class="ext-description">{{ pack.description }}</p>
           <p v-if="pack.activation === 'core'" class="hint">Activation applies to every agent on this device.</p>
           <p v-if="pack.requires?.length" class="hint">Requires: {{ pack.requires.join(', ') }}</p>
+          <p v-if="pack.lifecycle === 'draining'" class="hint" role="status">Draining: new work is disabled while existing work and decisions finish. The runtime remains available for recovery.</p>
+          <ul v-if="pack.compatibilityDiagnostics?.length" class="message-error" aria-label="Compatibility diagnostics"><li v-for="diagnostic in pack.compatibilityDiagnostics" :key="diagnostic">{{ diagnostic }}</li></ul>
+          <details v-if="pack.compatibility"><summary>Compatibility requirements</summary><pre class="review-report">{{ JSON.stringify(pack.compatibility, null, 2) }}</pre></details>
           <div v-if="members(pack.id).length" class="ext-member-heading"><span>{{ memberCount(pack.id) }} · per agent</span><button v-if="packPartial(pack)" class="ext-enable-all" :disabled="unavailable(`pack:${pack.id}`)" :aria-label="`Enable all ${pack.title} extensions`" @click="setPack(pack.id, true)">Enable all</button></div>
           <div v-if="members(pack.id).length" class="ext-members">
             <ExtensionRow v-for="ext in members(pack.id)" :key="ext.name" :extension="ext" :disabled="unavailable(scope(ext))" @set="set(ext, $event)" />

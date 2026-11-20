@@ -1,4 +1,6 @@
+import { isArtifactId, type ArtifactMetadata, type OpenArtifactOptions } from "./artifacts.js";
 import type { JobDef, JobInputValue } from "./jobs.js";
+import type { PackDecisionInput, PackProposal, PackProposalInput, PackValidation } from "./pack-workflow.js";
 import type {
   AgentConfig,
   AgentDetail,
@@ -101,6 +103,24 @@ export class DpiClient {
     return data as T;
   }
 
+  /** Authenticated binary response. Its body stays a cancellable, backpressured stream. */
+  async openArtifactContent(path: string, options: OpenArtifactOptions = {}): Promise<Response> {
+    try {
+      return await fetch(this.baseUrl + path, {
+        method: options.method ?? "GET",
+        redirect: "error",
+        signal: options.signal,
+        headers: this.headers(false, {
+          ...(options.range ? { range: options.range } : {}),
+          ...(options.ifRange ? { "if-range": options.ifRange } : {}),
+        }),
+      });
+    } catch (cause) {
+      if (options.signal?.aborted) throw cause;
+      throw new DpiError("offline", `Cannot reach ${this.baseUrl}`, 0, { cause });
+    }
+  }
+
   /** Open one SSE stream and yield its frames until it ends. Throws `DpiError` on failure. */
   async *stream(path: string, signal: AbortSignal, idleMs?: number): AsyncGenerator<Frame> {
     let response: Response;
@@ -178,6 +198,19 @@ export class DpiClient {
   }
   uninstallPack(id: string, options?: RequestOptions) {
     return this.request<{ id: string; uninstalled: true }>("DELETE", `/v1/packs/${enc(id)}`, undefined, options);
+  }
+  packProposals(options?: RequestOptions) {
+    return this.request<PackProposal[]>("GET", "/v1/packs/proposals", undefined, options);
+  }
+  packProposal(id: string, options?: RequestOptions) {
+    return this.request<PackProposal>("GET", `/v1/packs/proposals/${enc(id)}`, undefined, options);
+  }
+  decidePackProposal(id: string, decision: PackDecisionInput, options: RequestOptions = {}) {
+    return this.request<PackProposal>("POST", `/v1/packs/proposals/${enc(id)}/decision`, decision,
+      { ...options, timeoutMs: options.timeoutMs ?? 300_000 });
+  }
+  cancelPackProposal(id: string, options?: RequestOptions) {
+    return this.request<PackProposal>("POST", `/v1/packs/proposals/${enc(id)}/cancel`, {}, options);
   }
 
 
@@ -386,6 +419,32 @@ export class AgentHandle {
       "GET",
       `${this.base}/transcript?format=${format}`,
     );
+  }
+  artifact(id: string) {
+    if (!isArtifactId(id)) throw new Error("Invalid artifact id");
+    return this.client.request<ArtifactMetadata>("GET", `${this.base}/artifacts/${enc(id)}`);
+  }
+  /** Contains no token. Direct-core consumers must use openArtifact for authentication. */
+  artifactContentUrl(id: string, options: { download?: boolean } = {}) {
+    if (!isArtifactId(id)) throw new Error("Invalid artifact id");
+    return `${this.client.baseUrl}${this.base}/artifacts/${enc(id)}/content${options.download ? "?download=1" : ""}`;
+  }
+  openArtifact(id: string, options: OpenArtifactOptions = {}): Promise<Response> {
+    if (!isArtifactId(id)) throw new Error("Invalid artifact id");
+    return this.client.openArtifactContent(
+      `${this.base}/artifacts/${enc(id)}/content${options.download ? "?download=1" : ""}`, options,
+    );
+  }
+  packAuthoringGuide(options?: RequestOptions) {
+    return this.client.request<{ markdown: string }>("GET", `${this.base}/pack-authoring-guide`, undefined, options);
+  }
+  validatePack(path: string, runtime = true, options: RequestOptions = {}) {
+    return this.client.request<PackValidation>("POST", `${this.base}/pack-validation`, { path, runtime },
+      { ...options, timeoutMs: options.timeoutMs ?? 300_000 });
+  }
+  proposePack(input: PackProposalInput, options: RequestOptions = {}) {
+    return this.client.request<PackProposal>("POST", `${this.base}/pack-proposals`, input,
+      { ...options, idempotencyKey: options.idempotencyKey ?? newId(), timeoutMs: options.timeoutMs ?? 300_000 });
   }
   doc<T = unknown>(kind: string) {
     return this.client.request<{ kind: string; value: T }>("GET", `${this.base}/docs/${enc(kind)}`);

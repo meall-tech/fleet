@@ -87,7 +87,7 @@ For authors, each manifest group has a separate implementation obligation:
 | `ui` panel | Registered custom element; `panels[componentId]` mapping or manifest `element` fallback |
 | `ui` transcript renderer | Declared `entryKinds`, registered custom element, and `transcriptRenderers[eventKind]` export |
 
-A core backend entry receives an Express router and internal core context. There is no generic public tool/job-registration method on the pack host. Proactive's deeper integration is tied to Fleet source.
+Backend entries receive the public `PackHost` and return per-session contributions through `PackRuntime`. Tools, jobs and document exposure use that contract; they do not import private `Store` implementation. Proactive Ops and Fleet Browser are complete examples. See [the backend contract](pack-development.md#backend-entry-contract).
 
 ## Declaring UI contracts
 
@@ -112,4 +112,4 @@ For working panel code, navigation events, exact attributes, and loading rules, 
 
 Installing a core ZIP leaves it inactive. Activating it starts backend code and enables asset serving; it does not automatically enable arbitrary extensions on every agent. Bundle switches are a separate per-agent operation.
 
-Deactivating stops backend dispatch and invokes cleanup. Uninstall removes archive files, not persistent data outside the install directory or JavaScript already imported in browser tabs. See [pack lifecycle commands](packs.md#stop-or-remove-a-pack).
+Deactivation stops new admission and producers, then drains already admitted work while preserving recovery definitions and decision UI. Uninstall removes archive files only when references and dependencies permit it; persistent data and already imported browser JavaScript are not erased. See [pack lifecycle commands](packs.md#stop-or-remove-a-pack).

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { devicePacks, loadDevicePacks, loadPackUi } from "../client/packRuntime";
+import { devicePacks, loadDevicePacks, loadPackUi, packUiAvailable } from "../client/packRuntime";
 import {
   Activity,
   Braces,
@@ -58,12 +58,7 @@ const signatures = computed(
 watch(() => device.value?.id, (id) => { if (id) void loadDevicePacks(id); }, { immediate: true });
 const activePacks = computed(() => {
   const selectedExtensions = new Set(detail.value?.extensions ?? []);
-  return devicePacks(device.value?.id).filter((pack) =>
-    pack.activation === "core"
-      ? pack.active === true
-      : pack.components.extensions.length > 0 &&
-        pack.components.extensions.every((extension) => selectedExtensions.has(extension.id)),
-  );
+  return devicePacks(device.value?.id).filter((pack) => packUiAvailable(pack, selectedExtensions));
 });
 const runtimePanels = computed(() => activePacks.value.flatMap((pack) =>
   pack.runtime?.uiEntry ? pack.components.ui
@@ -74,7 +69,7 @@ const visibleRuntimePanels = computed(() => runtimePanels.value.filter((panel) =
 const uiModules = ref(new Map<string, { panels?: Record<string, string> }>());
 let panelLoadSequence = 0;
 watch(
-  () => [device.value?.id, activePacks.value.map((pack) => `${pack.id}@${pack.version}`).join(",")] as const,
+  () => [device.value?.id, activePacks.value.map((pack) => `${pack.id}@${pack.version}:${pack.archiveSha256 ?? ""}`).join(",")] as const,
   async ([deviceId]) => {
     const sequence = ++panelLoadSequence;
     uiModules.value = new Map();

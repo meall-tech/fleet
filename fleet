@@ -81,7 +81,7 @@ usage() {
 Usage: fleet COMMAND
   install [--name CORE]  Set up clients, local core, and local Web UI service
   uninstall [--name CORE] [--purge]  Remove local components; preserve data by default
-  setup ui|tui|network|docs  Install component/documentation dependencies
+  setup ui|tui|network|docs|browser  Install component dependencies
   ui                 Run the local Web UI hub in foreground
   tui [device...]    Run the TUI; without a device, choose from the configured devices
   docs [OPTIONS]      Serve documentation with Zensical at http://127.0.0.1:8000
@@ -90,6 +90,11 @@ Usage: fleet COMMAND
   network export|import ...  Encrypted portable network bundle
   core login|providers|status TARGET|local ...
   core pack install|list|activate|deactivate|uninstall TARGET|local [FILE|PACK_ID]
+  core pack requests|review|approve|decline TARGET [REQUEST_ID] [--sha256 HASH] [--json]
+  pack build DIR [--out ZIP] [--json]  Build a self-contained extension pack
+  pack validate ZIP [--runtime] [--json]  Validate without importing into the daily-use core
+  pack validator [--image NAME]  Build the isolated runtime validator image
+  browser [OPTIONS]   Run the opt-in authenticated browser companion bridge
   service install|update|start|stop|restart|status|uninstall  Manage local Web UI; no device target
 EOF
 }
@@ -181,6 +186,7 @@ case "${1:-}" in
     rm -rf "$ROOT/apps/fleet-sdk/node_modules"
     rm -rf "$ROOT/apps/fleet-tui/node_modules"
     rm -rf "$ROOT/apps/fleet-web/node_modules"
+    rm -rf "$ROOT/apps/fleet-browser-bridge/node_modules"
     rm -rf "$ROOT/apps/fleet-web/apps/fleet-web-fe/dist"
     rm -rf "$ROOT/.venv-docs" "$ROOT/site" "$ROOT/.cache"
     if [ "$UNINSTALL_PURGE" -eq 1 ]; then
@@ -196,6 +202,7 @@ case "${1:-}" in
       ui) if ui_service_matches_root; then update_ui_service; else (cd "$ROOT/apps/fleet-web" && npm ci --no-audit --no-fund --loglevel=error && npm run build); fi ;;
       network) (cd "$ROOT/apps/fleet-sdk" && npm ci) ;;
       tui) (cd "$ROOT/apps/fleet-tui" && npm ci) ;;
+      browser) (cd "$ROOT/apps/fleet-browser-bridge" && npm ci --no-audit --no-fund) ;;
       docs) setup_docs ;;
       *) usage >&2; exit 2 ;;
     esac
@@ -207,6 +214,29 @@ case "${1:-}" in
   tui)
     shift
     exec node "$ROOT/apps/fleet-tui/bin/fleet-tui.mjs" "$@"
+    ;;
+  pack)
+    action=${2:-}
+    case "$action" in
+      build) script=build-pack.ts ;;
+      validate) script=validate-pack.ts ;;
+      validator) script=build-pack-validator.ts ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    shift 2
+    if [ ! -x "$ROOT/apps/fleet-backend/node_modules/.bin/tsx" ]; then
+      printf 'Pack authoring dependencies are missing. Run: npm --prefix apps/fleet-backend ci\n' >&2
+      exit 1
+    fi
+    exec "$ROOT/apps/fleet-backend/node_modules/.bin/tsx" "$ROOT/apps/fleet-backend/scripts/$script" "$@"
+    ;;
+  browser)
+    shift
+    if [ ! -d "$ROOT/apps/fleet-browser-bridge/node_modules" ]; then
+      printf 'Browser bridge dependencies are missing. Run: ./fleet setup browser\n' >&2
+      exit 1
+    fi
+    exec npm --silent --prefix "$ROOT/apps/fleet-browser-bridge" start -- "$@"
     ;;
   docs)
     shift

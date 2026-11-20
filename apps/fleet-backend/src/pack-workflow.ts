@@ -1,0 +1,258 @@
+import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { mkdir, mkdtemp, open, readFile, rename, rm, realpath, type FileHandle } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { spawn } from "node:child_process";
+import { satisfies } from "semver";
+import { inspectPack, isPrivatePackPath, MAX_PACK_ARCHIVE, type PackCompatibilityVersions } from "./pack-validation.js";
+import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
+import type { PackDecisionInput, PackProposal, PackProposalInput, PackValidation } from "../../fleet-sdk/src/pack-workflow.js";
+import { ApiFault, invalid, notFound } from "./errors.js";
+
+export interface PackTarget { sessionId: string; agentId: string }
+export interface PackWorkflowAdapter {
+  dataDir: string;
+  /** Backend package directory containing scripts/ and prompts/. */
+  codeDir: string;
+  versions: PackCompatibilityVersions;
+  /** Locally built, trusted validator image; never supplied by a candidate. */
+  validationImage?: string;
+  packs: {
+    list(): Array<FleetPackManifest & { archiveSha256?: string }>;
+    install(archive: Buffer): Promise<unknown>;
+    activate(id: string): Promise<unknown>;
+  };
+  resolveAgent(target: PackTarget): Promise<{ cwd: string }>;
+  /** Exact selection, not all optional extensions. Must be idempotent by receiptKey. */
+  setAgentPack(target: PackTarget, packId: string, extensions: string[], receiptKey: string): Promise<void>;
+  /** Commit fleet.pack-review {version:1,proposalId} once by receiptKey. */
+  appendReview(target: PackTarget, proposalId: string, receiptKey: string): Promise<void>;
+  notify(): void;
+}
+
+const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+
+async function durableWrite(path: string, bytes: string | Buffer, mode = 0o600) {
+  const temp = `${path}.${randomUUID()}.tmp`;
+  const file = await open(temp, "wx", mode);
+  try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
+  await rename(temp, path);
+  const dir = await open(dirname(path), "r");
+  try { await dir.sync(); } finally { await dir.close(); }
+}
+
+async function command(args: string[], timeout: number): Promise<{ code: number; output: string; stdout: string }> {
+  const { promise, resolve: done, reject } = Promise.withResolvers<{ code: number; output: string; stdout: string }>();
+  const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } });
+  let output = "", stdout = "", settled = false;
+  const capture = (bytes: Buffer) => { if (output.length < 32768) output += bytes.toString("utf8").slice(0, 32768 - output.length); };
+  child.stdout.on("data", (bytes: Buffer) => { capture(bytes); if (stdout.length < 32768) stdout += bytes.toString("utf8").slice(0, 32768 - stdout.length); });
+  child.stderr.on("data", capture);
+  const timer = setTimeout(() => child.kill("SIGKILL"), timeout);
+  child.on("error", error => { if (!settled) { settled = true; clearTimeout(timer); reject(error); } });
+  child.on("close", code => { if (!settled) { settled = true; clearTimeout(timer); done({ code: code ?? -1, output, stdout }); } });
+  return promise;
+}
+
+/** Trusted orchestrator supervises an HTTP-probed backend child; candidate stdout never decides success. */
+export async function validatePackRuntime(archive: string, image = "fleet-pack-validator:local"): Promise<PackValidation["runtime"]> {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$/.test(image)) throw invalid("Invalid trusted validator image name");
+  let imageId: string;
+  try {
+    const available = await command(["image", "inspect", "--format", "{{.Id}}", image], 15000);
+    imageId = available.stdout.trim();
+    if (available.code !== 0 || !/^sha256:[a-f0-9]{64}$/.test(imageId)) return { status: "not-run", reason: "Docker or trusted validator image unavailable. Run scripts/build-pack-validator.ts first." };
+  } catch (error) { return { status: "not-run", reason: `Docker unavailable: ${message(error)}` }; }
+  const name = `fleet-pack-validation-${randomUUID()}`, started = Date.now();
+  try {
+    const expectedSha256 = hash(await readFile(archive));
+    const result = await command(["run", "--rm", "--pull", "never", "--name", name, "--network", "none", "--read-only", "--user", "0:0", "--cap-drop", "ALL", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "KILL", "--cap-add", "DAC_READ_SEARCH", "--security-opt", "no-new-privileges", "--pids-limit", "128", "--memory", "768m", "--cpus", "1", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,mode=1777", "--tmpfs", "/work:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=755", "--mount", `type=bind,src=${resolve(archive)},dst=/candidate.zip,readonly`, "--env", "HOME=/work/home", "--env", "FLEET_HOME=/work/fleet", "--env", "FLEET_DATA_DIR=/work/fleet", "--env", "FLEET_ENV_FILE=/work/absent.env", imageId], 120000);
+    let evidence: unknown;
+    try { evidence = JSON.parse(result.stdout.trim()); } catch { /* Missing trusted report is a failure, even on exit 0. */ }
+    const passed = result.code === 0 && record(evidence) && evidence.version === 1 && evidence.status === "passed" && evidence.sha256 === expectedSha256 && Array.isArray(evidence.checks) && evidence.checks.length > 0 && evidence.checks.every(check => typeof check === "string");
+    return { status: passed ? "passed" : "failed", isolation: "docker", imageId, exitCode: result.code, output: result.output, durationMs: Date.now() - started, ...(record(evidence) && Array.isArray(evidence.checks) ? { checks: evidence.checks.filter((check): check is string => typeof check === "string") } : {}), reason: passed ? "Trusted orchestrator completed the listed HTTP lifecycle/catalog checks against a separate disposable real backend child. Validator did not invoke jobs; not a security audit." : "Isolated real-core lifecycle probes failed, timed out, or did not return matching trusted completion evidence." };
+  } catch (error) { return { status: "failed", isolation: "docker", imageId, reason: message(error), durationMs: Date.now() - started }; }
+  finally { await command(["rm", "-f", name], 15000).catch(() => undefined); }
+}
+
+type Ledger = { version: 1; proposals: PackProposal[]; receipts: Record<string, string> };
+export class PackWorkflow {
+  private ledger: Ledger = { version: 1, proposals: [], receipts: {} };
+  private operation: Promise<unknown> = Promise.resolve();
+  private readonly root: string;
+  constructor(private readonly adapter: PackWorkflowAdapter) { this.root = join(adapter.dataDir, "pack-reviews"); }
+  private serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const result = this.operation.then(fn, fn); this.operation = result.catch(() => undefined); return result;
+  }
+  private async persist() { await durableWrite(join(this.root, "ledger.json"), JSON.stringify(this.ledger)); this.adapter.notify(); }
+  private blob(sha256: string) { if (!/^[a-f0-9]{64}$/.test(sha256)) throw invalid("Invalid archive digest"); return join(this.root, "archives", `${sha256}.zip`); }
+  async open() {
+    await mkdir(join(this.root, "archives"), { recursive: true, mode: 0o700 });
+    try {
+      const saved = JSON.parse(await readFile(join(this.root, "ledger.json"), "utf8")) as Ledger;
+      if (saved.version !== 1 || !Array.isArray(saved.proposals) || !record(saved.receipts)) throw invalid("Invalid pack-review ledger");
+      const ids = new Set<string>();
+      for (const proposal of saved.proposals) {
+        if (!record(proposal) || proposal.version !== 1 || typeof proposal.id !== "string" || ids.has(proposal.id) || typeof proposal.sessionId !== "string" || typeof proposal.agentId !== "string" || !/^[a-f0-9]{64}$/.test(proposal.sha256) || !Number.isSafeInteger(proposal.size) || proposal.size < 0 || typeof proposal.activate !== "boolean" || !Array.isArray(proposal.extensions) || !proposal.extensions.every(extension => typeof extension === "string") || !["pending", "approved", "declined", "applying", "applied", "failed", "cancelled"].includes(proposal.status) || typeof proposal.createdAt !== "string" || !Number.isFinite(Date.parse(proposal.createdAt))) throw invalid("Invalid persisted pack proposal");
+        const validation = proposal.validation;
+        if (!record(validation) || validation.version !== 1 || validation.sha256 !== proposal.sha256 || validation.size !== proposal.size || JSON.stringify(validation.manifest) !== JSON.stringify(proposal.manifest) || validation.static?.status !== "passed" || !["not-run", "passed"].includes(validation.runtime?.status)) throw invalid("Pack-review evidence does not match the immutable proposal");
+        ids.add(proposal.id);
+      }
+      if (!Object.values(saved.receipts).every(id => typeof id === "string" && ids.has(id))) throw invalid("Invalid persisted pack-review receipt");
+      this.ledger = saved;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    await this.repairReviews();
+    for (const p of this.ledger.proposals) if (p.status === "approved" || p.status === "applying") await this.apply(p);
+    return this;
+  }
+  /** Retry missing conversation receipts after recovery quarantine clears, without changing proposal targets/status. */
+  repairReviews(): Promise<void> {
+    return this.serialize(async () => {
+      for (const p of this.ledger.proposals) {
+        try { await this.adapter.appendReview(p, p.id, `pack-review:${p.id}`); }
+        catch (error) {
+          if (!(error instanceof ApiFault) || !["not_found", "unavailable"].includes(error.code)) throw error;
+          console.warn(`[pack-review ${p.id}] Receipt repair deferred (${error.code}): ${error.message}`);
+        }
+      }
+    });
+  }
+  async guide(): Promise<string> {
+    const shipped = await readFile(join(this.adapter.codeDir, "prompts/pack-authoring.md"), "utf8");
+    return `Fleet backend source: ${this.adapter.codeDir}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\n\n${shipped}`;
+  }
+  list(target?: PackTarget): PackProposal[] { return structuredClone(this.ledger.proposals.filter(p => !target || p.sessionId === target.sessionId && p.agentId === target.agentId)); }
+  get(id: string, target?: PackTarget): PackProposal {
+    const p = this.ledger.proposals.find(p => p.id === id && (!target || p.sessionId === target.sessionId && p.agentId === target.agentId));
+    if (!p) throw notFound("Pack proposal not found"); return structuredClone(p);
+  }
+  private async source(path: string, target: PackTarget) {
+    if (typeof path !== "string" || !path || path.includes("\0")) throw invalid("A workspace ZIP path is required");
+    const { cwd } = await this.adapter.resolveAgent(target);
+    const root = await realpath(cwd), rel = relative(root, isAbsolute(path) ? resolve(path) : resolve(root, path));
+    if (!rel || rel.startsWith(`..${sep}`) || rel === ".." || isAbsolute(rel) || isPrivatePackPath(rel)) throw invalid("Pack archive must be a regular ZIP inside the target agent workspace");
+    // On Linux each component is opened relative to a held directory descriptor.
+    // Other platforms reject links component-by-component, without claiming Linux's rename-race guarantee.
+    const handles: FileHandle[] = [];
+    try {
+      let directory = await open(root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      handles.push(directory);
+      const parts = rel.split(sep);
+      for (let n = 0; n < parts.length - 1; n++) {
+        directory = await open(process.platform === "linux" ? `/proc/self/fd/${directory.fd}/${parts[n]}` : join(root, ...parts.slice(0, n + 1)), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+        handles.push(directory);
+      }
+      const file = await open(process.platform === "linux" ? `/proc/self/fd/${directory.fd}/${parts.at(-1)}` : join(root, rel), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      handles.push(file);
+      const before = await file.stat();
+      if (!before.isFile() || before.size > MAX_PACK_ARCHIVE) throw invalid("Invalid or oversized pack archive");
+      const bytes = Buffer.alloc(before.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const result = await file.read(bytes, offset, bytes.length - offset, offset);
+        if (!result.bytesRead) break;
+        offset += result.bytesRead;
+      }
+      const extra = await file.read(Buffer.alloc(1), 0, 1, offset), after = await file.stat();
+      if (extra.bytesRead || offset !== before.size || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw invalid("Archive changed while reading");
+      return bytes;
+    } finally { for (const handle of handles.reverse()) await handle.close(); }
+  }
+  private async stage(bytes: Buffer) {
+    await mkdir(join(this.root, "archives"), { recursive: true, mode: 0o700 });
+    const path = this.blob(hash(bytes));
+    try {
+      if (hash(await readFile(path)) !== hash(bytes)) throw invalid("Staged archive digest mismatch");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      // Publish only fully synced bytes. A crash may leave an ignored temporary, never a partial final blob.
+      await durableWrite(path, bytes, 0o444);
+    }
+    return path;
+  }
+  async validate(path: string, target: PackTarget, runtime = true): Promise<PackValidation> {
+    if (typeof runtime !== "boolean") throw invalid("runtime must be a boolean");
+    const bytes = await this.source(path, target); const result = inspectPack(bytes, this.adapter.versions);
+    if (runtime && result.static.status === "passed") {
+      await mkdir(this.root, { recursive: true, mode: 0o700 });
+      const directory = await mkdtemp(join(this.root, "validation-"));
+      try {
+        const snapshot = join(directory, "candidate.zip");
+        const file = await open(snapshot, "wx", 0o444);
+        try { await file.writeFile(bytes); } finally { await file.close(); }
+        result.runtime = await validatePackRuntime(snapshot, this.adapter.validationImage);
+      } finally { await rm(directory, { recursive: true, force: true }); }
+    }
+    return result;
+  }
+  propose(input: PackProposalInput, target: PackTarget, receiptKey?: string): Promise<PackProposal> {
+    return this.serialize(async () => {
+      if (receiptKey && this.ledger.receipts[receiptKey]) { const p = this.get(this.ledger.receipts[receiptKey], target); await this.adapter.appendReview(p, p.id, `pack-review:${p.id}`); return p; }
+      if (typeof input.activate !== "boolean" || (input.runtimeValidation !== undefined && typeof input.runtimeValidation !== "boolean") || !Array.isArray(input.extensions ?? []) || !(input.extensions ?? []).every(e => typeof e === "string")) throw invalid("Invalid pack proposal activation, runtime option or extensions");
+      const bytes = await this.source(input.path, target);
+      const validation = inspectPack(bytes, this.adapter.versions);
+      if (validation.static.status !== "passed" || !validation.manifest) throw invalid(validation.static.errors.join("; "));
+      const extensions = [...new Set(input.extensions ?? [])];
+      if (!input.activate && extensions.length) throw invalid("Optional selections require activation");
+      if (extensions.some(id => !validation.manifest!.components.extensions.some(e => e.id === id))) throw invalid("Unknown optional extension selection");
+      const path = await this.stage(bytes);
+      if (input.runtimeValidation !== false) validation.runtime = await validatePackRuntime(path, this.adapter.validationImage);
+      if (validation.runtime.status === "failed") throw invalid(`Runtime validation failed: ${validation.runtime.reason}`);
+      const p: PackProposal = { version: 1, id: randomUUID(), ...target, sha256: validation.sha256, size: bytes.length, manifest: validation.manifest, activate: input.activate, extensions, validation, status: "pending", createdAt: new Date().toISOString() };
+      this.ledger.proposals.push(p); if (receiptKey) this.ledger.receipts[receiptKey] = p.id;
+      await this.persist();
+      await this.adapter.appendReview(target, p.id, `pack-review:${p.id}`);
+      return structuredClone(p);
+    });
+  }
+  decide(id: string, decision: PackDecisionInput, target?: PackTarget): Promise<PackProposal> {
+    return this.serialize(async () => {
+      const copy = this.get(id, target), p = this.ledger.proposals.find(p => p.id === copy.id)!;
+      if (typeof decision.approved !== "boolean" || (decision.note !== undefined && typeof decision.note !== "string")) throw invalid("Invalid operator decision");
+      if (decision.approved && decision.sha256 !== p.sha256) throw invalid("Approval must specify the exact reviewed SHA256");
+      if (p.status !== "pending") {
+        if ((decision.approved && ["approved", "applying", "applied"].includes(p.status)) || (!decision.approved && p.status === "declined")) return structuredClone(p);
+        throw invalid(`Proposal is already ${p.status}`);
+      }
+      p.decidedAt = new Date().toISOString(); p.note = decision.note?.slice(0, 4096); p.status = decision.approved ? "approved" : "declined";
+      await this.persist();
+      if (decision.approved) await this.apply(p);
+      return structuredClone(p);
+    });
+  }
+  cancel(id: string, target: PackTarget): Promise<PackProposal> {
+    return this.serialize(async () => {
+      const copy = this.get(id, target), p = this.ledger.proposals.find(p => p.id === copy.id)!;
+      if (p.status === "cancelled") return structuredClone(p);
+      if (p.status !== "pending") throw invalid("Only pending proposals can be cancelled");
+      p.status = "cancelled"; p.decidedAt = new Date().toISOString(); await this.persist(); return structuredClone(p);
+    });
+  }
+  private async apply(p: PackProposal) {
+    try {
+      p.status = "applying"; await this.persist();
+      await this.adapter.resolveAgent(p);
+      const bytes = await readFile(this.blob(p.sha256));
+      if (hash(bytes) !== p.sha256 || bytes.length !== p.size) throw invalid("Reviewed archive changed; refusing installation");
+      const current = inspectPack(bytes, this.adapter.versions);
+      if (current.static.status !== "passed" || JSON.stringify(current.manifest) !== JSON.stringify(p.manifest)) throw invalid("Reviewed pack is no longer compatible or manifest changed");
+      const installed = this.adapter.packs.list();
+      for (const dependency of p.manifest.requires ?? []) {
+        const found = installed.find(pack => pack.id === dependency);
+        const versions = p.manifest.compatibility?.packVersions;
+        if (!found || (versions?.[dependency] && !satisfies(found.version, versions[dependency]))) throw invalid(`Missing or incompatible dependency: ${dependency}`);
+      }
+      const existing = installed.find(pack => pack.id === p.manifest.id);
+      if (existing && existing.archiveSha256 !== p.sha256) throw invalid("Installed pack ID belongs to different or unverified bytes");
+      if (!existing) await this.adapter.packs.install(bytes);
+      if (p.activate) {
+        await this.adapter.packs.activate(p.manifest.id);
+        await this.adapter.setAgentPack(p, p.manifest.id, p.extensions, `pack-apply:${p.id}`);
+      }
+      p.status = "applied"; delete p.error;
+    } catch (error) { p.status = "failed"; p.error = message(error); }
+    await this.persist();
+  }
+}

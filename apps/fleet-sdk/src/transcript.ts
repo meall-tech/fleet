@@ -1,9 +1,11 @@
 // Normalize pi-durable entries + live generation state into renderable transcript items.
 // The web UI, the TUI and the backend's /transcript endpoint all use this, so every
 // interface stitches tool calls, results and live output the same way.
+import { artifactUri, isArtifactMetadata, type ArtifactMetadata } from "./artifacts.js";
 import type {
   WireAssistantMessage,
   WireEntry,
+  WireImage,
   WireMessage,
   WireToolResultMessage,
   WireToolSlot,
@@ -22,6 +24,7 @@ export interface ToolCallView {
   output?: string;
   /** Result text once the result entry exists. */
   result?: string;
+  images?: WireImage[];
   resultEntryId?: number;
 }
 
@@ -31,7 +34,7 @@ export type AssistantBlockView =
   | { type: "tool"; call: ToolCallView };
 
 export type TranscriptItem =
-  | { kind: "user"; id: number; text: string }
+  | { kind: "user"; id: number; text: string; images?: WireImage[] }
   | {
       kind: "assistant";
       id: number | "live";
@@ -40,7 +43,8 @@ export type TranscriptItem =
       error?: string;
       model?: string;
     }
-  | { kind: "tool-result"; id: number; name: string; text: string; isError: boolean }
+  | { kind: "tool-result"; id: number; name: string; text: string; isError: boolean; images?: WireImage[] }
+  | { kind: "artifact"; id: number; artifact: ArtifactMetadata; text?: string }
   | { kind: "tool"; id: string; call: ToolCallView }
   | { kind: "event"; id: number; entryKind: string; text: string; note?: string; data?: unknown };
 
@@ -61,6 +65,17 @@ export function messageText(message: WireMessage): string {
   return content
     .map((block: { type?: string; text?: string }) => (block.type === "text" ? (block.text ?? "") : ""))
     .join("");
+}
+
+function messageImages(message: WireMessage): WireImage[] {
+  const content = "content" in message ? message.content : undefined;
+  return Array.isArray(content) ? content.filter((block): block is WireImage =>
+    block?.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string") : [];
+}
+
+function imagesField(messages: readonly WireMessage[]): { images?: WireImage[] } {
+  const images = messages.flatMap(messageImages);
+  return images.length ? { images } : {};
 }
 
 export function assistantError(message: WireAssistantMessage): string | undefined {
@@ -106,6 +121,7 @@ export function toTranscript(
         status: result.message.isError ? "error" : "done",
         result: messageText(result.message),
         resultEntryId: result.entryId,
+        ...imagesField([result.message]),
       };
     return {
       callId: id,
@@ -132,6 +148,7 @@ export function toTranscript(
         kind: "user",
         id: entry.id,
         text: (entry.model ?? []).map(messageText).join("\n"),
+        ...imagesField(entry.model ?? []),
       });
     } else if (entry.kind === "pi.assistant") {
       const messages = (entry.model ?? []).filter(isAssistant);
@@ -152,8 +169,16 @@ export function toTranscript(
           name: message.toolName,
           text: messageText(message),
           isError: message.isError,
+          ...imagesField([message]),
         });
       }
+    } else if (entry.kind === "fleet.artifact" && entry.data && typeof entry.data === "object"
+      && "version" in entry.data && entry.data.version === 1
+      && "artifact" in entry.data && isArtifactMetadata(entry.data.artifact)) {
+      items.push({
+        kind: "artifact", id: entry.id, artifact: entry.data.artifact,
+        ...("text" in entry.data && typeof entry.data.text === "string" ? { text: entry.data.text } : {}),
+      });
     } else {
       items.push({
         kind: "event",
@@ -196,6 +221,8 @@ export function toMarkdown(items: readonly TranscriptItem[]): string {
     } else if (item.kind === "tool-result")
       out.push(`- \`${item.name}\` ${item.isError ? "error" : "result"}\n\n\`\`\`\n${item.text.slice(0, 2000)}\n\`\`\``);
     else if (item.kind === "tool") out.push(`- \`${item.call.name}\` ${item.call.status}`);
+    else if (item.kind === "artifact")
+      out.push(`[${item.artifact.name.replace(/[\\[\]]/g, "\\$&")}](${artifactUri(item.artifact.id)})${item.text ? `\n\n${item.text}` : ""}`);
     else out.push(`_${item.text}_`);
   }
   return out.join("\n\n") + "\n";

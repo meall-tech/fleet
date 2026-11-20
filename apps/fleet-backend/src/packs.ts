@@ -1,11 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
-import { inflateRawSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { ApiFault, invalid, notFound } from "./errors.js";
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
+import type { PackHost, PackRuntime, FleetPackModule } from "../../fleet-sdk/src/node/pack-host.js";
+import type { Store } from "./store.js";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { satisfies, validRange } from "semver";
+import { manifestDiagnostics, readPackArchive, validatePackFiles } from "./pack-validation.js";
 
 import type { PackComponent } from "../../fleet-sdk/src/packs.js";
 import { ADDON_INFO } from "./addons.js";
@@ -31,48 +35,13 @@ export const PACKS: FleetPackManifest[] = [
 ];
 
 export const packById = (id: string) => PACKS.find((pack) => pack.id === id);
-const MAX_ARCHIVE = 64 * 1024 * 1024;
-const MAX_UNPACKED = 128 * 1024 * 1024;
 
-function unzip(buffer: Buffer) {
-  if (buffer.length > MAX_ARCHIVE) throw invalid("Pack archive exceeds 64 MiB");
-  let eocd = -1;
-  for (let i = Math.max(0, buffer.length - 65_557); i <= buffer.length - 22; i++)
-    if (buffer.readUInt32LE(i) === 0x06054b50) eocd = i;
-  if (eocd < 0) throw invalid("Invalid ZIP: end record not found");
-  const count = buffer.readUInt16LE(eocd + 10);
-  const centralSize = buffer.readUInt32LE(eocd + 12);
-  let offset = buffer.readUInt32LE(eocd + 16);
-  if (count > 4096 || offset + centralSize > eocd) throw invalid("Invalid or oversized ZIP directory");
-  const entries = new Map<string, Buffer>();
-  let total = 0;
-  for (let n = 0; n < count; n++) {
-    if (buffer.readUInt32LE(offset) !== 0x02014b50) throw invalid("Invalid ZIP directory entry");
-    const flags = buffer.readUInt16LE(offset + 8), method = buffer.readUInt16LE(offset + 10);
-    const compressed = buffer.readUInt32LE(offset + 20), size = buffer.readUInt32LE(offset + 24);
-    const nameLen = buffer.readUInt16LE(offset + 28), extraLen = buffer.readUInt16LE(offset + 30), commentLen = buffer.readUInt16LE(offset + 32);
-    const local = buffer.readUInt32LE(offset + 42);
-    const name = buffer.subarray(offset + 46, offset + 46 + nameLen).toString("utf8").replaceAll("\\", "/");
-    offset += 46 + nameLen + extraLen + commentLen;
-    if ((flags & 1) || (method !== 0 && method !== 8)) throw invalid("Encrypted or unsupported ZIP entry");
-    if (!name || name.startsWith("/") || /^[a-zA-Z]:/.test(name) || name.split("/").some((part) => part === ".." || part === ".")) throw invalid("Unsafe ZIP path");
-    if (entries.has(name)) throw invalid(`Duplicate ZIP entry: ${name}`);
-    total += size;
-    if (total > MAX_UNPACKED) throw invalid("Unpacked pack exceeds 128 MiB");
-    if (buffer.readUInt32LE(local) !== 0x04034b50) throw invalid("Invalid ZIP local entry");
-    const dataStart = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
-    const data = buffer.subarray(dataStart, dataStart + compressed);
-    if (data.length !== compressed) throw invalid("Truncated ZIP entry");
-    let unpacked: Buffer;
-    try { unpacked = method === 0 ? Buffer.from(data) : inflateRawSync(data, { maxOutputLength: MAX_UNPACKED }); }
-    catch { throw invalid(`Invalid compressed ZIP entry: ${name}`); }
-    if (unpacked.length !== size) throw invalid(`Invalid ZIP entry size: ${name}`);
-    if (!name.endsWith("/")) entries.set(name, unpacked);
-  }
-  return entries;
-}
-
-type Installed = { manifest: FleetPackManifest; dir: string; active: boolean; cleanup?: () => unknown | Promise<unknown>; router?: Router };
+type Installed = {
+  manifest: FleetPackManifest; dir: string; active: boolean;
+  lifecycle: "active" | "draining" | "inactive";
+  runtime?: PackRuntime; router?: Router; recoveryRouter?: Router;
+  archiveSha256?: string; diagnostics: string[];
+};
 
 const PACK_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -101,98 +70,138 @@ function validManifest(value: unknown): value is FleetPackManifest {
 
 export class PackRegistry {
   private installed = new Map<string, Installed>();
-  /** Explicit user activations. Dependencies are active through their dependent, not persisted as roots. */
   private activeIds = new Set<string>();
+  private drainingIds = new Set<string>();
+  private loadedOrder: string[] = [];
+  private quarantinedIds = new Set<string>();
+  private recoveryFailures = new Map<string, string>();
+  private stoppedRouters = new Set<string>();
   private operation = Promise.resolve();
-  constructor(private readonly root: string, private readonly dataDir: string, private readonly store: unknown) {}
+  constructor(private readonly root: string, private readonly dataDir: string, private readonly store: Store) {}
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     const result = this.operation.then(work, work);
     this.operation = result.then(() => undefined, () => undefined);
     return result;
   }
+  private diagnostics(manifest: FleetPackManifest) {
+    return manifestDiagnostics(manifest, { sdk: 1, fleetApi: 1, piDurable: "1.0.3" });
+  }
   async open() {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     try {
       const saved: unknown = JSON.parse(await readFile(join(this.root, "active.json"), "utf8"));
-      if (Array.isArray(saved) && saved.every((id) => typeof id === "string" && PACK_ID.test(id)))
-        this.activeIds = new Set(saved);
+      if (Array.isArray(saved)) this.activeIds = new Set(saved.filter((id) => typeof id === "string" && PACK_ID.test(id)));
     } catch {}
+    try {
+      const saved: unknown = JSON.parse(await readFile(join(this.root, "draining.json"), "utf8"));
+      if (Array.isArray(saved)) this.drainingIds = new Set(saved.filter((id) => typeof id === "string" && PACK_ID.test(id)));
+    } catch {}
+    try {
+      const saved: unknown = JSON.parse(await readFile(join(this.root, "quarantined.json"), "utf8"));
+      if (Array.isArray(saved)) this.quarantinedIds = new Set(saved.filter((id) => typeof id === "string" && PACK_ID.test(id)));
+    } catch {}
+    // A crash between the draining and active writes must not re-enable admission.
+    for (const id of [...this.drainingIds, ...this.quarantinedIds]) this.activeIds.delete(id);
+    for (const id of this.quarantinedIds) this.drainingIds.delete(id);
     for (const dirent of await readdir(this.root, { withFileTypes: true })) {
       if (!dirent.isDirectory()) continue;
       try {
         const dir = join(this.root, dirent.name);
         const manifest: unknown = JSON.parse(await readFile(join(dir, "fleet-pack.json"), "utf8"));
         if (!validManifest(manifest) || manifest.id !== dirent.name) continue;
-        this.installed.set(manifest.id, { manifest, dir, active: false });
+        let archiveSha256: string | undefined;
+        try {
+          const metadata = JSON.parse(await readFile(join(dir, ".fleet-install.json"), "utf8")) as { archiveSha256?: unknown };
+          if (typeof metadata.archiveSha256 === "string" && /^[a-f0-9]{64}$/.test(metadata.archiveSha256)) archiveSha256 = metadata.archiveSha256;
+        } catch {}
+        this.installed.set(manifest.id, { manifest, dir, active: false, lifecycle: "inactive", diagnostics: this.diagnostics(manifest), archiveSha256 });
       } catch {}
     }
   }
+  /** Fail closed: a required recovery pack failure must never resume sessions without its definitions. */
   async restore() {
-    const invalidRoots: string[] = [];
-    for (const id of [...this.activeIds]) {
+    this.recoveryFailures.clear();
+    const ordered = new Map<string, Installed>();
+    for (const id of new Set([...this.activeIds, ...this.drainingIds])) {
       try {
-        await this.activate(id);
+        for (const item of this.activationOrder([id])) ordered.set(item.manifest.id, item);
       } catch (error) {
-        invalidRoots.push(id);
-        console.error(`[Fleet pack restore] ${id}:`, error);
+        this.quarantinedIds.add(id);
+        this.activeIds.delete(id); this.drainingIds.delete(id);
+        this.recoveryFailures.set(id, error instanceof Error ? error.message : String(error));
       }
     }
-    if (invalidRoots.length) {
-      const next = new Set(this.activeIds);
-      for (const id of invalidRoots) next.delete(id);
-      await this.persistActive(next);
-      this.activeIds = next;
+    if (this.quarantinedIds.size) {
+      // Persist the hold before removing old authorizations; either crash state fails closed.
+      await this.persist("quarantined", this.quarantinedIds);
+      await this.persist("active", this.activeIds);
+      await this.persist("draining", this.drainingIds);
+      return;
+    }
+    const active = new Set(this.activationOrder(this.activeIds).map((item) => item.manifest.id));
+    for (const item of ordered.values()) {
+      try { await this.start(item, !active.has(item.manifest.id)); }
+      catch (error) {
+        this.recoveryFailures.set(item.manifest.id, error instanceof Error ? error.message : String(error));
+        break;
+      }
     }
   }
-  private async persistActive(ids: Set<string>) {
-    const temp = join(this.root, `active-${randomUUID()}.tmp`);
+  recoveryProblems(): string[] {
+    const problems = new Map(this.recoveryFailures);
+    for (const id of this.quarantinedIds) if (!problems.has(id)) {
+      const diagnostics = this.installed.get(id)?.diagnostics ?? [];
+      problems.set(id, diagnostics.length ? diagnostics.join("; ") : "Explicit activation is required after recovery quarantine or archive replacement");
+    }
+    return [...problems].map(([id, reason]) => `Pack ${id}: ${reason}`);
+  }
+  private async persist(name: string, ids: Set<string>) {
+    const temp = join(this.root, `${name}-${randomUUID()}.tmp`);
     await writeFile(temp, JSON.stringify([...ids]), { mode: 0o600 });
-    await rename(temp, join(this.root, "active.json"));
+    await rename(temp, join(this.root, `${name}.json`));
   }
   list() {
-    return [...this.installed.values()].map(({ manifest, active }) => ({ ...manifest, installed: true as const, active, builtIn: false }));
+    return [...this.installed.values()].map(({ manifest, active, lifecycle, diagnostics, archiveSha256 }) =>
+      ({ ...manifest, installed: true as const, active, lifecycle, compatibilityDiagnostics: diagnostics, archiveSha256, builtIn: false }));
   }
-  isActive(id: string) {
-    return this.installed.get(id)?.active ?? false;
-  }
+  isActive(id: string) { return this.installed.get(id)?.lifecycle === "active"; }
+  isLoaded(id: string) { return this.installed.get(id)?.runtime !== undefined; }
   private activationOrder(roots: Iterable<string>) {
-    const order: Installed[] = [];
-    const visited = new Set<string>();
-    const visiting = new Set<string>();
+    const order: Installed[] = [], visited = new Set<string>(), visiting = new Set<string>();
     const visit = (id: string) => {
       const item = this.installed.get(id);
       if (!item) throw notFound(`Required pack ${id} is not installed`);
-      if (item.manifest.activation !== "core")
-        throw invalid(`Pack ${id} is agent-scoped and cannot be activated as a core pack`);
+      if (item.manifest.activation !== "core") throw invalid(`Pack ${id} cannot activate as a core pack`);
+      if (item.diagnostics.length) throw invalid(`Pack ${id} is incompatible: ${item.diagnostics.join("; ")}`);
       if (visiting.has(id)) throw invalid(`Pack dependency cycle includes ${id}`);
       if (visited.has(id)) return;
       visiting.add(id);
-      for (const dependency of item.manifest.requires ?? []) visit(dependency);
-      visiting.delete(id);
-      visited.add(id);
-      order.push(item);
+      for (const dependency of item.manifest.requires ?? []) {
+        visit(dependency);
+        const range = item.manifest.compatibility?.packVersions?.[dependency];
+        if (range && (!validRange(range) || !satisfies(this.installed.get(dependency)!.manifest.version, range)))
+          throw invalid(`Pack ${id} requires ${dependency} ${range}`);
+      }
+      visiting.delete(id); visited.add(id); order.push(item);
     };
     for (const id of roots) visit(id);
     return order;
   }
-  install(archive: Buffer) {
-    return this.serialize(() => this.installNow(archive));
-  }
+  install(archive: Buffer) { return this.serialize(() => this.installNow(archive)); }
   private async installNow(archive: Buffer) {
-    const files = unzip(archive);
-    const raw = files.get("fleet-pack.json");
-    if (!raw) throw invalid("Pack ZIP must contain root fleet-pack.json");
-    let manifest: unknown;
-    try { manifest = JSON.parse(raw.toString("utf8")); } catch { throw invalid("Pack manifest is not valid JSON"); }
-    if (!validManifest(manifest)) throw invalid("Invalid pack manifest or unsupported runtime entry");
-    if (manifest.activation !== "core")
-      throw invalid("ZIP-installed packs must be core-scoped; agent-scoped packs are built-in extension bundles");
-    if (packById(manifest.id) || this.installed.has(manifest.id)) throw invalid(`Pack ${manifest.id} is already installed or built in`);
-    if (manifest.runtime?.backendEntry && !files.has(manifest.runtime.backendEntry)) throw invalid("Backend entry is missing");
-    if (manifest.runtime?.uiEntry && !files.has(manifest.runtime.uiEntry)) throw invalid("UI entry is missing");
-    const dir = join(this.root, manifest.id);
-    const temp = `${dir}.${createHash("sha256").update(archive).digest("hex").slice(0, 12)}.tmp`;
-    await rm(temp, { recursive: true, force: true });
+    let files: Map<string, Buffer>, manifest: FleetPackManifest;
+    try {
+      files = readPackArchive(archive);
+      manifest = validatePackFiles(files, { sdk: 1, fleetApi: 1, piDurable: "1.0.3" });
+    } catch (error) { throw invalid(error instanceof Error ? error.message : String(error)); }
+    const diagnostics = this.diagnostics(manifest);
+    if (diagnostics.length) throw invalid(diagnostics.join("; "));
+    const archiveSha256 = createHash("sha256").update(archive).digest("hex");
+    const existing = this.installed.get(manifest.id);
+    if (existing?.archiveSha256 === archiveSha256) return this.list().find((pack) => pack.id === manifest.id)!;
+    if (packById(manifest.id) || (existing && (!existing.diagnostics.length || existing.lifecycle !== "inactive" || existing.runtime)))
+      throw invalid(`Pack ${manifest.id} is already installed with different or unknown archive bytes; only unloaded incompatible archives can be replaced`);
+    const dir = join(this.root, manifest.id), temp = `${dir}.${randomUUID()}.tmp`;
     await mkdir(temp, { recursive: true, mode: 0o700 });
     try {
       for (const [name, data] of files) {
@@ -201,113 +210,151 @@ export class PackRegistry {
         await mkdir(join(target, ".."), { recursive: true, mode: 0o700 });
         await writeFile(target, data, { mode: 0o600, flag: "wx" });
       }
-      await rename(temp, dir);
-      this.installed.set(manifest.id, { manifest, dir, active: false });
-    } catch (error) {
-      await rm(temp, { recursive: true, force: true });
-      throw error;
-    }
-    return { ...manifest, active: false, builtIn: false };
+      await writeFile(join(temp, ".fleet-install.json"), JSON.stringify({ archiveSha256 }), { mode: 0o600, flag: "wx" });
+      if (existing) {
+        const requires = (root: string, target: string, seen = new Set<string>()): boolean => {
+          if (root === target) return true;
+          if (seen.has(root)) return false;
+          seen.add(root);
+          return this.installed.get(root)?.manifest.requires?.some((dependency) => requires(dependency, target, seen)) ?? false;
+        };
+        for (const root of new Set([...this.activeIds, ...this.drainingIds])) if (requires(root, manifest.id)) {
+          this.quarantinedIds.add(root);
+          this.activeIds.delete(root); this.drainingIds.delete(root);
+        }
+        await this.persist("quarantined", this.quarantinedIds);
+        await this.persist("active", this.activeIds);
+        await this.persist("draining", this.drainingIds);
+        const archiveRoot = join(this.root, ".replaced");
+        await mkdir(archiveRoot, { recursive: true, mode: 0o700 });
+        const previous = join(archiveRoot, `${manifest.id}-${existing.archiveSha256 ?? randomUUID()}`);
+        await rename(existing.dir, previous);
+        try { await rename(temp, dir); }
+        catch (error) { await rename(previous, existing.dir); throw error; }
+      } else await rename(temp, dir);
+      this.installed.set(manifest.id, { manifest, dir, active: false, lifecycle: "inactive", diagnostics, archiveSha256 });
+    } catch (error) { await rm(temp, { recursive: true, force: true }); throw error; }
+    await this.store.recoverPackSessions();
+    this.store.notify();
+    return this.list().find((pack) => pack.id === manifest.id)!;
   }
-  private async start(item: Installed) {
-    const router = Router();
-    let cleanup: Installed["cleanup"];
+  private async start(item: Installed, draining = false) {
+    if (item.runtime || item.lifecycle === "active" || item.lifecycle === "draining") return;
+    if (item.diagnostics.length) throw invalid(item.diagnostics.join("; "));
+    const router = Router(), recoveryRouter = Router();
+    let runtime: PackRuntime | undefined;
     try {
       if (item.manifest.runtime?.backendEntry) {
-        const url = pathToFileURL(join(item.dir, item.manifest.runtime.backendEntry)).href + `?v=${Date.now()}`;
-        const mod = await import(url) as { register?: (host: { router: Router; packId: string; packDir: string; dataDir: string; store: unknown }) => void | (() => unknown) | Promise<void | (() => unknown)> };
-        if (typeof mod.register !== "function") throw invalid("Backend pack must export register(host)");
-        const registered = await mod.register({ router, packId: item.manifest.id, packDir: item.dir, dataDir: this.dataDir, store: this.store });
-        if (typeof registered === "function") cleanup = registered;
+        const mod = await import(pathToFileURL(join(item.dir, item.manifest.runtime.backendEntry)).href) as FleetPackModule;
+        if (typeof mod.register !== "function") throw invalid("Backend pack must export register(host, context)");
+        const host: PackHost = this.store.createPackHost(item.manifest, item.dir, router, recoveryRouter);
+        runtime = await mod.register(host, context);
+        if (!runtime || typeof runtime.session !== "function" || typeof runtime.quiesce !== "function" || typeof runtime.dispose !== "function")
+          throw invalid("register() must return a PackRuntime");
+        item.active = !draining; item.lifecycle = draining ? "draining" : "active";
+        if (draining) await runtime.quiesce(context);
+        await this.store.installPackRuntime(item.manifest.id, runtime);
       }
-      item.cleanup = cleanup;
-      item.router = router;
-      item.active = true;
+      item.runtime = runtime; item.router = router; item.recoveryRouter = recoveryRouter;
+      item.active = !draining; item.lifecycle = draining ? "draining" : "active";
+      this.loadedOrder.push(item.manifest.id);
+      this.store.resumePackServices(item.manifest.id);
     } catch (error) {
-      try { await cleanup?.(); } catch {}
+      item.active = false; item.lifecycle = "inactive";
+      await this.store.removePackRuntime(item.manifest.id).catch(() => {});
+      await this.store.closePackServices(item.manifest.id).catch(() => {});
+      await runtime?.dispose(context).catch(() => {});
       throw invalid(`Could not activate pack ${item.manifest.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  private async stop(item: Installed) {
-    await item.cleanup?.();
-    item.cleanup = undefined;
-    item.router = undefined;
-    item.active = false;
-  }
-  activate(id: string) {
-    return this.serialize(() => this.activateNow(id));
-  }
-  private async activateNow(id: string) {
+  activate(id: string) { return this.serialize(async () => {
     const order = this.activationOrder([id]);
-    const started: Installed[] = [];
-    try {
-      for (const item of order) {
-        if (item.active) continue;
-        await this.start(item);
-        started.push(item);
-      }
-      const next = new Set(this.activeIds);
-      next.add(id);
-      await this.persistActive(next);
-      this.activeIds = next;
-    } catch (error) {
-      for (const item of started.reverse()) {
-        try { await this.stop(item); } catch (cleanupError) {
-          console.error(`[Fleet pack rollback] ${item.manifest.id}:`, cleanupError);
-        }
-      }
-      throw error;
+    for (const item of order) if (item.lifecycle === "draining") throw new ApiFault("conflict", `Pack ${item.manifest.id} is draining; finish its live work before reactivation`);
+    // Persist recovery requirement before executing pack code or publishing definitions.
+    const next = new Set(this.activeIds); next.add(id);
+    await this.persist("active", next); this.activeIds = next;
+    for (const item of order) this.quarantinedIds.delete(item.manifest.id);
+    await this.persist("quarantined", this.quarantinedIds);
+    await this.restore();
+    const problems = this.recoveryProblems();
+    if (problems.length) {
+      await this.store.recoverPackSessions();
+      this.store.notify();
+      throw new ApiFault("unavailable", problems.join("; "));
     }
-  }
-  deactivate(id: string) {
-    return this.serialize(() => this.deactivateNow(id));
-  }
+    await this.store.recoverPackSessions();
+    this.store.notify();
+  }); }
+  deactivate(id: string) { return this.serialize(() => this.deactivateNow(id)); }
   private async deactivateNow(id: string) {
     if (!this.installed.has(id)) throw notFound(`Installed pack ${id} not found`);
-    const nextRoots = new Set(this.activeIds);
-    nextRoots.delete(id);
-    const nextOrder = this.activationOrder(nextRoots);
-    const required = nextOrder.find((item) => item.manifest.id === id);
-    if (required) {
-      const dependents = [...nextRoots].filter((root) =>
-        root !== id && this.activationOrder([root]).some((item) => item.manifest.id === id));
-      throw new ApiFault("conflict", `Cannot deactivate ${id}; required by active pack${dependents.length === 1 ? "" : "s"} ${dependents.join(", ")}`);
+    const roots = new Set(this.activeIds); roots.delete(id);
+    const needed = new Set(this.activationOrder(roots).map((item) => item.manifest.id));
+    if (needed.has(id)) {
+      const dependents = [...roots].filter((root) => this.activationOrder([root]).some((item) => item.manifest.id === id));
+      throw new ApiFault("conflict", `Cannot deactivate ${id}; required by active pack ${dependents.join(", ")}`);
     }
-    const needed = new Set(nextOrder.map((item) => item.manifest.id));
-    const currentOrder = this.activationOrder(this.activeIds);
-    const stopped: Installed[] = [];
-    try {
-      for (const item of currentOrder.reverse()) {
-        if (item.active && !needed.has(item.manifest.id)) {
-          await this.stop(item);
-          stopped.push(item);
-        }
-      }
-      await this.persistActive(nextRoots);
-      this.activeIds = nextRoots;
-    } catch (error) {
-      for (const item of stopped.reverse()) {
-        try { await this.start(item); } catch (rollbackError) {
-          console.error(`[Fleet pack rollback] ${item.manifest.id}:`, rollbackError);
-        }
-      }
-      throw error;
+    const order = this.activationOrder(new Set([...this.activeIds, ...this.drainingIds])).reverse().filter((item) => !needed.has(item.manifest.id));
+    const draining = new Set(this.drainingIds);
+    for (const item of order) draining.add(item.manifest.id);
+    // Draining metadata first: even a crash between these writes restores required definitions.
+    await this.persist("draining", draining); this.drainingIds = draining;
+    await this.persist("active", roots); this.activeIds = roots;
+    for (const item of order) {
+      this.stoppedRouters.add(item.manifest.id);
+      try {
+        await item.runtime?.quiesce(context);
+        await this.store.capturePackDrain(item.manifest.id);
+        item.active = false; item.lifecycle = "draining";
+      } finally { this.stoppedRouters.delete(item.manifest.id); }
     }
+    await this.finishDrainingNow();
+    this.store.notify();
   }
+  finishDraining() { return this.serialize(() => this.finishDrainingNow()); }
+  private async finishDrainingNow() {
+    const order = this.activationOrder(this.drainingIds).reverse();
+    let changed = false;
+    for (const { manifest: { id } } of order) {
+      const item = this.installed.get(id);
+      if ([...this.installed.values()].some((other) => other.lifecycle !== "inactive" && other.manifest.requires?.includes(id))) continue;
+      if (!item || item.lifecycle !== "draining" || await this.store.packHasLiveWork(id)) continue;
+      await this.store.removePackRuntime(id);
+      await this.store.closePackServices(id);
+      await item.runtime?.dispose(context);
+      item.runtime = undefined; item.router = undefined; item.recoveryRouter = undefined; item.lifecycle = "inactive";
+      this.drainingIds.delete(id);
+      this.loadedOrder = this.loadedOrder.filter((loaded) => loaded !== id);
+      await this.persist("draining", this.drainingIds);
+      changed = true;
+    }
+    if (changed) this.store.notify();
+  }
+  async quiesce() {
+    await this.operation;
+    const errors: unknown[] = [];
+    for (const id of [...this.loadedOrder].reverse()) {
+      try { await this.installed.get(id)?.runtime?.quiesce(context); } catch (error) { errors.push(error); }
+    }
+    if (errors.length) throw new AggregateError(errors, "Could not quiesce packs");
+  }
+  /** Store closes every session/service harness before releasing pack resources. */
   async close() {
     await this.operation;
-    const items = [...this.installed.values()];
-    const results = await Promise.allSettled(items.map(async (item) => {
-      await item.cleanup?.();
-      item.cleanup = undefined;
-      item.router = undefined;
-      item.active = false;
-    }));
-    for (const result of results)
-      if (result.status === "rejected") console.error("[fleet pack cleanup]", result.reason);
+    const errors: unknown[] = [];
+    for (const id of [...this.loadedOrder].reverse()) {
+      const item = this.installed.get(id)!;
+      try { await item.runtime?.dispose(context); } catch (error) { errors.push(error); }
+      item.runtime = undefined; item.router = undefined; item.recoveryRouter = undefined;
+    }
+    this.loadedOrder = [];
+    if (errors.length) throw new AggregateError(errors, "Could not dispose packs");
   }
   dispatch(req: Request, res: Response, next: NextFunction) {
-    const routers = [...this.installed.values()].filter((pack) => pack.active && pack.router).map((pack) => pack.router!);
+    const routers = [...this.installed.values()].flatMap((pack) => [
+      ...(pack.lifecycle === "active" && !this.stoppedRouters.has(pack.manifest.id) && pack.router ? [pack.router] : []),
+      ...(pack.lifecycle !== "inactive" && pack.recoveryRouter ? [pack.recoveryRouter] : []),
+    ]);
     const run = (index: number): void => {
       const router = routers[index];
       if (!router) return next();
@@ -315,19 +362,26 @@ export class PackRegistry {
     };
     run(0);
   }
-  uninstall(id: string) {
-    return this.serialize(async () => {
-      const item = this.installed.get(id);
-      if (!item) throw notFound(`Installed pack ${id} not found`);
-      if (item.active || this.activeIds.has(id)) await this.deactivateNow(id);
-      await rm(item.dir, { recursive: true, force: true });
-      this.installed.delete(id);
-    });
-  }
+  uninstall(id: string) { return this.serialize(async () => {
+    const item = this.installed.get(id);
+    if (!item) throw notFound(`Installed pack ${id} not found`);
+    if (await this.store.packHasReferences(id) || item.lifecycle === "draining")
+      throw new ApiFault("conflict", `Cannot uninstall ${id}; durable work or managed agents still reference it`);
+    const dependents = [...this.installed.values()].filter((other) => other.manifest.requires?.includes(id));
+    if (dependents.length) throw new ApiFault("conflict", `Cannot uninstall ${id}; required by ${dependents.map((other) => other.manifest.id).join(", ")}`);
+    if (item.active || this.activeIds.has(id)) await this.deactivateNow(id);
+    if (item.lifecycle !== "inactive") throw new ApiFault("conflict", `Pack ${id} is still draining`);
+    this.quarantinedIds.delete(id); this.recoveryFailures.delete(id);
+    await this.persist("quarantined", this.quarantinedIds);
+    await rm(item.dir, { recursive: true, force: true }); this.installed.delete(id);
+    await this.store.forgetPackMembers(id);
+    await this.restore();
+    await this.store.recoverPackSessions();
+    this.store.notify();
+  }); }
   async asset(id: string, name: string) {
     const item = this.installed.get(id);
-    if (!item) throw notFound(`Pack ${id} not found`);
-    if (!item.active) throw notFound(`Pack ${id} is not active`);
+    if (!item || item.lifecycle === "inactive") throw notFound(`Pack ${id} is not loaded`);
     const path = name.split("/").filter(Boolean);
     if (!name || path.some((x) => x === "." || x === ".." || x.includes("\\"))) throw notFound("Asset not found");
     try { return await readFile(resolve(item.dir, ...path)); } catch { throw notFound("Asset not found"); }

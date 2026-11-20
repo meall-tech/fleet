@@ -64,6 +64,8 @@ export interface DeviceInfo {
   platform: string;
   apiVersion: typeof API_VERSION;
   durableVersion: string;
+  /** Public Node-side pack runtime contract, when supported by this core. */
+  packSdkVersion?: 1;
   startedAt: number;
   /** Where new sessions start: the directory browser opens here, relative cwds resolve against the first. */
   startDirs: string[];
@@ -72,7 +74,7 @@ export interface DeviceInfo {
   storage: { dataDir: string; catalogPath: string; appStatePath: string };
   /** The checkout the backend runs from (repo root locally, `code_dir` on deployed devices). */
   codeDir?: string;
-  capabilities: Array<"events" | "docs" | "jobs" | "packs">;
+  capabilities: Array<"events" | "docs" | "jobs" | "packs" | "artifacts" | "pack-authoring">;
   /** Durable jobs available on this core, with task and phase versions for recovery. */
   jobs?: JobDef[];
   /** Versioned core-installed packs and the capabilities they add. */

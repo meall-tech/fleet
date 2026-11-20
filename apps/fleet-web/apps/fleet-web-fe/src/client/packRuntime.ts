@@ -3,6 +3,18 @@ import type { InstalledPack } from "@sdk/packs";
 
 export type RuntimePack = InstalledPack;
 
+export function packActivationBlocked(pack: RuntimePack): boolean {
+  return pack.lifecycle === "draining" || !!pack.compatibilityDiagnostics?.length;
+}
+
+/** Draining runtimes retain their read/decision UI until recovery has finished. */
+export function packUiAvailable(pack: RuntimePack, extensions: ReadonlySet<string>): boolean {
+  if (pack.compatibilityDiagnostics?.length) return false;
+  return pack.activation === "core"
+    ? pack.active === true || pack.lifecycle === "draining"
+    : pack.components.extensions.some((extension) => extensions.has(extension.id));
+}
+
 const packsByDevice = shallowRef(new Map<string, RuntimePack[]>());
 const packLoads = new Map<string, Promise<RuntimePack[]>>();
 const loadedDevices = shallowRef(new Set<string>());
@@ -70,10 +82,11 @@ const resolved = shallowRef(new Map<string, PackUiModule>());
 export function packUiUrl(deviceId: string, pack: RuntimePack): string | undefined {
   const entry = pack.runtime?.uiEntry;
   if (!entry) return undefined;
-  return `/api/devices/${encodeURIComponent(deviceId)}/v1/packs/${encodeURIComponent(pack.id)}/assets/${entry.split("/").map(encodeURIComponent).join("/")}`;
+  return `/api/devices/${encodeURIComponent(deviceId)}/v1/packs/${encodeURIComponent(pack.id)}/assets/${entry.split("/").map(encodeURIComponent).join("/")}?v=${encodeURIComponent(pack.archiveSha256 ?? pack.version)}`;
 }
 
 export function loadPackUi(deviceId: string, pack: RuntimePack): Promise<PackUiModule> {
+  if (pack.compatibilityDiagnostics?.length) return Promise.reject(new Error("Pack is incompatible with this Fleet runtime"));
   const url = packUiUrl(deviceId, pack);
   if (!url) return Promise.reject(new Error("Pack has no UI entry"));
   const key = `${pack.id}@${pack.version}:${url}`;
