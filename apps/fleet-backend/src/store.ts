@@ -48,6 +48,7 @@ import {
   createRegistry,
   type Registry,
   InboxDoc,
+  AgentDoc,
   type Conversation,
   type ConversationId,
   type ConversationRecord,
@@ -57,32 +58,63 @@ import {
   type ModelRef,
   type ToolRegistration,
   type Extension,
+  type Tx,
 } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { createPlayground, Workspace, type SpawnSession } from "./extensions.js";
+import { createCoreTools, Workspace, type SpawnSession } from "./core-tools.js";
 import { createJobs, JobRuns, JOB_DEFS, jobDef, resolveJobInput, type Jobs } from "./jobs.js";
 import { ADDON_INFO, createAddons, PROMPTS, PromptChecklist } from "./addons.js";
 import type { JevCredentialProvider } from "./jev.js";
 import { JOB_RUNS_DOC } from "../../fleet-sdk/src/jobs.js";
-import { PACKS, PLAYGROUND_INFO, packById } from "./packs.js";
+import { PACKS, packById } from "./packs.js";
 import { PackRegistry } from "./packs.js";
 
 
 export const DURABLE_VERSION = "1.0.3";
 
-/** Tools that create, update or delete: shell, files, App State, job runs, sessions, pages and subagents. */
+/** Tools that create, update or delete: shell, files, App State, job runs, sessions and subagents. */
 export const WRITE_TOOLS = new Set([
   "bash",
   "write",
   "edit",
   "update_state",
   "run_durable_job",
-  "ping_on_call_engineer",
   "subagent",
   "start_session",
 ]);
+
+/** Upgrade saved selections before recovery, and historical selections whenever a conversation is forked. */
+async function ensureCoreAgent(tx: Tx, id: ConversationId) {
+  const agent = await tx.doc(AgentDoc, id);
+  const selected = agent.extensions;
+  const hadCoding = Array.isArray(selected)
+    ? selected.includes(CodingTools.name)
+    : !(selected?.remove ?? []).includes(CodingTools.name);
+  const hadWorkspace = Array.isArray(selected)
+    ? selected.includes("playground")
+    : (selected?.add ?? []).includes("playground") && !(selected?.remove ?? []).includes("playground");
+  const legacyWriters = [
+    ...(hadCoding ? ["bash", "write", "edit"] : []),
+    ...(hadWorkspace ? ["update_state", "run_durable_job", "subagent", "start_session"] : []),
+  ];
+  if (Array.isArray(selected)) {
+    const next = selected.filter((name) => name !== "playground");
+    if (!next.includes(CodingTools.name)) next.unshift(CodingTools.name);
+    agent.extensions = next;
+  } else if (selected) {
+    agent.extensions = {
+      add: [...new Set([...(selected.add ?? []).filter((name) => name !== "playground"), CodingTools.name])],
+      remove: (selected.remove ?? []).filter((name) => name !== "playground" && name !== CodingTools.name),
+    };
+  }
+  // Old read-only conversations may only exclude the original coding writers when Workspace was disabled.
+  // Keep exact allowlists intact; extending them would grant intentionally excluded tools to job children.
+  const tools = agent.tools;
+  if (tools && !Array.isArray(tools) && legacyWriters.length > 0 && legacyWriters.every((name) => tools.remove.includes(name)))
+    tools.remove = [...new Set([...tools.remove, ...WRITE_TOOLS])];
+}
 
 export type SessionRow = {
   id: string;
@@ -580,11 +612,10 @@ export class Store {
         ),
       );
       const registry = createRegistry();
-      registry.install(CodingTools);
       const jobs = createJobs({ shared: this.shared, sessionId: row.id });
       const compaction = () => this.compactionOf(row.id);
-      const playground = createPlayground(this.shared, row.id, this.spawnSession, jobs);
-      registry.install(playground);
+      const coreTools = createCoreTools(this.shared, row.id, this.spawnSession, jobs);
+      registry.install(coreTools);
       // Optional add-ons are installed but not selected by default.
       const addons = createAddons({
         offline: this.options.provider === "faux",
@@ -593,7 +624,7 @@ export class Store {
       for (const extension of addons.list) registry.install(extension);
       const proactiveExtensions = this.proactiveExtensions?.(row.id) ?? {};
       for (const extension of Object.values(proactiveExtensions)) registry.install(extension);
-      const extensions: Record<string, Extension> = { playground, ...addons.all, ...proactiveExtensions };
+      const extensions: Record<string, Extension> = { ...addons.all, ...proactiveExtensions };
       const proactiveNames = new Set(Object.keys(proactiveExtensions));
       const harness = await Harness.open(
         await openNodeSqliteStorage(row.dbPath),
@@ -604,9 +635,10 @@ export class Store {
           conversationCreated: async (tx, c) => {
             await tx.doc(Workspace, c.id);
             await tx.doc(JobRuns, c.id);
+            await ensureCoreAgent(tx, c.id);
           },
           settings: {
-            extensions: [CodingTools],
+            extensions: [coreTools],
             // Read at every use, so a PATCH .../compaction applies from the next request.
             get compaction() {
               return compaction();
@@ -622,12 +654,13 @@ export class Store {
           cwd: row.cwd,
           model: { provider: row.provider, modelId: row.model },
           thinkingLevel,
-          extensions: [CodingTools, playground],
+          extensions: [coreTools],
         },
       });
-      // Route stored agent choices to this device's provider before recovery issues any request.
+      // Upgrade every saved selection and route models before recovery issues any request.
       for (const record of await this.scanAll(harness)) {
         const conversation = (await harness.conversation(record.id, ctx))!;
+        await conversation.commit((tx) => ensureCoreAgent(tx, record.id), ctx);
         const previous = (await conversation.agent(ctx)).model;
         const routed = this.routedModel(previous);
         if (previous?.provider !== routed.provider || previous.modelId !== routed.modelId)
@@ -819,8 +852,6 @@ export class Store {
     const h = this.harness(row);
     const source = await this.resolveAgent(row.id, String(body.from ?? 1));
     const agent = await source.c.agent(ctx);
-    const workspaceExtension = this.opened.get(row.id)?.extensions.playground;
-    if (!workspaceExtension) throw new ApiFault("unavailable", "Fleet Workspace extension is unavailable");
     const managedRole = this.catalog.prepare("SELECT role FROM proactive_agents WHERE sessionId=? AND agentId=?")
       .get(row.id, source.c.id as number) as { role: string } | undefined;
     const other = await h.createConversation(
@@ -831,7 +862,7 @@ export class Store {
           cwd: managedRole ? row.cwd : agent.cwd,
           thinkingLevel: agent.thinkingLevel,
           instructions: agent.instructions,
-          extensions: [CodingTools, workspaceExtension],
+          extensions: [CodingTools],
         },
       },
       ctx,
@@ -1049,10 +1080,7 @@ export class Store {
   async extensionsOf(row: SessionRow, c: Conversation): Promise<AgentExtensions> {
     const active = new Set((await c.agent(ctx)).extensions.map((e) => e.name));
     const checked = (await this.harness(row).snapshot(PromptChecklist, c.id, ctx))?.enabled ?? [PROMPTS[0].id];
-    const infos = [
-      { name: PLAYGROUND_INFO.id, title: PLAYGROUND_INFO.title, description: PLAYGROUND_INFO.description, packId: "fleet-workspace" },
-      ...ADDON_INFO.map((info) => ({ ...info, packId: "fleet-agent-safety" })),
-    ];
+    const infos = ADDON_INFO.map((info) => ({ ...info, packId: "fleet-agent-safety" }));
     return {
       builtIn: [...active].filter((name) => !infos.some((info) => info.name === name)),
       extensions: infos.map((info) => ({
@@ -1277,10 +1305,6 @@ export class Store {
   async startJob(row: SessionRow, h: Harness, c: Conversation, body: Record<string, unknown>) {
     const def = typeof body.job === "string" ? jobDef(body.job) : undefined;
     if (!def) throw invalid(`job must be one of ${JOB_DEFS.map((d) => d.id).join(", ")}`);
-    const pack = packById(def.packId);
-    const active = new Set((await c.agent(ctx)).extensions.map((extension) => extension.name));
-    if (!pack || !pack.components.extensions.every((extension) => active.has(extension.id)))
-      throw new ApiFault("conflict", `Enable the ${def.packId} pack in Extend before starting this job`);
     let input;
     try {
       input = resolveJobInput(def, body.input ?? {});

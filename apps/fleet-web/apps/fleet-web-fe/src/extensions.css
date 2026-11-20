@@ -1,92 +1,71 @@
-/* The Extensions tab: one card per custom harness extension. */
-
-.ext-card {
-  margin-top: 12px;
-  padding: 13px 14px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--line);
-  border-radius: 8px;
-  background: #202426;
-}
-.ext-card.on {
-  border-left-color: #6fcf97;
-}
-.ext-card.partial {
-  border-left-color: var(--warning);
-  border-left-style: dashed;
-}
-.ext-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.ext-head > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  min-width: 0;
-}
-.ext-head strong {
-  font-size: 16px;
-}
-.ext-head code {
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 16px;
-  color: var(--secondary);
-}
-.ext-card > p {
-  margin: 8px 0 0;
-  font-size: 16px;
-  line-height: 1.5;
-}
-.ext-prompts {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 10px 0 0;
-  border-top: 1px solid var(--line);
-  display: grid;
-  gap: 10px;
-}
-.ext-prompts.off {
-  opacity: 0.6;
-}
-.ext-prompts li {
-  display: grid;
-  gap: 4px;
-  font-size: 16px;
-}
-.ext-prompts label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-.ext-prompts code {
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 16px;
-}
-.ext-prompts li > span {
-  padding-left: 26px;
-  color: var(--secondary);
-  line-height: 1.45;
-}
-.ext-prompts details {
-  padding-left: 26px;
-}
-.ext-prompts summary {
-  cursor: pointer;
-  color: var(--accent);
-}
-.ext-prompts pre {
-  max-height: 260px;
-  overflow: auto;
-  margin: 6px 0 0;
-  padding: 9px;
-  white-space: pre-wrap;
-  background: #141718;
-  border-radius: 6px;
-  font-size: 16px;
+/* Extend separates the always-on core from optional, scope-aware packs. */
+.extensions-panel { display: grid; gap: 22px; min-width: 0; }
+.extensions-panel > .panel-heading { margin-bottom: 0; }
+.ext-core, .ext-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.ext-core { background: #ffffff03; }
+.ext-core p, .ext-description { margin: 10px 0 0; color: var(--secondary); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.ext-core ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.ext-core li, .ext-badge { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--secondary); font-size: 12px; }
+.ext-section { display: grid; gap: 12px; min-width: 0; }
+.ext-section > .hint { margin: 0; line-height: 1.5; }
+.ext-section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ext-section-heading h3 { margin: 0; font-size: 15px; }
+.ext-section-heading > :last-child:not(h3) { margin-left: auto; }
+.ext-pack-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 14px; align-items: start; min-width: 0; }
+.ext-pack.on { border-color: #ffffff38; }
+.ext-pack.partial { border-color: #ffffff38; border-style: dashed; }
+.ext-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ext-identity { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.ext-head strong { font-size: 15px; overflow-wrap: anywhere; }
+.ext-head code, .ext-capabilities code { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--secondary); overflow-wrap: anywhere; }
+.ext-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ext-status { color: var(--secondary); font-size: 12px; }
+.ext-core .ext-status { color: var(--accent); }
+.ext-status.partial { text-decoration: underline dotted; text-underline-offset: 4px; }
+.ext-pack > .hint { margin: 10px 0 0; font-size: 12px; line-height: 1.5; }
+.ext-member-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; color: var(--secondary); font-size: 12px; }
+.ext-enable-all { min-height: 32px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
+.ext-enable-all:hover:not(:disabled) { background: #ffffff0a; color: inherit; border-color: #ffffff50; }
+.ext-members { margin-top: 8px; border-top: 1px solid var(--line); }
+.ext-member { min-width: 0; padding: 14px 0; }
+.ext-member + .ext-member { border-top: 1px solid var(--line); }
+.ext-member:last-child { padding-bottom: 0; }
+.ext-card > .ext-member:first-child { padding-top: 0; }
+.ext-member .ext-description { margin-top: 6px; font-size: 13px; }
+.extensions-panel .switch { display: flex; flex: 0 0 40px; align-items: center; width: 40px; height: 24px; min-height: 24px; padding: 3px; border-radius: 20px; border: 1px solid #ffffff28; background: #ffffff12; cursor: pointer; }
+.extensions-panel .switch > span { width: 16px; height: 16px; border-radius: 50%; background: #b3b8b5; }
+.extensions-panel .switch.on { background: var(--accent); border-color: transparent; }
+.extensions-panel .switch.on > span { background: #101a14; }
+.extensions-panel .switch.partial { justify-content: center; background: #ffffff24; border-color: #ffffff45; }
+.extensions-panel .switch.partial > span { width: 14px; height: 3px; border-radius: 2px; background: #e4e8e5; }
+.extensions-panel button:disabled { opacity: .5; cursor: not-allowed; }
+.extensions-panel button:focus-visible, .extensions-panel input:focus-visible, .extensions-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.ext-capabilities { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ext-capabilities h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--secondary); }
+.ext-capabilities ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ext-capabilities li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.ext-capabilities strong { font-size: 13px; overflow-wrap: anywhere; }
+.ext-capabilities p { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 1.5; color: var(--secondary); overflow-wrap: anywhere; }
+.ext-notice { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.ext-notice p { margin: 0 0 10px; font-size: 13px; overflow-wrap: anywhere; }
+.ext-prompts { display: grid; gap: 12px; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); list-style: none; }
+.ext-prompts.off { color: var(--secondary); }
+.ext-prompts li { display: grid; gap: 5px; min-width: 0; font-size: 13px; }
+.ext-prompts label { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+.ext-prompts input { accent-color: var(--accent); flex-shrink: 0; }
+.ext-prompts code { font-family: "IBM Plex Mono", monospace; font-size: 12px; overflow-wrap: anywhere; }
+.ext-prompts li > span { padding-left: 25px; color: var(--secondary); line-height: 1.5; }
+.ext-prompts details { min-width: 0; padding-left: 25px; }
+.ext-prompts summary { width: fit-content; cursor: pointer; color: var(--secondary); padding: 4px 0; }
+.ext-prompts pre { max-height: 260px; overflow: auto; margin: 6px 0 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: #00000035; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .extensions-panel { gap: 18px; }
+  .ext-core, .ext-card { padding: 13px; border-radius: 9px; }
+  .ext-pack-grid { grid-template-columns: minmax(0, 1fr); }
+  .ext-head { gap: 8px; }
+  .ext-prompts details, .ext-prompts li > span { padding-left: 0; }
+  .extensions-panel .switch { position: relative; }
+  .extensions-panel .switch::before { content: ""; position: absolute; inset: -10px -2px; }
 }
 
 /* Tools tab: tools the agent's tool filter removes (read only) fade out. */

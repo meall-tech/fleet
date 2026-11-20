@@ -68,7 +68,7 @@ The review card is another pack-owned Web Component, `fleet-proactive-review`, s
 
 ## Declared components
 
-The current manifest is version `1.0.1`, core-scoped, with no `requires` dependencies:
+The current manifest is version `1.0.2`, core-scoped, with no `requires` dependencies:
 
 | Group | Declared components |
 |---|---|

@@ -1,8 +1,9 @@
 // Slash commands. Anything that is not a known command goes to the agent as text, as in pi.
 import type { SlashCommand } from "@earendil-works/pi-tui";
-import { THINKING_LEVELS, type ThinkingLevel } from "../../fleet-sdk/src/api.ts";
+import { THINKING_LEVELS, type AgentExtensions, type HarnessExtensionInfo, type ThinkingLevel } from "../../fleet-sdk/src/api.ts";
 import type { App } from "./app.ts";
 import type { JobDef } from "../../fleet-sdk/src/jobs.ts";
+import type { InstalledPack } from "../../fleet-sdk/src/packs.ts";
 import { Panel, pickAgent, pickDevice, pickModel, pickSession } from "./pickers.ts";
 import { c } from "./theme.ts";
 
@@ -44,6 +45,28 @@ const KEYS: [string, string][] = [
   ["ctrl+c", "clear input, or exit when empty"],
   ["ctrl+d", "exit"],
 ];
+
+function extensionOwner(extension: HarnessExtensionInfo, packs: readonly InstalledPack[]) {
+  return packs.find((pack) => extension.packId
+    ? pack.id === extension.packId
+    : pack.components.extensions.some((member) => member.id === extension.name));
+}
+
+function extensionLines(extension: HarnessExtensionInfo) {
+  const lines = [
+    `    ${extension.enabled ? c.secondary("● on") : c.muted("○ off")} ${c.bold(extension.title)} (${extension.name})`,
+    `      ${extension.description}`,
+  ];
+  if (extension.prompts)
+    lines.push(c.muted(`      Prompts: ${extension.prompts.filter((prompt) => prompt.enabled).length}/${extension.prompts.length} selected`));
+  return lines;
+}
+
+function jobAvailable(job: JobDef, packs: readonly InstalledPack[], state?: AgentExtensions) {
+  if (!job.packId) return true;
+  const pack = packs.find((item) => item.id === job.packId);
+  return pack?.activation === "core" ? !!pack.active : !!state?.packs.find((item) => item.id === job.packId)?.active;
+}
 
 /** Returns false when `text` is not a command, so the caller sends it to the agent. */
 export async function runCommand(app: App, text: string): Promise<boolean> {
@@ -138,19 +161,28 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
           }
           return;
         }
-        const lines = [c.bold(c.accent("Packs")), ""];
+        const lines = [c.bold(c.accent("Packs")), c.muted("Core tools stay available independently of packs."), ""];
+        if (!packs.length) lines.push(c.muted("No optional packs installed."));
         for (const pack of packs) {
           const agent = state?.packs.find((item) => item.id === pack.id);
+          const members = state?.extensions.filter((extension) => extensionOwner(extension, packs)?.id === pack.id) ?? [];
           const status = pack.activation === "core"
             ? pack.active ? c.secondary("● core active") : c.muted("○ core inactive")
-            : agent?.active ? c.secondary("● agent active") : agent?.partial ? c.warn("◐ partial") : c.muted("○ agent inactive");
+            : !state ? c.muted("○ choose agent") : agent?.active ? c.secondary("● agent active") : agent?.partial ? c.warn("◐ partial") : c.muted("○ agent inactive");
           lines.push(`${status} ${c.bold(pack.title)} v${pack.version} (${pack.id})${pack.builtIn ? " · built in" : ""}`);
           lines.push(`  ${pack.description}`);
+          if (members.length) {
+            lines.push(c.muted(`  Extensions · ${members.filter((extension) => extension.enabled).length}/${members.length} enabled on this agent`));
+            for (const extension of members) lines.push(...extensionLines(extension));
+          }
           if (pack.requires?.length) lines.push(`  Requires: ${pack.requires.join(", ")}`);
-          for (const [kind, entries] of Object.entries(pack.components))
-            if (entries.length) lines.push(`  ${kind}: ${entries.map((item) => item.title).join(", ")}`);
+          for (const [kind, entries] of Object.entries(pack.components)) {
+            const declared = kind === "extensions" ? entries.filter((entry) => !members.some((member) => member.name === entry.id)) : entries;
+            if (declared.length) lines.push(`  ${kind}: ${declared.map((item) => item.title).join(", ")}`);
+          }
+          lines.push("");
         }
-        lines.push("", c.muted("/packs enable|disable <pack-id> · esc close"));
+        lines.push(c.muted("/packs enable|disable <pack-id> · /extend enable|disable <extension-name> · esc close"));
         app.overlay(new Panel(() => lines, () => app.closeOverlay()));
       });
       break;
@@ -172,12 +204,24 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
           app.flash(`${name}: ${action === "enable" ? "enabled" : "disabled"}`);
           return;
         }
-        const lines = [c.bold(c.accent("Individual extensions")), ""];
-        if (!state.extensions.length) lines.push(c.muted("No configurable extensions."));
-        for (const extension of state.extensions)
-          lines.push(`${extension.enabled ? c.secondary("● on") : c.muted("○ off")} ${c.bold(extension.title)} (${extension.name})`, `  ${extension.description}`);
-        if (state.builtIn.length) lines.push("", `Built in: ${state.builtIn.join(", ")}`);
-        lines.push("", c.muted("/extend enable|disable <extension-name> · esc close"));
+        const packs = await app.client.packs();
+        const lines = [c.bold(c.accent("Extensions")), c.muted("Core tools · always available. /tools shows the full tool list."), ""];
+        for (const pack of packs) {
+          const members = state.extensions.filter((extension) => extensionOwner(extension, packs)?.id === pack.id);
+          if (!members.length) continue;
+          lines.push(`${c.bold(pack.title)} · ${members.filter((extension) => extension.enabled).length}/${members.length} enabled`);
+          for (const extension of members) lines.push(...extensionLines(extension));
+          lines.push("");
+        }
+        const standalone = state.extensions.filter((extension) => !extensionOwner(extension, packs));
+        if (standalone.length) {
+          lines.push(c.bold("Standalone extensions"));
+          for (const extension of standalone) lines.push(...extensionLines(extension));
+          lines.push("");
+        }
+        if (!state.extensions.length) lines.push(c.muted("No optional agent extensions."));
+        if (state.builtIn.length) lines.push(c.muted(`Managed runtime: ${state.builtIn.join(", ")}`));
+        lines.push("", c.muted("/extend enable|disable <extension-name> · /packs enable|disable <pack-id> · esc close"));
         app.overlay(new Panel(() => lines, () => app.closeOverlay()));
       });
       break;
@@ -215,9 +259,6 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         const [id, ...assignments] = parts;
         const job = jobs?.find((x) => x.id === id);
         if (!job) return app.flash(jobs?.length ? `Unknown job: ${id}` : "No job catalog exists on this device.", true), true;
-        const packState = (await handle.extensions()).packs.find((pack) => pack.id === job.packId);
-        if (!packState?.active)
-          return app.flash(`Activate ${job.packId} first: /packs enable ${job.packId}`, true), true;
         const input: Record<string, string | number> = {};
         for (const spec of job.inputs) input[spec.name] = spec.default as string | number;
         for (const item of assignments) {
@@ -239,10 +280,14 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         if (action) return app.flash("Usage: /jobs [run <id> [name=value ...]]", true), true;
         const lines = [c.bold(c.accent("Jobs")), ""];
         if (!jobs?.length) lines.push(c.muted("No job catalog exists on this device."));
-        const state = handle ? await handle.extensions() : undefined;
+        const needsPackState = jobs?.some((job) => job.packId);
+        const [packs, state] = needsPackState
+          ? await Promise.all([app.client.packs(), handle?.extensions()])
+          : [[], undefined] as const;
         for (const job of jobs ?? []) {
-          const active = state?.packs.find((pack) => pack.id === job.packId)?.active;
-          lines.push(`${c.bold(job.title)} (${job.id}) · ${active ? c.secondary("active") : c.muted(`enable ${job.packId}`)}`, `  ${job.summary}`);
+          const active = jobAvailable(job, packs, state);
+          const status = !job.packId ? c.secondary("core · always available") : active ? c.secondary("active") : c.muted(`enable ${job.packId}`);
+          lines.push(`${c.bold(job.title)} (${job.id}) · ${status}`, `  ${job.summary}`);
           for (const input of job.inputs) lines.push(`  ${input.name}: ${input.type}, default ${String(input.default)} — ${input.description}`);
         }
         lines.push("", c.muted("/jobs run <id> [name=value ...] · esc close"));

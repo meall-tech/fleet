@@ -65,10 +65,9 @@ const activePacks = computed(() => {
         pack.components.extensions.every((extension) => selectedExtensions.has(extension.id)),
   );
 });
-const activeUi = computed(() => new Set(activePacks.value.flatMap((pack) => pack.components.ui.map((item) => item.id))));
 const runtimePanels = computed(() => activePacks.value.flatMap((pack) =>
   pack.runtime?.uiEntry ? pack.components.ui
-    .filter((component) => component.id !== "shared-state" && !component.transcriptOnly)
+    .filter((component) => !component.transcriptOnly)
     .map((component) => ({ pack, component, id: `pack:${pack.id}:${component.id}` })) : [],
 ));
 const visibleRuntimePanels = computed(() => runtimePanels.value.filter((panel) => panel.id === ui.tab));
@@ -91,7 +90,7 @@ watch(
 );
 const tabs = computed(() => [
   { id: "session", label: "Session", icon: FolderOpen },
-  ...(activeUi.value.has("shared-state") ? [{ id: "state", label: "State", icon: Braces }] : []),
+  ...(device.value?.info?.capabilities.includes("docs") ? [{ id: "state", label: "State", icon: Braces }] : []),
   ...runtimePanels.value
     .filter(({ pack, component }) => panelTag(pack.id, component.id))
     .map(({ component, id }) => ({ id, label: component.title, icon: Puzzle })),
@@ -235,6 +234,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           :id="`inspector-tab-${t.id}`"
           :key="t.id"
           role="tab"
+          :aria-label="t.label"
           aria-controls="inspector-panel"
           :aria-selected="ui.tab === t.id"
           :class="{ active: ui.tab === t.id }"

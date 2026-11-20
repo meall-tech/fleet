@@ -10,21 +10,20 @@ A job run is itself a task. Its task state and its workflow status answer differ
 |---|---|---|
 | Live task graph | Running/waiting tasks, owners, background flags, child conversations, abort state | Session `/tasks?status=live` or session SSE |
 | Recent task outcomes | Terminal runtime outcomes | Session `/tasks?status=terminal&limit=20` |
-| Job run record | Input, phases/steps, approval, result/error and timestamps | Agent `/docs/demo.job-runs` or Workspace `check_durable_job` |
+| Job run record | Input, phases/steps, approval, result/error and timestamps | Agent `/docs/demo.job-runs` or core `check_durable_job` |
 | Recovery inspection | Runtime recovery diagnostics | Session `/inspect` |
 
 Task IDs are numeric and session-scoped. Keep the session UUID and owning agent ID with a saved job task ID. The job document's `items` is keyed by task ID; `run` is a separate counter per job **within one conversation**, not a global run identifier.
 
 A live node includes `id`, `kind`, `conversationId`, optional owner task, `background`, state/phase, child conversation IDs and optional label/call ID. `busy` reflects foreground work; an agent can be not busy while background jobs run.
 
-## Job start paths and activation gate
+## Job start paths
 
-1. List definitions with `GET .../agents/:a/jobs` or Workspace `list_durable_jobs`.
-2. Ensure `fleet-workspace` is active on the owning agent.
-3. Start with the job ID and input object.
-4. Save `{taskId}` and watch its job record, not just the chat answer.
+1. List definitions with `GET .../agents/:a/jobs`, TUI `/jobs`, or `list_durable_jobs`.
+2. Start with the job ID and input object.
+3. Save `{taskId}` and watch its job record, not just the chat answer.
 
-Workspace is selected on new Main/API-created agents. Persisted agents keep prior choices. Definitions remain listable when disabled, but a direct start returns `409 conflict` unless all extensions in the owning pack are selected.
+The built-in jobs are core capabilities. They require no optional pack or extension selection, including on persisted agents. `JobDef.packId` is optional; absent means core. A present ID identifies an optional owning pack whose activation requirements apply to that job.
 
 ### Run a job in the Web UI
 
@@ -65,7 +64,7 @@ Direct starts create a transcript marker and a conversation-owned background run
 
 A chat answer saying a job was started is not the final workflow result. Use `check_durable_job {task_id}` or its document to inspect completion.
 
-### Workspace tools
+### Core tools
 
 - `list_durable_jobs`: definitions, phases, defaults/limits, approval requirements, result paths and recent run IDs.
 - `run_durable_job` / `check_durable_job`: start and inspect workflows. Check accepts `task_id`, `job` for its latest run, or neither for recent runs.
@@ -74,9 +73,8 @@ A chat answer saying a job was started is not the final workflow result. Use `ch
 - `start_session`: independent session on this device, with a stable tool-call receipt and optional deduplicated first prompt. Relative cwd uses the calling agent's cwd.
 - `subagent`: child conversation owned by the delegating tool task.
 - `handoff`: fresh model context with a note; stored transcript remains.
-- `ping_on_call_engineer`: simulated page/acknowledgement, no external pager. Unsafe to replay and limited to one recorded page per agent.
 
-Disabling Workspace removes its model-facing tools and blocks new direct starts. It is not a cancellation or history deletion operation.
+These tools do not depend on optional extension switches. Read-only filtering and managed-agent tool restrictions can narrow the tools offered to a model; direct state/job APIs are separate. Changing optional extensions neither cancels running work nor deletes history.
 
 ## Built-in job definitions
 

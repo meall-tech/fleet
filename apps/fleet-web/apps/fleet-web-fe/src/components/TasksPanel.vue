@@ -15,17 +15,21 @@ import {
 import type { TaskNode, TaskOutcome } from "@sdk/api";
 import { jobRunDone } from "@sdk/jobs";
 import { message } from "../client/hub";
+import { devicePacks } from "../client/packRuntime";
 import { agentHandle, detail, device, sessionHandle, tasks } from "../client/store";
 import { decide, jobDef, jobDefs, jobRuns, openAgent, pending, revealRun, startJob } from "../client/jobs";
 
-const packEnabled = (id: string) => {
-  const manifest = device.value?.info?.packs?.find((pack) => pack.id === id);
+const packEnabled = (id?: string) => {
+  if (!id) return true;
+  const manifest = devicePacks(device.value?.id).find((pack) => pack.id === id);
+  if (!manifest) return false;
+  if (manifest.activation === "core") return manifest.active === true;
   const selected = new Set(detail.value?.extensions ?? []);
-  return !!manifest && manifest.components.extensions.length > 0 &&
+  return manifest.components.extensions.length > 0 &&
     manifest.components.extensions.every((extension) => selected.has(extension.id));
 };
 const hasDurableJobsUi = computed(() =>
-  device.value?.info?.packs?.some((pack) => pack.components.ui.some((item) => item.id === "durable-jobs")) ?? false,
+  device.value?.info?.capabilities.includes("jobs") === true || jobDefs.value.length > 0,
 );
 const error = ref("");
 const stopping = ref(false);

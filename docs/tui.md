@@ -100,23 +100,22 @@ Commands are case-sensitive. Unknown slash-prefixed text goes to the agent as or
 
 | Command | Action |
 |---|---|
-| `/packs [enable|disable <pack-id>]` | List packs or change activation |
-| `/extend [enable|disable <extension-name>]` | List/toggle individual agent extensions |
+| `/packs [enable|disable <pack-id>]` | List packs with grouped members or change group activation |
+| `/extend [enable|disable <extension-name>]` | List extensions under their owning packs or toggle one member |
 | `/jobs [run <id> [name=value ...]]` | List the device's job catalog or start a job |
 | `/proactive [enable|disable|status]` | Inspect/control the active Proactive pack's watcher |
 
-`/packs` activates core packs device-wide and agent bundles only for the selected agent. The TUI does not install ZIPs. `/extend` can leave a bundle partial; it is not the same as enabling/disabling the whole bundle. See [Extensions](extensions.md) and [pack trust](packs.md#security-trust-and-limitations).
+`/packs` activates installed core packs device-wide and optional agent packs only for the selected agent. The TUI does not install ZIPs. Both `/packs` and `/extend` show grouped membership. An agent pack switch changes every member; an individual switch changes only that extension. All enabled is active, some enabled is partial, and none enabled is inactive. Core capabilities have no optional switches. See [Extensions](extensions.md) and [pack trust](packs.md#security-trust-and-limitations).
 
-For example, inspect the catalog before choosing a job:
+Core jobs need no pack activation. Inspect the catalog before choosing a job:
 
 ```text
-/packs enable fleet-workspace
 /jobs
 /jobs run workspace-snapshot
 /tasks
 ```
 
-Job inputs use whitespace-separated `name=value` assignments. Integer inputs must be integers; unknown input names are rejected. Defaults come from the catalog. The owning agent pack must be active.
+Job inputs use whitespace-separated `name=value` assignments. Integer inputs must be integers; unknown input names are rejected. Defaults come from the catalog. A definition without `packId` is core; one with `packId` follows its optional owning pack's activation requirements.
 
 Jobs persist on the core after the TUI exits. `/jobs` uses the core's advertised job catalog, not every job record in every pack manifest. Proactive's `ops.deploy` is an internal incident workflow, not a `/jobs run` catalog entry.
 

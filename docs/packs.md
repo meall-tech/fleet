@@ -1,6 +1,6 @@
 # Packs
 
-Packs add capabilities to Fleet. An installable pack is a ZIP with a root `fleet-pack.json`, an optional backend module, and an optional browser module. You do not need to rebuild Fleet Web to load a pack UI.
+Packs add optional capabilities to Fleet. App State, durable jobs, history search, orchestration and coding tools are core capabilities; they need no pack activation. An installable pack is a ZIP with a root `fleet-pack.json`, an optional backend module, and an optional browser module.
 
 Start here to install or operate a pack. To write one, use [Pack development](pack-development.md). For a larger example, see [Proactive Ops](proactive-ops-example.md).
 
@@ -26,15 +26,14 @@ Activation imports the backend entry, calls `register(host)`, enables its router
 
 | Scope | Applies to | Control |
 |---|---|---|
-| `core` | The whole core; backend routes and browser modules | Core pack activate/deactivate commands or the Web UI's Extend panel |
-| `agent` | One agent's extension selection | Extend panel, TUI `/packs`, or agent pack API |
+| `core` | The whole core; backend routes and browser modules | Core pack activate/deactivate commands, TUI `/packs`, or the Web UI's Extend panel |
+| `agent` | One agent's optional extension selection | Extend panel, TUI `/packs` or `/extend`, or agent pack API |
 
-ZIP installation supports **core scope only**. Agent packs are built-in bundles:
+ZIP installation supports **core scope only**. The built-in **Fleet Agent Safety** pack (`fleet-agent-safety`) is agent-scoped and opt-in. It groups `system-prompts` guidance and `jev-damage-control` shell review; either can be enabled independently.
 
-- **Fleet Workspace** (`fleet-workspace`): enabled by default for new agents. Adds App State, durable-job, history, simulated escalation, and orchestration tools through `playground`.
-- **Fleet Agent Safety** (`fleet-agent-safety`): opt-in prompt guidance and Jev shell review. Its two extensions can be enabled independently.
+Extend nests optional extensions under their owning pack. `/packs` and `/extend` show the same membership. The agent pack switch enables or disables every member; an individual switch changes only that extension. State is `active` when all members are enabled, `partial` when some are enabled, and inactive when none are enabled.
 
-Agent bundle state is `active` when all members are enabled, `partial` when only some are enabled, and inactive when none are enabled. Disabling Workspace removes its agent tools, not the Fleet-owned Tasks panel. See [Extensions](extensions.md).
+Installed core pack activation remains device-wide. It starts or stops backend/UI integration, not every agent's optional extension selection. Core jobs and Fleet-owned Tasks/App State stay available regardless of these switches. See [Extensions](extensions.md).
 
 ## Dependencies and activation lifecycle
 
@@ -76,6 +75,8 @@ Refresh open browser tabs after deactivation or replacement: already imported Ja
 Components have `id`, `title`, and `description`. UI metadata can add `element`, `entryKinds`, and `transcriptOnly`. Job metadata adds numeric `version`, `phases`, `inputs`, and `approval`.
 
 These arrays advertise capabilities; they do not register implementations. Install-time validation checks the top-level shape, array groups, dependency IDs, and declared entry files, not every component record or the module's behavior. See the [authoring contracts](pack-development.md#backend-entry-contract).
+
+The core job catalog uses `JobDef`, not just manifest component metadata. `JobDef.packId` is optional: absent means a core job with no pack activation prerequisite. A present ID identifies the owning optional pack.
 
 ## Runtime integrations
 

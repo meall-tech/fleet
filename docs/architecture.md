@@ -85,7 +85,7 @@ Default model selection is `anthropic/claude-sonnet-5.5` for OpenRouter, `gpt-5.
 
 ## Pack boundary
 
-Built-in **agent packs** select conversation extensions. New Main/API-created agents include `fleet-workspace`; existing agents retain their saved choices. Forks inherit the source selection. `fleet-agent-safety` is opt-in.
+State, durable jobs, history and orchestration are always core capabilities, not optional pack members. Device capabilities and the job catalog advertise core support. Built-in **agent packs** group optional conversation extensions: `fleet-agent-safety` offers prompt guidance and Jev shell review. Forks inherit optional selections; individual switches can leave a group partial.
 
 Installed **core packs** run backend code in the Fleet process and may provide routes, UI assets and Web Components. Installation does not activate code. Explicit activation loads it, and active roots are restored after restart. See [Packs](packs.md) and [Security](security.md).
 

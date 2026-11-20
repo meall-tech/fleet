@@ -84,7 +84,7 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     assert.equal(reviewer.kind, "root");
     const detail = await client.agent(s1.id, "reviewer").get();
     assert.ok(detail.tools.some((tool) => tool.name === "bash"));
-    assert.equal((await client.agent(s1.id, "reviewer").extensions()).packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
+    assert.ok(detail.tools.some((tool) => tool.name === "read_state" && tool.offered));
     assert.equal(detail.config.model?.modelId, "echo");
     const config = await client.agent(s1.id, "reviewer").configure({ thinkingLevel: "high", instructions: "Be brief." });
     assert.equal(config.thinkingLevel, "high");
@@ -93,13 +93,13 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     const agents = await client.session(s1.id).agents();
     assert.deepEqual(agents.map((a) => a.name).sort(), ["Lead", "branch", "reviewer"]);
 
-    // Fleet Workspace is active by default on the root agent and agents created from it.
+    // Core capabilities are built in, not a switchable Workspace pack.
     const before = await main.extensions();
-    assert.equal(before.packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
+    assert.deepEqual(before.builtIn, ["coding-tools"]);
+    assert.deepEqual(before.extensions.map((extension) => extension.name), ["system-prompts", "jev-damage-control"]);
     assert.equal((await main.get()).tools.some((tool) => tool.name === "read_state"), true);
-    assert.equal((await client.device()).packs?.some((pack) => pack.id === "fleet-workspace"), true);
+    assert.equal((await client.device()).packs?.some((pack) => pack.id === "fleet-workspace"), false);
     const both = await main.setPack("fleet-agent-safety", true);
-    assert.equal(both.packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
     assert.equal(both.packs.find((pack) => pack.id === "fleet-agent-safety")?.active, true);
     const enabled = (result: typeof both, name: string) => result.extensions.find((extension) => extension.name === name)?.enabled;
     assert.equal(enabled(both, "system-prompts"), true);
@@ -116,7 +116,8 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     assert.equal(safetyOff.packs.find((pack) => pack.id === "fleet-agent-safety")?.active, false);
     assert.equal(safetyOff.extensions.find((extension) => extension.name === "system-prompts")?.enabled, false);
     assert.equal(safetyOff.extensions.find((extension) => extension.name === "jev-damage-control")?.enabled, false);
-    assert.equal(safetyOff.packs.find((pack) => pack.id === "fleet-workspace")?.active, true);
+    assert.ok((await main.get()).tools.some((tool) => tool.name === "read_state" && tool.offered));
+    assert.ok((await main.jobs()).every((job) => job.packId === undefined));
     // Durable jobs: definitions on the device, a run started by a client, then one started by the agent's tool.
     assert.deepEqual((await main.jobs()).map((j) => j.id), ["workspace-snapshot", "release-check", "change-watch"]);
     const runs = async () => (await main.doc<JobRunsDoc>("demo.job-runs")).value.items;
@@ -156,16 +157,12 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     assert.ok(searched, "search_history result");
     assert.match(JSON.stringify(searched!.model), /run_durable_job/);
 
-    // ping_on_call_engineer pages once per agent.
-    assert.equal((await main.send("page: checkout is failing", "followUp", "page-1", 20000)).status, "done");
-    await main.send("page: again", "followUp", "page-2", 20000);
-    const pages = (await main.entries({ scope: "all" })).items.filter((e) => e.kind === "pi.tool-result" && JSON.stringify(e.model).includes("ping_on_call_engineer"));
-    assert.equal(pages.length, 2);
-    assert.match(JSON.stringify(pages.find((e) => e.id === Math.max(...pages.map((p) => p.id)))!.model), /works once per agent/);
-
-    const disabled = await main.setPack("fleet-workspace", false);
-    assert.equal(disabled.packs.find((pack) => pack.id === "fleet-workspace")?.active, false);
-    await assert.rejects(() => main.startJob("workspace-snapshot"), (e: DpiError) => e.code === "conflict");
+    // There is no simulated notification tool, and core cannot be disabled through optional APIs.
+    assert.ok(!(await main.get()).tools.some((tool) => tool.name === "ping_on_call_engineer" || tool.name === "ping_user"));
+    const page = await main.send("page: checkout is failing", "followUp", "page-1", 20000);
+    assert.equal(page.status === "done" && page.answer.text, "Echo: page: checkout is failing");
+    await assert.rejects(() => main.setPack("fleet-workspace", false), (e: DpiError) => e.code === "invalid");
+    await assert.rejects(() => main.setExtension({ name: "coding-tools", enabled: false }), (e: DpiError) => e.code === "invalid");
     // Compaction thresholds per session.
     const compaction = await client.request<{ reserveTokens: number }>("PATCH", `/v1/sessions/${s1.id}/compaction`, { reserveTokens: 20000 });
     assert.equal(compaction.reserveTokens, 20000);

@@ -17,6 +17,7 @@ import {
   type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { JobRuns, jobDef, resolveJobInput, type Jobs } from "./jobs.js";
 import { searchHistory } from "./history.js";
 
@@ -33,15 +34,6 @@ const Receipt = defineDoc<{ applied: boolean; result: string }>({
   version: 1,
   scope: "task",
   initial: () => ({ applied: false, result: "" }),
-});
-/** ping_on_call_engineer pages once per agent; this records the page. */
-const Pager = defineDoc<{ paged: boolean; at: number; page: string; summary: string }>({
-  kind: "demo.pager",
-  version: 1,
-  scope: "conversation",
-  history: "latest",
-  fork: "initial",
-  initial: () => ({ paged: false, at: 0, page: "", summary: "" }),
 });
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -100,7 +92,8 @@ export type SpawnSession = (input: {
   prompt?: string;
 }) => Promise<{ session: SessionSummary; submissionId?: number }>;
 
-export function createPlayground(shared: SharedState, sessionId: string, spawn: SpawnSession, jobs: Jobs) {
+/** Fleet's essential capabilities share the non-switchable CodingTools runtime identity. */
+export function createCoreTools(shared: SharedState, sessionId: string, spawn: SpawnSession, jobs: Jobs) {
   const readAppState = defineTool({
     name: "read_state",
     description:
@@ -354,43 +347,6 @@ export function createPlayground(shared: SharedState, sessionId: string, spawn: 
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     },
   });
-  // No replay policy: the default `unsafe` means a crash mid-call returns an interrupted result and never pages twice.
-  const pingOnCall = defineTool({
-    name: "ping_on_call_engineer",
-    description:
-      "Page the human on-call engineer with a short summary. A real side effect: it is not replay-safe, so a crash returns an interrupted result instead of paging again, and it works once per agent. Only use it when the user asks you to page someone.",
-    parameters: Type.Object({
-      summary: Type.String({ description: "What the engineer needs to know, one or two sentences." }),
-      severity: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("high"), Type.Literal("critical")])),
-    }),
-    execute: async (args, api, ctx) => {
-      const prior = await api.snapshot(Pager, api.conversationId, ctx);
-      if (prior?.paged)
-        throw Error(
-          `Already paged at ${new Date(prior.at).toISOString()} (${prior.page}). ping_on_call_engineer works once per agent.`,
-        );
-      const severity = args.severity ?? "high";
-      const page = `PG-${String(api.taskId).padStart(4, "0")}`;
-      api.output("Dialing the on-call engineer…\n");
-      await pause(1500);
-      await api.commit(async (tx) => {
-        const pager = await tx.doc(Pager, api.conversationId);
-        if (pager.paged) throw Error(`Already paged (${pager.page}).`);
-        Object.assign(pager, { paged: true, at: Date.now(), page, summary: args.summary.slice(0, 300) });
-      }, ctx);
-      api.output(`Paged on-call, ${severity} severity: ${page}\nWaiting for acknowledgement…\n`);
-      await pause(1500);
-      api.output("Acknowledged.\n");
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Paged the on-call engineer (${page}, ${severity}). They acknowledged. Do not page again for this.`,
-          },
-        ],
-      };
-    },
-  });
   const subagent = defineTool({
     name: "subagent",
     description:
@@ -484,25 +440,26 @@ export function createPlayground(shared: SharedState, sessionId: string, spawn: 
     }),
   });
   return defineExtension({
-    name: "playground",
-    tasks: jobs.tasks,
+    ...CodingTools,
+    tasks: [...(CodingTools.tasks ?? []), ...jobs.tasks],
     tools: [
+      ...(CodingTools.tools ?? []),
       readAppState,
       updateState,
       listJobs,
       runJob,
       checkJob,
       searchHistoryTool,
-      pingOnCall,
       subagent,
       startSession,
       handoff,
     ],
     sections: [
+      ...(CodingTools.sections ?? []),
       section(
-        "playground",
+        "fleet-core",
         () =>
-          `You are a concise coding agent in the Durable Pi playground. Explain only what matters. Use only the tools you are offered; read only agents get no tools that write. Use read_state to inspect App State and update_state to create, update, delete, or increment any field. App State is shared across all agents, sessions, conversations and forks in this demo. It survives browser closure, interrupted agents, and backend restarts. Forks use the current shared object rather than a historical copy. Read before writing because other agents and humans can change it. Use only read_state and update_state for this object, never inspect or edit its database files. App State is a flexible JSON object: numbers, booleans, strings, arrays, nested objects, and null all render as live controls in the UI. Read before editing. Use list_durable_jobs and run_durable_job to run a repeatable durable job (a named workflow with checkpointed phases) when asked; pass only the inputs list_durable_jobs documents. Runs continue in the background: check them with check_durable_job, and wait only when asked. Use search_history to look back at earlier messages, tool calls or entries by number, including what came before a reset, handoff or compaction. Use ping_on_call_engineer only when asked to page someone; it works once. Use subagent only when explicitly asked to delegate. Use start_session only when asked to start a new session; it runs on its own. Never claim an action happened without using its tool. Background runs finish independently; do not wait in bash. A browser disconnect does not stop your work.`,
+          `You are a concise coding agent in Fleet. Explain only what matters. Use only the tools you are offered; read only agents get no tools that write. Use read_state to inspect App State and update_state to create, update, delete, or increment any field. App State is shared across all agents, sessions, conversations and forks on this device. It survives browser closure, interrupted agents, and backend restarts. Forks use the current shared object rather than a historical copy. Read before writing because other agents and humans can change it. Use only read_state and update_state for this object, never inspect or edit its database files. App State is a flexible JSON object: numbers, booleans, strings, arrays, nested objects, and null all render as live controls in the UI. Read before editing. Use list_durable_jobs and run_durable_job to run a repeatable durable job (a named workflow with checkpointed phases) when asked; pass only the inputs list_durable_jobs documents. Runs continue in the background: check them with check_durable_job, and wait only when asked. Use search_history to look back at earlier messages, tool calls or entries by number, including what came before a reset, handoff or compaction. Use subagent only when explicitly asked to delegate. Use start_session only when asked to start a new session; it runs on its own. Never claim an action happened without using its tool. Background runs finish independently; do not wait in bash. A browser disconnect does not stop your work.`,
         { tag: false },
       ),
     ],

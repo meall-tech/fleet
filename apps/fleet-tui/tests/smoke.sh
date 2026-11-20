@@ -64,19 +64,7 @@ if [ "$TARGET" = "faux" ]; then
   wait_for "Fleet Proactive Ops: core activated" 10
   pass "core pack activation and dependency-safe toggles"
   sleep 0.3
-  send "/packs"
-  wait_for "Fleet Workspace" 10
-  wait_for "fleet-workspace" 5
-  tmux send-keys -t "$S" Escape
-  sleep 0.3
-  send "/packs enable fleet-workspace"
-  sleep 1
-  send "/packs"
-  wait_for "agent active Fleet Workspace" 10
-  tmux send-keys -t "$S" Escape
-  sleep 0.3
   send "/extend"
-  wait_for "Individual extensions" 10
   wait_for "jev-damage-control" 5
   tmux send-keys -t "$S" Escape
   sleep 0.3
@@ -94,10 +82,11 @@ if [ "$TARGET" = "faux" ]; then
   wait_for "agent active Fleet Agent Safety" 10
   tmux send-keys -t "$S" Escape
   sleep 0.3
+  send "/packs disable fleet-agent-safety"
+  sleep 0.5
   pass "/packs toggle bundles; /extend edits individual extensions"
   send "/jobs"
   wait_for "workspace-snapshot" 10
-  wait_for "active" 5
   tmux send-keys -t "$S" Escape
   sleep 0.3
   send "/jobs run workspace-snapshot"
@@ -114,7 +103,7 @@ if [ "$TARGET" = "faux" ]; then
   sleep 0.3
   send "/readonly off"
   wait_for "Read-only off" 10
-  pass "/tools, /readonly and /jobs retain their own controls"
+  pass "core tools and jobs work with optional Safety extensions disabled"
 
   send "hello smoke"
   wait_for "Echo: hello smoke"

@@ -142,4 +142,4 @@ For JS transcript rendering, feed agent frames into SDK `AgentModel`; don't trea
 2. Send an operation to `POST .../agents/:a/state` with that numeric `expectedRevision`.
 3. On `409 conflict`, fetch current state, reconcile and retry with its revision.
 
-The guard covers the **whole device-wide document**, not one agent or field. Omit it only when stale-write detection is unnecessary. Direct mutations are not idempotency-key operations: retrying an increment can increment twice. Workspace tool/job mutations use their own durable receipts. See [App State operations](agents-and-sessions.md#app-state-is-device-wide).
+The guard covers the **whole device-wide document**, not one agent or field. Omit it only when stale-write detection is unnecessary. Direct mutations are not idempotency-key operations: retrying an increment can increment twice. Core tool/job mutations use their own durable receipts. See [App State operations](agents-and-sessions.md#app-state-is-device-wide).

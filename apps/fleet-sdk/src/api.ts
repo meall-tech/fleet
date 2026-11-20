@@ -141,7 +141,7 @@ export const DEFAULT_COMPACTION: CompactionSettings = {
   keepRecentTokens: 2000,
 };
 
-/** The playground's default marker positions: a summary starts in the background at 200k tokens, and the next
+/** Default compaction thresholds: a summary starts in the background at 200k tokens, and the next
  * request waits for it at 250k. */
 export const DEFAULT_COMPACTION_AT = { auto: 200_000, wait: 250_000 };
 

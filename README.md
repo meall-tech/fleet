@@ -14,7 +14,7 @@ The repository is private and source-distributed. It currently has a shell launc
 
 ## Components
 
-- **Core** — Node.js backend hosting pi-durable sessions, agents, tasks, provider credentials, and workspace tools.
+- **Core** — Node.js backend hosting pi-durable sessions, agents, tasks, provider credentials, coding tools, App State, durable jobs, history search, and orchestration.
 - **Web UI** — a local hub that presents a shared device registry and connects to multiple cores. It does not need a local core.
 - **TUI** — a terminal client that connects directly to a selected core. Running it without a device opens the device picker.
 - **Network CLI** — `./fleet device` provisions, attaches to, updates, and removes device entries; `./fleet network` exports and imports encrypted network bundles.
@@ -22,7 +22,11 @@ The repository is private and source-distributed. It currently has a shell launc
 
 Supported device kinds: `local`, `ssh`, `exe-dev`, `docker`, and `url`. New local, SSH, exe.dev, and Docker devices are provisioned and started by Fleet. A URL device attaches to an already-running core; Fleet does not install or update URL-only devices.
 
-## Reviewed extension packs
+## Core capabilities and optional packs
+
+State, jobs, history and orchestration are always core capabilities, not optional extensions. Run `/jobs` in the TUI or open **Tasks** in Fleet Web without activating a pack. Read-only filters and managed-agent restrictions still apply to the tools offered to a model.
+
+**Extend** groups optional extensions inside their owning packs. Installed core packs activate device-wide; built-in agent packs affect only the selected agent. Optional **Fleet Agent Safety** contains independent prompt-guidance and Jev-review switches. Its group switch changes both members; all enabled is active, some enabled is partial, and none enabled is inactive. TUI `/packs` and `/extend` show the same grouped membership.
 
 Packs are versioned ZIP archives with `fleet-pack.json`, optional backend code, UI code, and assets. Install stores an archive inactive; inspect the local ZIP/source first, then explicitly activate it. Activation executes the pack's backend module with the core's process privileges and loads its UI module in the Fleet Web UI origin with the user's browser privileges. This is a deliberate trust boundary: only activate code you reviewed and trust. Fleet never loads agent-generated code automatically.
 

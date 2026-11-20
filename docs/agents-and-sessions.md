@@ -37,29 +37,20 @@ This is not transcript erasure or workspace deletion. No archive restore endpoin
 
 | Action | History | Configuration and ownership |
 |---|---|---|
-| Create-agent `{from?,name?}` | Starts without source history | Copies model/cwd/thinking/instructions; selects coding tools + Workspace; ownerless |
+| Create-agent `{from?,name?}` | Starts without source history | Copies model/cwd/thinking/instructions; core capabilities available; ownerless |
 | Fork `{entryId,name?}` | Uses source context through a stored entry | Normally inherits source config/extensions; ownerless |
-| Workspace `subagent {task}` | Delegated child conversation | Owned by the tool task; parent interruption interrupts it |
-| Workspace `start_session` | New, separate database | Independent session on the same device; can receive a first prompt |
+| Core `subagent {task}` | Delegated child conversation | Owned by the tool task; parent interruption interrupts it |
+| Core `start_session` | New, separate database | Independent session on the same device; can receive a first prompt |
 
 Create-agent defaults `from` to agent 1. It does **not** clone a source's read-only filter or arbitrary extension selection. Forks of managed incident agents return to the session cwd and drop their managed incident extension.
 
 Agent summaries expose `kind`, optional fork/owner IDs, `busy` and a background-task count. `busy:false` does not mean there is no background work. Agent labels default to `Main`, `Root #N`, `Fork #N` or `Subagent #N`. Custom names cannot be all digits; `main` is reserved for ID 1.
 
-### Workspace pack defaults
+### Core capabilities and optional extensions
 
-New Main/API-created agents select `fleet-workspace`. Already persisted agents keep their saved choices across upgrades; a normal fork inherits its source's choices.
+State, durable jobs, history search and orchestration are always core capabilities, for new and persisted agents. They do not require an optional pack selection. Read-only filtering and managed-agent tool restrictions still determine which tools a model is offered.
 
-Workspace supplies state/job/history/orchestration tools. Enable it on an existing agent with:
-
-```bash
-# A, T are set in the Core API example; A ends in /agents/main.
-curl -fsS -X PATCH "$A/packs/fleet-workspace" \
-  -H "Authorization: Bearer $T" -H 'Content-Type: application/json' \
-  -d '{"enabled":true}' | jq .
-```
-
-Extension/pack changes affect subsequent requests. Disabling Workspace removes its model-facing tools and blocks new direct job starts; it does not erase past entries or cancel already-running background work. Safety extensions are opt-in; see [Extensions](extensions.md).
+Safety prompt guidance and Jev shell review are opt-in members of `fleet-agent-safety`. Its group switch changes both; individual switches can leave it partial. A normal fork inherits optional selections. Changes apply to subsequent requests, without erasing past entries or canceling running background work. See [Extensions](extensions.md).
 
 ## Message submission and work control
 
@@ -94,7 +85,7 @@ To stop work explicitly:
 
 Configuration applies to subsequent requests. Changing an agent's cwd does not rename/move the session workspace or update the session's catalog cwd.
 
-Read-only removes Fleet's known writer names: `bash`, `write`, `edit`, `update_state`, `run_durable_job`, `ping_on_call_engineer`, `subagent`, `start_session`. Agent detail reports each selected-extension tool's `writes`, `offered`, schema and replay policy.
+Read-only removes Fleet's known writer names: `bash`, `write`, `edit`, `update_state`, `run_durable_job`, `subagent`, `start_session`. Agent detail reports each tool's `writes`, `offered`, schema and replay policy.
 
 This classification is a fixed built-in list; arbitrary extension tools have no automatic write annotation. The setting does not block direct state/job APIs or sandbox the service account. See [Security](security.md), rather than relying on the label for isolation.
 
@@ -102,7 +93,7 @@ This classification is a fixed built-in list; arbitrary extension tools have no 
 
 ### Start fresh without erasing history
 
-`POST .../reset` optionally takes `{note}`. It starts a fresh active context; stored history remains available. Workspace `handoff {note}` also starts a fresh model context with a handoff note.
+`POST .../reset` optionally takes `{note}`. It starts a fresh active context; stored history remains available. Core `handoff {note}` also starts a fresh model context with a handoff note.
 
 Use a fork when you want a separate branch. Choose a real `entryId` from `/entries` or a completed message's `answer.entryId`; task IDs and submission IDs are not entry IDs.
 
@@ -124,7 +115,7 @@ Compaction summarizes active context; it does not delete old stored entries. See
 - `/entries?scope=all`: paged stored entries; follow opaque `next` cursors.
 - `/entries?scope=active`: unpaged active context.
 - `/transcript?format=json|markdown`: normalized **active** transcript, not an all-history export.
-- Workspace `search_history`: stored entries with active/compacted/before-reset labels; currently scans up to 10000 entries and returns pages of at most 50 matches.
+- Core `search_history`: stored entries with active/compacted/before-reset labels; currently scans up to 10000 entries and returns pages of at most 50 matches.
 
 ## App State is device-wide
 
@@ -158,7 +149,7 @@ A stale revision returns `409 conflict` without changing state. Re-read and reco
 
 Paths are JSON Pointers: escape `~` as `~0`, `/` as `~1`; `/-` appends to an array. Empty path with `update` replaces the root object; empty path with `delete` clears it. Root must remain an object; nested arrays/scalars/null are allowed. State is bounded to 100000 serialized characters and depth 24; reserved prototype-related keys are rejected.
 
-The API uses native JSON `value`. Workspace `update_state` instead takes JSON-encoded text in `value_json`, such as `"3"` for numeric 3 or `"\"hello\""` for a string. Tool changes use replay receipts. Direct HTTP increments have no such receipt; do not blindly repeat them after an uncertain response.
+The API uses native JSON `value`. Core `update_state` instead takes JSON-encoded text in `value_json`, such as `"3"` for numeric 3 or `"\"hello\""` for a string. Tool changes use replay receipts. Direct HTTP increments have no such receipt; do not blindly repeat them after an uncertain response.
 
 Jobs save current results under `/jobs/<job-id>`. A new run from any session can replace the same path. Per-conversation job records are a different, bounded history; see [Tasks and jobs](tasks-and-jobs.md).
 

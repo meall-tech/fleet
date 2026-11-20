@@ -29,6 +29,8 @@ Source contracts: `apps/fleet-sdk/src/api.ts`, `jobs.ts`, `app-state.ts`, `packs
 
 `DeviceInfo` includes `uid`, `name`, `hostname`, `platform`, `apiVersion`, `durableVersion`, `startedAt`, `startDirs`, `models`, `defaultModel` (an ID string), `storage:{dataDir,catalogPath,appStatePath}`, `codeDir`, `capabilities`, `jobs` and `packs`.
 
+`capabilities` advertises core `docs`/`jobs` support; `jobs` lists core workflow definitions independently of optional packs. `packs` contains optional groups, not a switch for essential state, history or orchestration.
+
 A model item contains `id`, `provider`, `name`, `tier`, `icon`, `contextWindow`, `reasoning`, `cost:{input,output}`. Request model references use `modelId`, **not** `id`.
 
 Directory results contain at most 500 sorted non-hidden child directories, excluding `node_modules`; start roots are not an access boundary. `parent` is absent at a filesystem root. `~` expands on the backend.
@@ -85,7 +87,7 @@ Archive aborts foreground/background work, closes the harness, moves its databas
 
 `AgentSummary` fields: `{id,name,named,kind,busy,background,parentId?,forkedAt?,ownerAgentId?,ownerTaskId?}`. `kind` is `root|fork|subagent`; `background` is a count. `AgentDetail` adds `{sessionId,config,tools,extensions}`. Each tool has `{name,description,replay,parameters,writes,offered}`; replay is `safe|unsafe`.
 
-Create-agent copies the source's model, cwd, thinking and instructions, **not history**. It selects coding tools plus Workspace rather than copying all extension/filter choices. Fork preserves history through the selected entry and normally inherits source configuration; managed incident forks drop their managed extension/isolation. Agent names are trimmed/truncated to 100 characters and cannot be all digits; `main` is reserved for agent 1.
+Create-agent copies the source's model, cwd, thinking and instructions, **not history** or arbitrary optional extension/filter choices. Core capabilities are always available. Fork preserves history through the selected entry and normally inherits source configuration; managed incident forks drop their managed extension/isolation. Agent names are trimmed/truncated to 100 characters and cannot be all digits; `main` is reserved for agent 1.
 
 ### Message and config fields
 
@@ -106,7 +108,7 @@ Create-agent copies the source's model, cwd, thinking and instructions, **not hi
 { submissionId: number, status: "unanswered", reason: string }
 ```
 
-`AgentExtensions` is `{extensions,packs,builtIn}`. Individual extension items expose enabled state and optional prompt checklists. Pack items expose `{id,version,active,partial}`. Changes apply to subsequent requests. New agents include Workspace; previously persisted selections are not upgraded automatically.
+`AgentExtensions` is `{extensions,packs,builtIn}`. `extensions` lists optional configurable extensions with enabled state, owning `packId` when grouped, and optional prompt checklists. `packs` lists optional agent groups as `{id,version,active,partial}`. Enabling/disabling a group changes every member; individual changes can leave it partial. `builtIn` lists non-switchable runtime identities, including `coding-tools`. Changes apply to subsequent requests.
 
 ### State body
 
@@ -118,11 +120,11 @@ The backend also accepts shorthand `{goal:string}`, `{increment:true}` or `{note
 
 | Route | Body | Response |
 |---|---|---|
-| `GET C/jobs` | — | `JobDef[]`, even if Workspace is disabled |
+| `GET C/jobs` | — | `JobDef[]`; core definitions need no pack activation |
 | `POST C/jobs` | `{job,input?}`; accepts `Idempotency-Key` | **201** `{taskId}` |
 | `POST C/jobs/:taskId/approval` | `{approved:boolean}` | `{ok:true}`; `409 conflict` unless approval is pending in this agent's run record |
 
-There is no standalone job-run GET route. Fetch `C/docs/demo.job-runs`, subscribe to `C/events?docs=demo.job-runs`, or use Workspace `check_durable_job`.
+There is no standalone job-run GET route. Fetch `C/docs/demo.job-runs`, subscribe to `C/events?docs=demo.job-runs`, or use core `check_durable_job`.
 
 | Job | Inputs: default; limits | Phases |
 |---|---|---|
@@ -130,7 +132,9 @@ There is no standalone job-run GET route. Fetch `C/docs/demo.job-runs`, subscrib
 | `release-check` | `commits:5`; integer 1–20 | plan → gather → approve → publish → verify |
 | `change-watch` | `path:"."`, `checks:5` (2–20), `interval_seconds:4` (2–60) | baseline → repeated watch → report |
 
-Inputs must be an object; unknown keys are invalid. Paths are nonblank strings without NUL. Integer inputs also accept numeric strings. Omitted/null values use defaults. Starts require every extension in the owning `fleet-workspace` bundle to be selected; otherwise `409 conflict`.
+Inputs must be an object; unknown keys are invalid. Paths are nonblank strings without NUL. Integer inputs also accept numeric strings. Omitted/null values use defaults.
+
+`JobDef.packId` is optional. Absent means core: the built-in jobs above have no pack activation prerequisite. A present ID identifies an optional owning pack; its activation requirements apply when starting that job.
 
 Definitions/runs carry a version; stable task kinds are `demo.job.<id>`. Successful workflows save to shared App State `/jobs/<id>`. [Tasks and jobs](tasks-and-jobs.md) covers ownership, approval, retention and recovery limits.
 
@@ -138,7 +142,7 @@ Definitions/runs carry a version; stable task kinds are `demo.job.<id>`. Success
 
 | Route | Body | Response |
 |---|---|---|
-| `GET /v1/packs` | — | Built-in and installed manifests; agent activation is per agent |
+| `GET /v1/packs` | — | Optional built-in agent and installed core manifests; core activation is device-wide, agent selection is per agent |
 | `POST /v1/packs/install` | ZIP bytes; `application/zip` or `application/octet-stream`, maximum 64 MiB | **201** installed core manifest with `active:false,builtIn:false` |
 | `POST /v1/packs/:id/activate` | No body required | `{id,active:true}` |
 | `POST /v1/packs/:id/deactivate` | No body required | `{id,active:false}` |
@@ -169,7 +173,7 @@ The watcher toggle deliberately uses `proactive-ops`, not the pack ID `fleet-pro
 
 ## Agent tools
 
-Coding tools are `read`, `write`, `edit`, `bash`. Workspace adds `read_state`, `update_state`, `list_durable_jobs`, `run_durable_job`, `check_durable_job`, `search_history`, `ping_on_call_engineer`, `subagent`, `start_session`, `handoff`. The safety pack groups `system-prompts` and `jev-damage-control`. Use agent detail for actual schemas/availability; see [Tasks and jobs](tasks-and-jobs.md#job-start-paths-and-activation-gate).
+Core tools are `read`, `write`, `edit`, `bash`, `read_state`, `update_state`, `list_durable_jobs`, `run_durable_job`, `check_durable_job`, `search_history`, `subagent`, `start_session`, `handoff`. They are not optional pack members. Read-only filters and managed-agent restrictions still apply. The optional Safety pack groups `system-prompts` and `jev-damage-control`. Use agent detail for actual schemas/availability; see [Tasks and jobs](tasks-and-jobs.md#job-start-paths).
 
 ## Streams
 

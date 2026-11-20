@@ -9,54 +9,10 @@ import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 
 import type { PackComponent } from "../../fleet-sdk/src/packs.js";
 import { ADDON_INFO } from "./addons.js";
-import { JOB_DEFS } from "./jobs.js";
 
 const component = (id: string, title: string, description: string): PackComponent => ({ id, title, description });
 
-export const PLAYGROUND_INFO = component(
-  "playground",
-  "Workspace automation",
-  "Adds App State, durable job, history, and agent orchestration tools to the selected agent.",
-);
-
 export const PACKS: FleetPackManifest[] = [
-  {
-    id: "fleet-workspace",
-    version: "1.0.0",
-    title: "Fleet Workspace",
-    description: "Shared workspace state, durable job workflows, history search, and agent orchestration.",
-    activation: "agent",
-    installed: true,
-    components: {
-      extensions: [PLAYGROUND_INFO],
-      tools: [
-        component("read_state", "Read App State", "Read shared device state."),
-        component("update_state", "Update App State", "Create, update, delete, or increment shared state."),
-        component("list_durable_jobs", "List durable jobs", "Inspect installed job definitions and recent runs."),
-        component("run_durable_job", "Run durable job", "Start a checkpointed workflow."),
-        component("check_durable_job", "Check durable job", "Inspect phases, progress, and results."),
-        component("search_history", "Search history", "Search stored agent history."),
-        component("ping_on_call_engineer", "Ping on-call engineer", "Send a simulated escalation notification."),
-        component("subagent", "Start subagent", "Run a delegated agent task."),
-        component("start_session", "Start session", "Create a separate workspace session."),
-        component("handoff", "Handoff context", "Start a fresh context with a handoff note."),
-      ],
-      jobs: JOB_DEFS.map((job) => ({
-        id: job.id,
-        title: job.title,
-        description: job.summary,
-        version: job.version,
-        phases: job.phases,
-        inputs: job.inputs,
-        approval: job.approval,
-      })),
-      ui: [
-        component("shared-state", "Shared App State", "Inspect and edit JSON state shared across sessions on this core."),
-        component("durable-jobs", "Durable Jobs", "Start jobs, inspect checkpoints, and handle approvals."),
-      ],
-      triggers: [],
-    },
-  },
   {
     id: "fleet-agent-safety",
     version: "1.0.0",

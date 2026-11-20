@@ -8,7 +8,10 @@ import type { Store } from "../src/store.js";
 import { JOB_RUNS_DOC, type JobRunsDoc } from "../../fleet-sdk/src/jobs.js";
 import { JobRuns, JOB_DEFS } from "../src/jobs.js";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { AgentDoc, type ConversationId } from "@earendil-works/pi-durable";
 import { faux, tempStore, until } from "./helpers.js";
+import { installFaux } from "../src/faux.js";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 
 const jobs = async (store: Store, session: string) => {
   const { h, c } = await store.resolveAgent(session, "main");
@@ -16,7 +19,6 @@ const jobs = async (store: Store, session: string) => {
 };
 const startJob = async (store: Store, session: string, job: string, input: Record<string, unknown> = {}) => {
   const m = await store.resolveAgent(session, "main");
-  await store.setPack(m.row, m.c, "fleet-workspace", true);
   return (await store.startJob(m.row, m.h, m.c, { job, input })).taskId;
 };
 
@@ -86,10 +88,17 @@ test("sessions, browse, names, forks, jobs, restart recovery, approval, interrup
     run = (await jobs(store, session.id)).items[release];
     assert.ok(run.phases[1].steps.some((s) => s.kind === "tool" && s.label === "bash" && s.status === "done"));
     assert.ok(run.childConversationId);
+    const jobChild = await m.h.conversation(run.childConversationId as ConversationId, ctx);
+    assert.ok(jobChild);
+    assert.deepEqual((await jobChild.agent(ctx)).extensions.map((extension) => extension.name), ["coding-tools"]);
+    assert.deepEqual((await jobChild.agent(ctx)).tools.map((tool) => tool.name), ["read", "bash"]);
+    assert.ok((await store.agentDetail(m.row, jobChild)).tools.some((tool) => tool.name === "read_state"));
     await store.close();
     store = await t.open();
     m = await store.resolveAgent(session.id, "main");
     assert.equal((await jobs(store, session.id)).items[release].approval, "pending");
+    const recoveredChild = await m.h.conversation(run.childConversationId as ConversationId, ctx);
+    assert.deepEqual((await recoveredChild!.agent(ctx)).tools.map((tool) => tool.name), ["read", "bash"]);
     await store.approveJob(m.c, release, true);
     await assert.rejects(() => store.approveJob(m.c, release, true), /No pending approval/);
     await until(async () => (await jobs(store, session.id)).items[release]?.status === "completed", 20000, "release published");
@@ -140,7 +149,6 @@ test("start_session: an agent starts an independent session, once per tool call"
   try {
     const parent = await store.create({ name: "Parent", cwd: "project", model: faux, thinkingLevel: "minimal" });
     const { row, h, c } = await store.resolveAgent(parent.id, "main");
-    await store.setPack(row, c, "fleet-workspace", true);
     const sent = await store.send(c, { content: "spawn: Child | hello child", requestId: "spawn-1" });
     const answer = await store.settled(h, sent.id as number, 15000);
     assert.equal(answer.status, "done");
@@ -188,7 +196,6 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
 
     let ext = await store.extensionsOf(row, c);
     assert.deepEqual(ext.extensions.map((e) => [e.name, e.enabled]), [
-      ["playground", true],
       ["system-prompts", false],
       ["jev-damage-control", false],
     ]);
@@ -222,7 +229,6 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
     // Extensions stack: turning one on keeps the other on.
     ext = await store.setExtension(row, c, { name: "jev-damage-control", enabled: true });
     assert.deepEqual(ext.extensions.map((e) => [e.name, e.enabled]), [
-      ["playground", true],
       ["system-prompts", true],
       ["jev-damage-control", true],
     ]);
@@ -231,7 +237,7 @@ test("custom extensions: jev-damage-control blocks rm -rf only while on; system-
     await turn("!rm -rf doomed");
     assert.ok(existsSync(join(t.work, "doomed")));
     ext = await store.setExtension(row, c, { name: "system-prompts", enabled: false });
-    assert.deepEqual(ext.extensions.map((e) => e.enabled), [true, false, true]);
+    assert.deepEqual(ext.extensions.map((e) => e.enabled), [false, true]);
     await assert.rejects(() => store.setExtension(row, c, { name: "nope", enabled: true }), /Unknown extension/);
   } finally {
     await store.close();
@@ -246,7 +252,6 @@ test("read only: the agent is offered only tools that read; turning it off resto
     await mkdir(join(t.work, "kept"));
     const session = await store.create({ name: "RO", cwd: t.work, model: faux });
     const { row, h, c } = await store.resolveAgent(session.id, "main");
-    await store.setPack(row, c, "fleet-workspace", true);
     const offered = async () => (await store.agentDetail(row, c)).tools.filter((x) => x.offered).map((x) => x.name);
     assert.ok((await offered()).includes("bash"));
     assert.equal((await store.agentDetail(row, c)).config.readOnly, false);
@@ -337,6 +342,114 @@ test("change-watch fails a missing scan path instead of publishing an empty repo
     assert.equal(run.phases[0].status, "failed");
     assert.equal(run.phases[2].status, "skipped");
     assert.equal((await store.shared.snapshot()).value.jobs, undefined);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("legacy disabled Workspace sessions upgrade before recovery without losing selections, filters or history", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Legacy", cwd: t.work, model: faux });
+    let main = await store.resolveAgent(session.id, "main");
+    const restricted = await store.createAgent(main.row, { name: "restricted" });
+    const edited = await store.createAgent(main.row, { name: "edited defaults" });
+    const filtered = await store.createAgent(main.row, { name: "filtered" });
+    await main.c.commit(async (tx) => {
+      const agent = await tx.doc(AgentDoc, main.c.id);
+      agent.extensions = ["coding-tools", "system-prompts"];
+      agent.tools = { remove: ["bash", "write", "edit", "handoff"] };
+      const child = await tx.doc(AgentDoc, restricted.id as ConversationId);
+      child.extensions = ["playground", "coding-tools", "jev-damage-control"];
+      child.tools = ["read", "bash"];
+      const defaults = await tx.doc(AgentDoc, edited.id as ConversationId);
+      defaults.extensions = { add: ["system-prompts"], remove: ["coding-tools", "playground"] };
+      const custom = await tx.doc(AgentDoc, filtered.id as ConversationId);
+      custom.extensions = ["coding-tools", "playground"];
+      custom.tools = { remove: ["bash", "write", "edit", "handoff"] };
+    }, ctx);
+    await store.updateState(main.c, { increment: true });
+    const historicalEntry = (await store.activeEntries(main.c)).at(-1)!;
+    const entryCount = (await store.entries(main.c, undefined, 500)).items.length;
+    await store.close();
+
+    store = await t.open();
+    main = await store.resolveAgent(session.id, "main");
+    const detail = await store.agentDetail(main.row, main.c);
+    assert.deepEqual(detail.extensions, ["coding-tools", "system-prompts"]);
+    assert.equal(detail.config.readOnly, true);
+    assert.ok(detail.tools.filter((tool) => tool.writes).every((tool) => !tool.offered));
+    assert.ok(detail.tools.some((tool) => tool.name === "read_state" && tool.offered));
+    assert.equal(detail.tools.find((tool) => tool.name === "handoff")?.offered, false, "custom removal survives");
+    assert.equal((await store.entries(main.c, undefined, 500)).items.length, entryCount);
+    assert.equal((await store.shared.snapshot()).value.counter, 1);
+    const limited = await store.resolveAgent(session.id, String(restricted.id));
+    assert.deepEqual((await limited.c.agent(ctx)).extensions.map((extension) => extension.name), ["coding-tools", "jev-damage-control"]);
+    assert.deepEqual((await limited.c.agent(ctx)).tools.map((tool) => tool.name), ["read", "bash"]);
+    const defaults = await store.resolveAgent(session.id, String(edited.id));
+    assert.ok((await defaults.c.agent(ctx)).extensions.some((extension) => extension.name === "system-prompts"));
+    assert.ok((await defaults.c.agent(ctx)).tools.some((tool) => tool.name === "update_state"));
+    const storedDefaults = await defaults.h.snapshot(AgentDoc, defaults.c.id, ctx);
+    assert.ok(!JSON.stringify(storedDefaults?.extensions).includes("playground"));
+    const custom = await store.resolveAgent(session.id, String(filtered.id));
+    const customTools = (await custom.c.agent(ctx)).tools.map((tool) => tool.name);
+    assert.ok(customTools.includes("update_state"), "a custom coding-writer filter is not mistaken for read-only");
+    assert.ok(!customTools.includes("bash") && !customTools.includes("handoff"));
+
+    // Forking a pre-upgrade entry replays its historical selection, then reapplies core and read-only migration.
+    const fork = await store.fork(main.row, main.c, { entryId: historicalEntry.id });
+    const forked = await store.resolveAgent(session.id, String(fork.id));
+    const forkDetail = await store.agentDetail(main.row, forked.c);
+    assert.deepEqual(forkDetail.extensions, ["coding-tools", "system-prompts"]);
+    assert.equal(forkDetail.config.readOnly, true);
+    assert.ok(forkDetail.tools.filter((tool) => tool.writes).every((tool) => !tool.offered));
+    const fresh = await store.createAgent(main.row, { from: edited.id });
+    const freshAgent = await store.resolveAgent(session.id, String(fresh.id));
+    assert.ok((await freshAgent.c.agent(ctx)).tools.some((tool) => tool.name === "update_state"));
+    const started = await store.startJob(defaults.row, defaults.h, defaults.c, { job: "workspace-snapshot" });
+    await until(async () => {
+      const runs = await store.agentDoc(defaults.h, defaults.c, JOB_RUNS_DOC) as JobRunsDoc;
+      return runs.items[started.taskId]?.status === "completed";
+    }, 15000, "core job after legacy upgrade");
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("owned subagents retain core after Safety is disabled and survive recovery", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Core child", cwd: t.work, model: faux });
+    let main = await store.resolveAgent(session.id, "main");
+    await store.setPack(main.row, main.c, "fleet-agent-safety", true);
+    await store.setPack(main.row, main.c, "fleet-agent-safety", false);
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("subagent", { task: "Inspect core capabilities." }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Child complete."),
+      fauxAssistantMessage("Delegation complete."),
+    ]);
+    const submission = await store.send(main.c, { content: "Delegate this inspection.", requestId: "core-child" });
+    assert.equal((await store.settled(main.h, submission.id as number, 15000)).status, "done");
+    const child = (await store.agents(main.row)).find((agent) => agent.kind === "subagent");
+    assert.ok(child);
+    let resolved = await store.resolveAgent(session.id, String(child.id));
+    let detail = await store.agentDetail(main.row, resolved.c);
+    assert.deepEqual(detail.extensions, ["coding-tools"]);
+    for (const name of ["read_state", "update_state", "run_durable_job", "search_history", "start_session", "handoff"])
+      assert.ok(detail.tools.some((tool) => tool.name === name && tool.offered), name);
+    assert.equal(detail.tools.find((tool) => tool.name === "subagent")?.offered, false, "recursive delegation stays filtered");
+    await store.close();
+    store = await t.open();
+    main = await store.resolveAgent(session.id, "main");
+    resolved = await store.resolveAgent(session.id, String(child.id));
+    detail = await store.agentDetail(main.row, resolved.c);
+    assert.deepEqual(detail.extensions, ["coding-tools"]);
+    assert.ok(detail.tools.some((tool) => tool.name === "update_state" && tool.offered));
+    assert.equal(detail.tools.find((tool) => tool.name === "subagent")?.offered, false);
   } finally {
     await store.close();
     await t.cleanup();

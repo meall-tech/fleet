@@ -2,7 +2,9 @@
 
 Fleet packs are versioned, reviewable ZIP inputs. The Web UI loads a pack's declared panels from the core at runtime; installing a new pack does not require rebuilding the Web UI.
 
-The built-in `fleet-workspace` and `fleet-agent-safety` packs are per-agent bundles. Their pack switches enable or disable all member extensions; individual extension switches remain available and produce a visible partial state. `fleet-agent-safety` does not declare a dependency between `system-prompts` and `jev-damage-control`. Proactive Ops uses Jev provider credentials directly, not that extension.
+State, durable jobs, history search, and agent orchestration are built into Fleet Core. They do not need a pack.
+
+The built-in `fleet-agent-safety` pack groups two optional per-agent extensions: `system-prompts` and `jev-damage-control`. Extend shows their controls inside the pack. The pack switch enables or disables both; individual switches can leave it partially enabled. A partial pack can be disabled in one action or completed with **Enable all**. Neither member depends on the other. Proactive Ops uses Jev provider credentials directly, not the damage-control extension.
 
 ZIP-installed packs are core-scoped today. A manifest's optional `requires` list names already-installed core packs; activation loads dependencies first, and deactivation stops unshared dependencies while refusing to disable one still required by another active pack.
 

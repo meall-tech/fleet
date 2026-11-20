@@ -1,10 +1,23 @@
 # Extensions and pack integrations
 
-An **extension** adds behavior to an agent. A **pack** describes a group of capabilities; its manifest does not implement them.
+Core capabilities are always part of Fleet. An optional **extension** adds behavior to an agent; a **pack** groups optional capabilities. A manifest describes those capabilities, not their implementation.
 
-Use this page to choose what an agent can do. To install executable backend/UI modules, see [Packs](packs.md). To author them, see [Pack development](pack-development.md).
+Use this page to choose optional agent behavior. To install executable backend/UI modules, see [Packs](packs.md). To author them, see [Pack development](pack-development.md).
 
-## Two scopes, two switches
+## Core capabilities need no switch
+
+Every agent has App State, durable jobs, history search and orchestration:
+
+- App State: `read_state`, `update_state`;
+- durable jobs: `list_durable_jobs`, `run_durable_job`, `check_durable_job`;
+- history: `search_history`;
+- orchestration: `subagent`, `start_session`, `handoff`.
+
+Coding tools (`read`, `write`, `edit`, `bash`) are also built in. These are not optional pack members. Read-only filtering and managed-agent tool restrictions still apply; inspect agent detail for the tools actually offered.
+
+The device's `capabilities` and job catalog advertise core support. **Tasks** and **App State** are Fleet-owned surfaces, independent of optional pack activation.
+
+## Optional packs: two scopes
 
 | Switch | Applies to | Where to change it |
 |---|---|---|
@@ -13,23 +26,9 @@ Use this page to choose what an agent can do. To install executable backend/UI m
 
 ZIP-installed packs are core-scoped. Agent bundles are currently built into Fleet, not installable ZIPs.
 
-In Fleet Web, select an agent, open the Inspector, then **Extend** (**Packs & extensions**). Core cards show device-wide activation. Agent cards show that agent's extension selection.
+In Fleet Web, select an agent, open the Inspector, then **Extend** (**Packs & extensions**). Installed core packs and per-agent packs have separate groups. Optional extensions appear inside their owning pack, with individual switches below its group switch. Core capabilities are not presented as optional extensions.
 
-## Built-in bundles
-
-### Fleet Workspace
-
-`fleet-workspace` is enabled by default for new agents. Its `playground` extension adds:
-
-- App State: `read_state`, `update_state`;
-- durable jobs: `list_durable_jobs`, `run_durable_job`, `check_durable_job`;
-- history: `search_history`;
-- simulated escalation: `ping_on_call_engineer`;
-- orchestration: `subagent`, `start_session`, `handoff`.
-
-The manifest also describes shared-state and durable-job client surfaces. Disabling the bundle removes its agent tools and durable-job access; it does not remove the Fleet-owned Tasks panel or uninstall core data.
-
-### Fleet Agent Safety
+## Fleet Agent Safety
 
 `fleet-agent-safety` is opt-in. It groups:
 
@@ -38,7 +37,7 @@ The manifest also describes shared-state and durable-job client surfaces. Disabl
 
 The extensions are independent. You can use prompt guidance without Jev review, or Jev review without prompt guidance. Enabling Jev review does not supply missing provider credentials; see [Configuration](configuration.md).
 
-### Proactive Ops is not an agent pack
+## Proactive Ops is not an agent pack
 
 `fleet-proactive-ops` is an optional core ZIP. Its backend assigns Proactive extensions to its managed Ops desk and incident agents; they are not general-purpose agent toggles. Fleet rejects assigning them to arbitrary agents or disabling the managed role extension.
 
@@ -50,12 +49,11 @@ In the TUI:
 
 ```text
 /packs
-/packs enable fleet-workspace
 /packs enable fleet-agent-safety
 /extend disable system-prompts
 ```
 
-After the last command, Agent Safety is **partial** because only one member is enabled. Enabling a bundle enables every member; disabling it disables every member.
+Both `/packs` and `/extend` show extensions grouped by their owning pack. Enabling an agent pack enables **all** members; disabling it disables **all** members. An individual switch changes only that extension. All enabled means **active**, some enabled means **partial**, and none enabled means inactive. After the last command above, Agent Safety is partial because only Jev review remains enabled.
 
 Extension selection affects subsequent agent requests. It is not a way to undo already executed tools or remove stored history.
 
@@ -66,12 +64,14 @@ The following are device API paths. Supply the Fleet bearer token, or call throu
 | Method and path | Purpose/body |
 |---|---|
 | `GET /v1/packs` | Built-in and installed manifests; core activation state |
-| `GET /v1/sessions/:s/agents/:a/extensions` | Individual extension state, prompts, built-in extensions, and per-agent pack state |
+| `GET /v1/sessions/:s/agents/:a/extensions` | Optional extension state and prompts, per-agent pack state, and non-switchable built-in runtime identities |
 | `PATCH /v1/sessions/:s/agents/:a/packs/:pack` | `{ "enabled": true }` toggles the bundle |
 | `PATCH /v1/sessions/:s/agents/:a/extensions` | `{ "name": "system-prompts", "enabled": true }` toggles an extension |
 | `PATCH /v1/sessions/:s/agents/:a/extensions` | `{ "prompt": "<prompt-id>", "enabled": true }` updates the prompt checklist |
 
 Read prompt IDs from the extension response rather than guessing them. Agent pack state includes `id`, `version`, `active`, and `partial`; a core pack ID is not a valid agent bundle ID.
+
+`AgentExtensions.extensions` contains optional configurable extensions; `packs` contains optional groups. `builtIn` identifies non-switchable runtime extensions, including `coding-tools`. Do not turn built-in identities into extension switches.
 
 Credentials remain core-owned. Do not put them in manifests, archives, browser modules, or transcript entries. See [Security](security.md).
 

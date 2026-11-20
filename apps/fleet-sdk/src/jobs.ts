@@ -24,11 +24,12 @@ export type JobPhaseSpec = {
 };
 
 export type JobDef = {
-  /** Stable id within the owning pack. */
+  /** Stable job id; core jobs have no owning pack. */
   id: string;
   /** Durable task-definition version. Bump only with a migration for persisted checkpoints. */
   version: number;
-  packId: string;
+  /** Optional owning pack. Omitted for always-available core jobs. */
+  packId?: string;
   title: string;
   summary: string;
   phases: JobPhaseSpec[];

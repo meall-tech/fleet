@@ -65,7 +65,6 @@ export const JOB_DEFS: JobDef[] = [
   {
     id: "workspace-snapshot",
     version: 1,
-    packId: "fleet-workspace",
     title: "Workspace snapshot",
     summary: "Scan a folder, measure it and save a snapshot to App State. The same four phases every run.",
     phases: [
@@ -84,7 +83,6 @@ export const JOB_DEFS: JobDef[] = [
   {
     id: "release-check",
     version: 1,
-    packId: "fleet-workspace",
     title: "Release check",
     summary:
       "Plan a release review, let a subagent gather facts with read and bash, wait for your approval, then publish the notes to App State and verify them.",
@@ -105,7 +103,6 @@ export const JOB_DEFS: JobDef[] = [
   {
     id: "change-watch",
     version: 1,
-    packId: "fleet-workspace",
     title: "Change watch",
     summary:
       "Take a baseline of a folder, check it again on a fixed interval with one checkpoint per check, then report what changed. Close the browser or restart the device mid-run; it resumes.",

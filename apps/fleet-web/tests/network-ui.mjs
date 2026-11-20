@@ -248,17 +248,14 @@ try {
   await expect(page.locator(".model-modal")).toHaveCount(0);
   await page.getByLabel("Thinking level").selectOption("minimal");
   await expect(page.locator(".toast")).toContainText("Thinking minimal");
-  // Agent-scope workspace activation stays separate from the proactive core-scope pack.
+  // Core capabilities are not pack switches; optional activation retains its real scope.
   await tab("Extend");
-  await expect(page.locator(".ext-card[data-pack]")).toHaveCount(3);
+  await expect(page.getByRole("region", { name: "Always-on Fleet core" }).getByRole("switch")).toHaveCount(0);
+  await expect(page.locator('.ext-card[data-pack="fleet-workspace"]')).toHaveCount(0);
   const proactivePack = page.locator('.ext-card[data-pack="fleet-proactive-ops"]');
-  await expect(proactivePack.getByText("Core-scope")).toBeVisible();
-  await expect(proactivePack.getByRole("switch")).toHaveCount(0);
-  pass("core-scope pack is not exposed as an agent toggle");
-  const workspacePack = page.getByRole("switch", { name: "Activate Fleet Workspace" });
-  await expect(workspacePack).toHaveAttribute("aria-checked", "false");
-  await workspacePack.click();
-  await expect(workspacePack).toHaveAttribute("aria-checked", "true");
+  await expect(proactivePack.getByText("Device-wide", { exact: true })).toBeVisible();
+  await expect(proactivePack.getByRole("switch", { name: /device-wide/ })).toHaveCount(1);
+  pass("core capabilities stay always on; optional core pack exposes device-wide activation");
   await tab("Tools");
   await expect(page.locator(".tool-row").filter({ has: page.locator("summary strong", { hasText: /^bash$/ }) })).toBeVisible();
   await page.locator(".tool-row summary").filter({ hasText: "start_session" }).click();
@@ -282,26 +279,33 @@ try {
   await expect(toolRow("bash")).not.toHaveClass(/disabled/);
   pass("read only disables the tools that write, then restores them");
 
-  // Packs remain core-installed; agent-scope activation is separate from the Proactive core control.
+  // Safety owns its optional rows; a partial group disables all, rather than silently completing it.
   await tab("Extend");
-  await expect(page.locator(".ext-card[data-pack]")).toHaveCount(3);
-  await expect(workspacePack).toHaveAttribute("aria-checked", "true");
-  await workspacePack.click();
-  await expect(workspacePack).toHaveAttribute("aria-checked", "false");
-  await workspacePack.click();
-  await expect(workspacePack).toHaveAttribute("aria-checked", "true");
-  await expect(page.locator(".ext-card[data-extension]")).toHaveCount(3);
+  const safetyPack = page.locator('.ext-card[data-pack="fleet-agent-safety"]');
+  const safetyToggle = safetyPack.getByRole("checkbox", { name: /Fleet Agent Safety/ });
+  await expect(safetyPack.locator("[data-extension]")).toHaveCount(2);
+  await expect(page.locator('[data-extension="jev-damage-control"]')).toHaveCount(1);
+  await expect(page.locator('[data-extension="system-prompts"]')).toHaveCount(1);
+  await expect(safetyToggle).toHaveAttribute("aria-checked", "false");
   const jevSwitch = page.getByRole("switch", { name: "Jev damage control" });
   await expect(jevSwitch).toHaveAttribute("aria-checked", "false");
   await jevSwitch.click();
   await expect(jevSwitch).toHaveAttribute("aria-checked", "true");
   await send("!rm -rf nothing-here");
   await expect(chat()).toContainText("jev-damage-control blocked this command", { timeout: 15000 });
-  await jevSwitch.click();
+  await expect(safetyToggle).toHaveAttribute("aria-checked", "mixed");
+  await expect(safetyPack).toContainText("1/2 extensions enabled");
+  await safetyToggle.click();
   await expect(jevSwitch).toHaveAttribute("aria-checked", "false");
+  await expect(safetyToggle).toHaveAttribute("aria-checked", "false");
   await page.getByRole("switch", { name: "System prompts" }).click();
   await jevSwitch.click();
   await expect(page.getByRole("switch", { name: "System prompts" })).toHaveAttribute("aria-checked", "true");
+  await expect(jevSwitch).toHaveAttribute("aria-checked", "true");
+  await jevSwitch.click();
+  await expect(safetyToggle).toHaveAttribute("aria-checked", "mixed");
+  await safetyPack.getByRole("button", { name: "Enable all Fleet Agent Safety extensions" }).click();
+  await expect(safetyToggle).toHaveAttribute("aria-checked", "true");
   await expect(jevSwitch).toHaveAttribute("aria-checked", "true");
   await jevSwitch.click();
   await page.getByRole("checkbox", { name: "one_sentence.md" }).check();

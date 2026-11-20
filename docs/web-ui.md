@@ -57,6 +57,12 @@ Offline retries back off from one to 30 seconds. Authentication, identity, and A
 
 Selection, panel layout, and tree width are saved through `/api/ui-state/:key`. Provider credentials and execution state belong to the cores, not the UI preference store. See [Configuration](configuration.md) and [Devices and Network](devices-and-network.md).
 
+## Core capabilities and optional switches
+
+**Tasks** and **App State** are core surfaces. State, jobs, history and orchestration need no pack activation; read-only filters and managed-agent restrictions still apply to model-facing tools.
+
+In **Extend**, optional extensions are nested under their owning pack. Installed core packs activate device-wide; optional agent packs affect only the selected agent. The Safety group contains independent prompt-guidance and Jev-review switches. Its group switch changes both members: all enabled is active, some enabled is partial, and none enabled is inactive. Changing one member does not change the other.
+
 ## Installed UI packs and limits
 
 1. Install a reviewed ZIP on the core with the [pack CLI](packs.md#install-review-then-activate).
