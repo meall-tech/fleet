@@ -3,6 +3,7 @@ import type { JobDef, JobInputValue } from "./jobs.js";
 import type { PackDecisionInput, PackProposal, PackProposalInput, PackValidation } from "./pack-workflow.js";
 import type {
   AgentConfig,
+  AgentConfigPatch,
   AgentDetail,
   AgentExtensions,
   AgentSummary,
@@ -385,6 +386,10 @@ export class AgentHandle {
       { timeoutMs: (waitMs ?? 0) + 20_000 },
     );
   }
+  continue(requestId = newId()) {
+    return this.client.request<SendResult>("POST", `${this.base}/continue`, { requestId });
+  }
+
   withdraw(submissionId: number) {
     return this.client.request<{ status: string }>("DELETE", `${this.base}/inbox/${submissionId}`);
   }
@@ -397,7 +402,7 @@ export class AgentHandle {
   config() {
     return this.client.request<AgentConfig>("GET", `${this.base}/config`);
   }
-  configure(patch: Partial<AgentConfig>) {
+  configure(patch: AgentConfigPatch) {
     return this.client.request<AgentConfig>("PATCH", `${this.base}/config`, patch);
   }
   compact(instructions?: string) {

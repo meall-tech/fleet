@@ -1,7 +1,5 @@
-// Compile-time proof that pi-durable's agent events still fit the SDK's wire contract.
-// If a pi-durable upgrade changes these shapes, `npm run check` fails here.
-import type { AgentEvent, SnapshotEvent } from "@earendil-works/pi-durable";
-import type { WireAgentEvent, WireSnapshotEvent } from "../../fleet-sdk/src/api.js";
+// Compile-time proof that the backend's current snapshot producer fits Fleet's v1 wire contract.
+import type { AgentSnapshot } from "./streams.js";
+import type { WireSnapshotEvent } from "../../fleet-sdk/src/api.js";
 
-export const agentEventFits = (e: AgentEvent): WireAgentEvent => e;
-export const snapshotFits = (e: SnapshotEvent): WireSnapshotEvent => e;
+export const snapshotFits = (event: AgentSnapshot): WireSnapshotEvent => event;

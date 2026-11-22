@@ -117,7 +117,7 @@ This complete backend entry contributes a one-phase workspace-listing job. Add i
 ```ts
 import { readdir } from "node:fs/promises";
 import { defineTask, type RunningTask, type TaskOutcome, type TaskRuntime } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { PackHost, PackRuntime, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
 import type { JobDef, JobInputValue } from "../../../apps/fleet-sdk/src/jobs.js";
 import { JobRuns, startJobRun } from "../../../apps/fleet-sdk/src/node/job-runtime.js";

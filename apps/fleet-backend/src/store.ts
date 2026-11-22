@@ -77,7 +77,7 @@ import type { JevCredentialProvider } from "./jev.js";
 import { JOB_RUNS_DOC } from "../../fleet-sdk/src/jobs.js";
 import { PACKS } from "./packs.js";
 import { PackRegistry } from "./packs.js";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { Router } from "express";
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { ManagedAgent, ManagedAgentSpec, PackHost, PackRuntime, PackSession } from "../../fleet-sdk/src/node/pack-host.js";
@@ -162,7 +162,7 @@ const AGENT_DOCS = { [JOB_RUNS_DOC]: JobRuns, "demo.workspace": Workspace, "flee
 export const AGENT_DOC_KINDS = Object.keys(AGENT_DOCS);
 export const DEVICE_DOC_KINDS = ["app.shared-state"];
 const PackSelections = defineDoc<{ receipts: Record<string, boolean> }>({
-  kind: "fleet.pack-selections", version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ receipts: {} }),
+  kind: "fleet.pack-selections", version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ receipts: {} }), checkpointWhen: () => false,
 });
 
 
@@ -370,7 +370,7 @@ export class Store {
       defaultModel: this.defaultModel(),
       storage: { dataDir: this.options.dataDir, catalogPath: this.catalogPath, appStatePath: this.sharedStatePath },
       codeDir: CODE_DIR,
-      capabilities: ["events", "docs", "jobs", "packs", "artifacts", "pack-authoring"],
+      capabilities: ["events", "docs", "jobs", "packs", "artifacts", "pack-authoring", "continue", "max-turns", "parked-tools", "nested-tools"],
       jobs: [...new Map([...JOB_DEFS, ...[...this.opened.values()].flatMap(({ jobs }) => jobs.defs)].map((def) => [def.id, def])).values()],
       packs: [
         ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
@@ -1195,12 +1195,15 @@ export class Store {
   }
 
   async liveTasks(h: Harness): Promise<TaskNode[]> {
-    const graph = await h.taskGraph(ctx);
-    try {
-      return await this.labelTasks(h, Object.values(graph.value.tasks).map((t) => this.taskNode(t)));
-    } finally {
-      graph.dispose();
-    }
+    const inspection = await h.inspect(ctx);
+    const tasks = inspection.tasks.map(({ record }) => {
+      const state = record.state as { status: string; checkpoint?: { phase?: string }; on?: readonly number[]; policy?: string };
+      return this.taskNode({
+        ...record,
+        state: { status: state.status, phase: state.checkpoint?.phase, on: state.on, policy: state.policy },
+      });
+    });
+    return this.labelTasks(h, tasks);
   }
 
   taskNode(t: unknown): TaskNode {
@@ -1300,6 +1303,7 @@ export class Store {
       ...(await this.agentSummary(row, c)),
       sessionId: row.id,
       config: {
+        model: agent.model,
         thinkingLevel: agent.thinkingLevel as ThinkingLevel | undefined,
         instructions: agent.instructions,
         cwd: agent.cwd,
@@ -1399,6 +1403,7 @@ export class Store {
         ...(body.thinkingLevel ? { thinkingLevel: body.thinkingLevel as ThinkingLevel } : {}),
         ...(typeof body.instructions === "string" ? { instructions: body.instructions.slice(0, 12000) } : {}),
         ...(cwd ? { cwd } : {}),
+        ...(maxTurns !== undefined ? { maxTurns } : {}),
       });
       await reconcileAgentTools(tx, c.id, writers, body.readOnly as boolean | undefined);
     }, ctx);
@@ -1413,6 +1418,13 @@ export class Store {
     this.notify();
     return (await this.agentDetail(row, c)).config;
   }
+  async continue(c: Conversation, requestId: unknown) {
+    if (typeof requestId !== "string" || !requestId || requestId.length > 128)
+      throw invalid("requestId is required (≤128 chars) so retries never submit twice");
+    const submission = await c.submit({ type: "continue", requestId }, ctx);
+    return { submissionId: submission.id as number, status: "queued" as const };
+  }
+
 
   async send(c: Conversation, body: Record<string, unknown>) {
     if (typeof body.content !== "string" || !body.content.trim() || body.content.length > 100000)
@@ -1511,12 +1523,7 @@ export class Store {
   }
 
   async activeEntries(c: Conversation): Promise<WireEntry[]> {
-    const view = await c.viewState(ctx);
-    try {
-      return JSON.parse(JSON.stringify(view.value.entries)) as WireEntry[];
-    } finally {
-      view.dispose();
-    }
+    return (await c.context(ctx)).entries.map((entry) => JSON.parse(JSON.stringify(entry)) as WireEntry);
   }
 
   async transcript(c: Conversation, format: string) {

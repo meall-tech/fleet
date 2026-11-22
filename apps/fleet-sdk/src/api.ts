@@ -73,7 +73,7 @@ export interface DeviceInfo {
   storage: { dataDir: string; catalogPath: string; appStatePath: string };
   /** The checkout the backend runs from (repo root locally, `code_dir` on deployed devices). */
   codeDir?: string;
-  capabilities: Array<"events" | "docs" | "jobs" | "packs" | "artifacts" | "pack-authoring">;
+  capabilities: Array<"events" | "docs" | "jobs" | "packs" | "artifacts" | "pack-authoring" | "continue" | "max-turns" | "parked-tools" | "nested-tools">;
   /** Durable jobs available on this core, with task and phase versions for recovery. */
   jobs?: JobDef[];
   /** Versioned core-installed packs and the capabilities they add. */
@@ -176,10 +176,12 @@ export interface AgentConfig {
   instructions?: string;
   cwd?: string;
   /** Maximum tool rounds in one run; absent means no cap. */
-  maxTurns?: number | null;
+  maxTurns?: number;
   /** Offer only tools that read: tools that create, update or delete leave the agent's requests. */
   readOnly?: boolean;
 }
+/** Fields accepted by PATCH /config; maxTurns null restores the engine's unlimited default. */
+export type AgentConfigPatch = Omit<Partial<AgentConfig>, "maxTurns"> & { maxTurns?: number | null };
 
 /** A registered harness extension an agent can activate or deactivate. */
 export interface HarnessExtensionInfo {
@@ -238,6 +240,10 @@ export interface SendMessageBody {
   requestId: string;
   waitMs?: number;
 }
+export interface ContinueBody {
+  requestId: string;
+}
+
 
 export type SendResult =
   | { submissionId: number; status: "queued" | "pending" }
@@ -431,10 +437,25 @@ export type WireMessageChange =
   | { type: "block"; contentIndex: number; block: WireAssistantBlock }
   | { type: "message"; message: WireAssistantMessage };
 
+export interface WireRunFailure {
+  taskId: number;
+  reason: string;
+  detail?: string;
+  inputs: readonly number[];
+}
+
+export interface WireCompactionFailure {
+  taskId: number;
+  trigger: string;
+  error: string;
+}
+
 export interface WireSnapshotEvent {
   type: "snapshot";
   entries: readonly WireEntry[];
   run?: { inputs: readonly number[] };
+  runFailure?: WireRunFailure;
+  compactionFailure?: WireCompactionFailure;
   generation?: {
     attempt: number;
     message?: WireAssistantMessage;

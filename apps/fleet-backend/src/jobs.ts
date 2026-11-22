@@ -4,13 +4,16 @@
 // the run record and the chat card all name the same phase. A phase does real work (shell commands in the session's
 // folder, a subagent with read and bash, App State writes), records every step in the conversation document
 // `demo.job-runs`, then commits the next checkpoint. A restart resumes the unfinished phase from its checkpoint.
-import type { Context, JsonValue } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import {
   configure,
   defineDoc,
   defineTask,
   type ConversationId,
   type RunningTask,
+  type SubmissionId,
+  type SubmissionRecord,
   type TaskId,
   type TaskRuntime,
   type Tx,
@@ -37,13 +40,14 @@ import { JobRuns, startJobRun } from "../../fleet-sdk/src/node/job-runtime.js";
 type Values = Record<string, JobInputValue>;
 type Data = Record<string, JsonValue>;
 type JobInput = { job: string; input: Values };
-type Checkpoint = { phase: string; iteration: number; data: Data; approvalTask?: number };
+type Checkpoint = { phase: string; iteration: number; data: Data; approvalTask?: number; wakeAt?: number };
 type JobResult = { summary: string };
 type Run = TaskRuntime<JobInput, Checkpoint, JobResult, object>;
 type Running = RunningTask<JobInput, Checkpoint, JobResult>;
 
 /** Pause before each phase so a person can follow the run; durable, so a restart keeps the schedule. */
 const PACE_MS = 900;
+const PHASE_PARKED = Symbol("phase parked");
 const MAX_STEPS = 40;
 const RESULT_ROOT = "jobs";
 
@@ -376,18 +380,16 @@ export function createJobs(deps: JobsDeps) {
     phases: {
       // Reads the run's decision every 500 ms without writing; the button click is the only write.
       wait: async (task, runtime, ctx) => {
-        for (;;) {
-          const doc = await runtime.snapshot(JobRuns, task.conversationId, ctx);
-          const decision = doc?.items[String(task.input.runId)]?.approval;
-          if (decision && decision !== "pending") {
-            await runtime.commit(
-              () => ({ status: "terminal", outcome: { status: "completed", result: { approved: decision === "approved" } } }),
-              ctx,
-            );
-            return;
-          }
-          await runtime.sleep(runtime.now() + 500, ctx);
+        const doc = await runtime.snapshot(JobRuns, task.conversationId, ctx);
+        const decision = doc?.items[String(task.input.runId)]?.approval;
+        if (decision && decision !== "pending") {
+          await runtime.commit(
+            () => ({ status: "terminal", outcome: { status: "completed", result: { approved: decision === "approved" } } }),
+            ctx,
+          );
+          return;
         }
+        await runtime.sleepUntil(runtime.now() + 500, task.state.checkpoint, ctx);
       },
     },
     abort: async (_task, runtime, ctx) => {
@@ -435,6 +437,18 @@ export function createJobs(deps: JobsDeps) {
       }
     };
     const stateKey = (path: string) => `job:${deps.sessionId}:${task.id}:${spec.id}:${cp.iteration}:${path}`;
+    const sleepUntil: Phase["sleepUntil"] = async (at) => {
+      if (at <= runtime.now()) return;
+      const checkpoint: Checkpoint = { ...cp, wakeAt: at };
+      await runtime.commit(async (tx) => {
+        const current = await runOf(tx, task);
+        current.status = "waiting";
+        current.phases[index].status = "waiting";
+        current.updatedAt = runtime.now();
+        return { status: "sleeping", until: at, checkpoint };
+      }, ctx);
+      throw PHASE_PARKED;
+    };
     return {
       input: task.input.input,
       data: cp.data,
@@ -472,7 +486,7 @@ export function createJobs(deps: JobsDeps) {
           return undefined;
         }
       },
-      sleepUntil: (at) => runtime.sleep(at, ctx),
+      sleepUntil,
       agent: async (prompt) => {
         let childId = 0;
         const stepId = `${spec.id}:${cp.iteration}:agent`;
@@ -509,7 +523,6 @@ export function createJobs(deps: JobsDeps) {
           { type: "input", content: prompt, requestId: `job:${task.id}:${spec.id}` },
           ctx,
         );
-        const settled = submission.wait(ctx);
         // Mirror the subagent's tool calls into the run record while it works; each call is its own pi.tool task.
         let seen = "";
         const sync = async () => {
@@ -552,17 +565,17 @@ export function createJobs(deps: JobsDeps) {
           });
           return view;
         };
-        let done: Awaited<typeof settled> | undefined;
+        let done: SubmissionRecord | undefined;
         while (!done) {
           runtime.signal.throwIfAborted();
-          done = await Promise.race([
-            settled,
-            runtime.sleep(runtime.now() + 600, ctx).then(
-              () => undefined,
-              () => undefined,
-            ),
-          ]);
+          const current = await runtime.commit((tx) => tx.submission(submission.id as SubmissionId), ctx);
+          if (!current) throw Error(`Subagent submission #${submission.id} is missing`);
+          if (current.status === "done" || current.status === "unanswered") {
+            done = current;
+            break;
+          }
           await sync();
+          await sleepUntil(runtime.now() + 600);
         }
         const view = await sync();
         const answer = done.status === "done" && done.type === "input" ? view.entries.find((e) => e.id === done.answer) : undefined;
@@ -664,7 +677,17 @@ export function createJobs(deps: JobsDeps) {
   async function runPhase(def: JobDef, index: number, task: Running, runtime: Run, ctx: Context) {
     const spec = def.phases[index];
     const cp = task.state.checkpoint;
-    if (index > 0 && cp.iteration === 0 && cp.approvalTask === undefined) await runtime.sleep(runtime.now() + PACE_MS, ctx);
+    if (index > 0 && cp.iteration === 0 && cp.approvalTask === undefined && cp.wakeAt === undefined) {
+      const until = runtime.now() + PACE_MS;
+      await runtime.commit(async (tx) => {
+        const run = await runOf(tx, task);
+        run.status = "waiting";
+        run.phases[index].status = "waiting";
+        run.updatedAt = runtime.now();
+        return { status: "sleeping", until, checkpoint: { ...cp, wakeAt: until } };
+      }, ctx);
+      return;
+    }
     if (spec.kind === "approval") return approvalPhase(def, index, task, runtime, ctx);
 
     // Enter the phase. Steps recorded by this same iteration mean a crash interrupted it: replace them.
@@ -675,7 +698,7 @@ export function createJobs(deps: JobsDeps) {
       const phase = run.phases[index];
       const now = runtime.now();
       if (phase.status === "pending") phase.startedAt = now;
-      else if (phase.steps.some((s) => s.iteration === cp.iteration)) {
+      else if (cp.wakeAt === undefined && phase.steps.some((s) => s.iteration === cp.iteration)) {
         phase.steps = plain(phase.steps.filter((s) => s.iteration !== cp.iteration));
         run.resumed += 1;
         resumed = true;
@@ -685,7 +708,9 @@ export function createJobs(deps: JobsDeps) {
       run.phase = spec.id;
       run.updatedAt = now;
       snapshot = plain(run);
-      return undefined;
+      if (cp.wakeAt === undefined) return undefined;
+      const { wakeAt: _wakeAt, ...checkpoint } = cp;
+      return { status: "running", checkpoint };
     }, ctx);
     const p = phaseApi(def, index, task, runtime, ctx, snapshot!);
     if (resumed) await p.note("Resumed from the last checkpoint after a restart");
@@ -696,6 +721,7 @@ export function createJobs(deps: JobsDeps) {
       if (!handler) throw Error(`No handler for ${def.id}/${spec.id}`);
       outcome = await handler(p);
     } catch (e) {
+      if (e === PHASE_PARKED) return;
       if (runtime.signal.aborted) throw e;
       await fail(index, task, runtime, ctx, clip(String((e as Error)?.message ?? e), 400), "failed");
       return;

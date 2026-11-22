@@ -211,29 +211,23 @@ export async function sessionStream(store: Store, row: SessionRow, res: Response
 // ---------------------------------------------------------------- agent scope
 
 const jsonCopy = <T>(value: unknown): T => JSON.parse(JSON.stringify(value)) as T;
+export type AgentSnapshot = WireSnapshotEvent;
 
-async function agentSnapshot(
+export async function agentSnapshot(
   h: Harness,
   c: Conversation,
   transcript: ConversationTranscript,
   view: Parameters<ConversationTranscript["merge"]>[0],
-): Promise<WireSnapshotEvent> {
-  const transcriptView = transcript.merge(view);
+  includeHistory = true,
+): Promise<AgentSnapshot> {
+  if (includeHistory) transcript.merge(view);
   const live = await h.snapshot(LiveDoc, c.id, ctx);
   const agent = await c.agent(ctx);
   const usage = await h.snapshot(UsageDoc, c.id, ctx);
   const inbox = await h.snapshot(InboxDoc, c.id, ctx);
-  const entries: WireEntry[] = transcriptView.items
-    .filter((item): item is Extract<typeof item, { kind: "entry" }> => item.kind === "entry")
-    .map(({ entry }) => jsonCopy<WireEntry>({
-      id: entry.id,
-      conversationId: entry.conversationId,
-      kind: entry.kind,
-      model: entry.model,
-      data: entry.data,
-      head: entry.head,
-      byTaskId: entry.byTaskId,
-    }));
+  const entries: WireEntry[] = includeHistory
+    ? (await c.context(ctx)).entries.map((entry) => jsonCopy<WireEntry>(entry))
+    : [];
   const tools: WireToolSlot[] = (live?.tools ?? []).map((tool) => jsonCopy<WireToolSlot>(tool));
   const nestedTools: WireNestedToolSlot[] = (live?.nestedTools ?? []).map((tool) =>
     jsonCopy<WireNestedToolSlot>(tool),
@@ -243,6 +237,17 @@ async function agentSnapshot(
     entries,
     run: live?.run ? { inputs: live.run.inputs } : undefined,
     generation: live?.generation ? jsonCopy(live.generation) : undefined,
+    runFailure: live?.runFailure ? {
+      taskId: live.runFailure.taskId as number,
+      reason: live.runFailure.reason,
+      ...(live.runFailure.detail ? { detail: live.runFailure.detail.slice(0, 1000) } : {}),
+      inputs: live.runFailure.inputs.map((id) => id as number),
+    } : undefined,
+    compactionFailure: live?.compactionFailure ? {
+      taskId: live.compactionFailure.taskId as number,
+      trigger: live.compactionFailure.trigger,
+      error: live.compactionFailure.error.slice(0, 1000),
+    } : undefined,
     tools,
     nestedTools,
     compactions: (live?.compactions ?? []).map((task) => ({
@@ -290,7 +295,17 @@ export async function agentStream(
       sse.sendIfChanged(`doc:${kind}`, { type: "doc", kind, value: await store.agentDoc(h, c, kind) });
   }, 150);
   await pushDocs.now();
-  watch.start(async (view) => pushSnapshot(view));
+  watch.start(async (call) => {
+    if (call.kind === "failed") {
+      sse.send({ type: "fault", error: { code: "unavailable", message: call.error instanceof Error ? call.error.message : String(call.error) } });
+      return;
+    }
+    try {
+      await pushSnapshot(call.value);
+    } catch (error) {
+      sse.send({ type: "fault", error: { code: "unavailable", message: error instanceof Error ? error.message : String(error) } });
+    }
+  });
   const observation = docs.length
     ? h.observeCommits({ advance: () => pushDocs(), end() {} })
     : undefined;

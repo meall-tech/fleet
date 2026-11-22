@@ -17,6 +17,8 @@ import type {
   WireMessageChange,
   WireNestedToolSlot,
   WireSnapshotEvent,
+  WireRunFailure,
+  WireCompactionFailure,
   WireUsageState,
 } from "./api.js";
 import { toTranscript, type LiveTool, type TranscriptItem } from "./transcript.js";
@@ -48,6 +50,8 @@ export interface AgentViewState {
   agent: WireAgentState;
   usage: WireUsageState;
   retry?: { at: number; error: string };
+  runFailure?: WireRunFailure;
+  compactionFailure?: WireCompactionFailure;
   compactions: number[];
   notices: string[];
   docs: Record<string, unknown>;
@@ -64,6 +68,8 @@ const emptyAgentState = (): AgentViewState => ({
   agent: {},
   usage: { models: {}, tools: {} },
   compactions: [],
+  runFailure: undefined,
+  compactionFailure: undefined,
   notices: [],
   docs: {},
   ready: false,
@@ -191,6 +197,8 @@ export class AgentModel extends Emitter {
     this.state.agent = snapshot.agent;
     this.state.usage = snapshot.usage;
     this.state.retry = snapshot.generation?.retry;
+    this.state.runFailure = snapshot.runFailure;
+    this.state.compactionFailure = snapshot.compactionFailure;
     this.state.compactions = snapshot.compactions.map((c) => c.taskId);
     this.state.ready = true;
   }
@@ -210,7 +218,7 @@ export class AgentModel extends Emitter {
         return this.reset(event);
       case "run_start":
         this.state.running = true;
-        return;
+        this.state.runFailure = undefined;
       case "run_end":
         this.state.running = false;
         this.live = undefined;
@@ -253,7 +261,7 @@ export class AgentModel extends Emitter {
         };
         const output = event.output;
         if (output && "set" in output) tool.output = output.set;
-        else if (output) tool.output = tool.output.slice(output.trimStart ?? 0) + (output.append ?? "");
+        else if (output) tool.output = (tool.output ?? "").slice(output.trimStart ?? 0) + (output.append ?? "");
         tool.status = "running";
         this.tools.set(event.toolCallId, tool);
         return;

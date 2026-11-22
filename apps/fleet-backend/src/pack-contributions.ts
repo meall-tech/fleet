@@ -7,14 +7,14 @@ import type { ManagedAgentPolicy } from "../../fleet-sdk/src/node/pack-host.js";
 export const ManagedAgents = defineDoc<{
   items: Record<string, { packId: string; key: string; agentId: number; policy: ManagedAgentPolicy }>;
 }>({
-  kind: "fleet.managed-agents", version: 1, scope: "session", initial: () => ({ items: {} }),
+  kind: "fleet.managed-agents", version: 1, scope: "session", initial: () => ({ items: {} }), checkpointWhen: () => false,
 });
 export const PackDrain = defineDoc<{ items: Record<string, { tasks: number[]; submissions: number[] }> }>({
-  kind: "fleet.pack-drain", version: 1, scope: "session", initial: () => ({ items: {} }),
+  kind: "fleet.pack-drain", version: 1, scope: "session", initial: () => ({ items: {} }), checkpointWhen: () => false,
 });
 export type PackOwnership = { extensions: string[]; optional: string[]; tools: string[]; tasks: string[]; documents: string[]; jobs: string[] };
 export const PackMembers = defineDoc<{ items: Record<string, PackOwnership> }>({
-  kind: "fleet.pack-members", version: 1, scope: "session", initial: () => ({ items: {} }),
+  kind: "fleet.pack-members", version: 1, scope: "session", initial: () => ({ items: {} }), checkpointWhen: () => false,
 });
 
 export interface ContributionBundle {

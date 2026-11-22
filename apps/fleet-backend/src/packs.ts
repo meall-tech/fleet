@@ -86,7 +86,7 @@ export class PackRegistry {
     return result;
   }
   private diagnostics(manifest: FleetPackManifest) {
-    return manifestDiagnostics(manifest, { sdk: 1, fleetApi: 1, piDurable: "1.0.3" });
+    return manifestDiagnostics(manifest, { sdk: 1, fleetApi: 1, piDurable: "1.6.0" });
   }
   async open() {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
@@ -194,7 +194,7 @@ export class PackRegistry {
     let files: Map<string, Buffer>, manifest: FleetPackManifest;
     try {
       files = readPackArchive(archive);
-      manifest = validatePackFiles(files, { sdk: 1, fleetApi: 1, piDurable: "1.0.3" });
+      manifest = validatePackFiles(files, { sdk: 1, fleetApi: 1, piDurable: "1.6.0" });
     } catch (error) { throw invalid(error instanceof Error ? error.message : String(error)); }
     const diagnostics = this.diagnostics(manifest);
     if (diagnostics.length) throw invalid(diagnostics.join("; "));

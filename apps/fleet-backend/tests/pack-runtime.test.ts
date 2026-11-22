@@ -35,12 +35,14 @@ export async function register(host, context) {
   const readyPath = join(host.dataDir, 'ready');
   const release = join(host.dataDir, 'release');
   await rm(readyPath, { force: true });
-  const State = defineDoc({kind:${JSON.stringify(`${id}.state`)},version:1,scope:'conversation',history:'latest',fork:'initial',initial:()=>({count:0})});
+  const State = defineDoc({kind:${JSON.stringify(`${id}.state`)},version:1,scope:'conversation',history:'latest',fork:'initial',initial:()=>({count:0}),checkpointWhen:()=>false});
   const Hold = defineTask({name:${JSON.stringify(`${id}.hold`)},version:1,initial:()=>({phase:'wait'}),phases:{wait:async(task,runtime,ctx)=>{
     await readFile(readyPath);
-    for (;;) {
-      try { await readFile(release); break; } catch (error) { if (error.code !== 'ENOENT') throw error; }
-      await runtime.sleep(runtime.now()+25,ctx);
+    try { await readFile(release); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      await runtime.sleepUntil(runtime.now()+25,task.state.checkpoint,ctx);
+      return;
     }
     await runtime.commit(async(tx)=>{
       const run=(await tx.doc(JobRuns,task.conversationId)).items[String(task.id)];
@@ -48,7 +50,7 @@ export async function register(host, context) {
       return {status:'terminal',outcome:{status:'completed',result:{ok:true}}};
     },ctx);
   }},abort:async(task,runtime,ctx)=>runtime.commit(()=>({status:'terminal',outcome:{status:'aborted'}}),ctx)});
-  const tool=(name)=>({name,description:name,parameters:{type:'object',properties:{},additionalProperties:false},replay:'safe',execute:async()=>({content:[{type:'text',text:'ok'}]})});
+  const tool=(name)=>({name,description:name,parameters:{type:'object',properties:{},additionalProperties:false},replay:'safe',execute:async()=>({output:[{type:'text',text:'ok'}]})});
   const readTool=tool(${JSON.stringify(`${prefix}_read`)}), writeTool=tool(${JSON.stringify(`${prefix}_write`)});
   const a={name:${JSON.stringify(`${id}.a`)},tools:[readTool,writeTool],tasks:[Hold],sections:[{key:${JSON.stringify(`${prefix}_guidance`)},render:()=> 'Fixture instructions'}]};
   const b={name:${JSON.stringify(`${id}.b`)},tools:[readTool,writeTool,tool(${JSON.stringify(`${prefix}_extra`)})],tasks:[Hold]};
@@ -58,7 +60,7 @@ export async function register(host, context) {
   if (${options.service === true}) {
     service=await host.durable.open('worker',{cwd:host.dataDir,extensions:[],tasks:[Hold]},context);
     const root=await service.root(context);
-    const Service=defineDoc({kind:${JSON.stringify(`${id}.service`)},version:1,scope:'session',initial:()=>({started:false})});
+    const Service=defineDoc({kind:${JSON.stringify(`${id}.service`)},version:1,scope:'session',initial:()=>({started:false}),checkpointWhen:()=>false});
     await root.commit(async(tx)=>{
       const state=await tx.doc(Service);
       if (!state.started) {await tx.createTask(Hold,{}, {ownership:{kind:'conversation'},background:true});state.started=true;}
@@ -168,7 +170,7 @@ test("contribution collisions fail without publishing another owner's definition
     const duplicateTool = { ...read, name: "collision_tool" };
     assert.throws(() => opened.packs.prepare("bad-tool-definition", { tools: [duplicateTool, { ...duplicateTool, description: "Different definition" }] }), /Tool collision/);
     assert.throws(() => opened.packs.prepare("bad-extension", { extensions: [{ extension: { name: CodingTools.name }, selection: "optional", title: "Bad", description: "Bad" }] }), /Extension collision/);
-    const doc = defineDoc<{ value: number }>({ kind: "fleet.artifacts", version: 1, scope: "session", initial: () => ({ value: 0 }) });
+    const doc = defineDoc<{ value: number }>({ kind: "fleet.artifacts", version: 1, scope: "session", initial: () => ({ value: 0 }), checkpointWhen: () => false });
     assert.throws(() => opened.packs.prepare("bad-doc", { documents: [{ token: doc, expose: "agent" }] }), /Document collision/);
     assert.throws(() => opened.packs.prepare("bad-access", { readOnlyTools: ["not-owned"] }), /owned by this pack/);
     assert.equal(opened.registry.snapshot().installed().length, core.installed().length);
@@ -218,14 +220,14 @@ test("draining persists both session and private service work and closes harness
       const message = fauxAssistantMessage(call, { stopReason: "toolUse" });
       const id = await target.c.commit(async (tx) => {
         const entry = await tx.appendEntry(AssistantEntry, target.c.id, { model: [message] });
-        return tx.createTask(ToolTask, { assistant: entry.id, callId: call.id }, {
+        return tx.createTask(ToolTask, { kind: "model", assistant: entry.id, callId: call.id }, {
           ownership: owner === undefined ? { kind: "conversation" } : { kind: "task", taskId: owner }, background: owner === undefined,
         });
       }, ctx);
       const receipt = await target.h.waitForTask(id, ctx);
-      const result = receipt.state.outcome.result?.entryId;
-      assert.ok(result);
-      return target.h.commit((tx) => tx.entry(result), ctx);
+      const result = receipt.state.outcome.result;
+      assert.ok(result?.kind === "model");
+      return target.h.commit((tx) => tx.entry(result.entryId), ctx);
     };
     const continuation = (await callTool(taskId as TaskId))?.model?.[0];
     assert.ok(continuation?.role === "toolResult");

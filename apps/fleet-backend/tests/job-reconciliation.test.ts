@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { TaskId, TaskOutcome } from "@earendil-works/pi-durable";
-import type { JsonValue } from "@earendil-works/chord";
+import type { JsonValue } from "@earendil-works/chord/json";
 import { JOB_RUNS_DOC, type JobDef, type JobRun, type JobRunsDoc } from "../../fleet-sdk/src/jobs.js";
 import { JobRuns } from "../../fleet-sdk/src/node/job-runtime.js";
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
@@ -102,7 +102,7 @@ export async function register() {
       run.status='waiting'; run.approval='pending'; run.phases[0].status='waiting';
       run.phases[0].steps.push({id:'wait',kind:'note',label:'Waiting',status:'waiting',iteration:0,at:runtime.now()});
     },ctx);
-    await runtime.sleep(runtime.now()+3600000,ctx);
+    await runtime.sleepUntil(runtime.now()+3600000,task.state.checkpoint,ctx);
   }},abort:async(task,runtime,ctx)=>runtime.commit(()=>({status:'terminal',outcome:{status:'aborted'}}),ctx)});
   const definition=${JSON.stringify(definition)};
   return {session:async()=>({tasks:[task],jobs:[{definition,task,start:(tx,input)=>startJobRun(tx,{...input,definition,task})}]}),quiesce:async()=>{},dispose:async()=>{}};

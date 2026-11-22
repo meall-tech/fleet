@@ -1,9 +1,9 @@
-import type { JsonValue } from "@earendil-works/chord";
+import type { JsonValue } from "@earendil-works/chord/json";
 import { defineDoc, type AnyTask, type ConversationId, type JsonObject, type Task, type TaskId, type Tx } from "@earendil-works/pi-durable";
 import { JOB_RUNS_DOC, type JobDef, type JobInputValue, type JobRunsDoc } from "../jobs.js";
 
 /** Stable shared record used by core, packs and every Fleet job consumer. */
-export const JobRuns = defineDoc<JobRunsDoc>({ kind: JOB_RUNS_DOC, version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ counts: {}, items: {} }) });
+export const JobRuns = defineDoc<JobRunsDoc>({ kind: JOB_RUNS_DOC, version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ counts: {}, items: {} }), checkpointWhen: () => false });
 export interface StartJobRun {
   definition: JobDef;
   task: AnyTask;

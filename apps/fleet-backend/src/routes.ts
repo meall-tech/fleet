@@ -181,6 +181,13 @@ export function v1(store: Store) {
       res.status(result.status === "done" || result.status === "unanswered" ? 200 : 202).json(result);
     }),
   );
+  r.post(
+    `${a}/continue`,
+    route(async (req, res) => {
+      res.status(202).json(await store.continue(L(res).c, req.body?.requestId));
+    }),
+  );
+
   r.delete(
     `${a}/inbox/:submissionId`,
     route(async (req, res) => res.json(await store.withdraw(L(res).h, L(res).c, int(req.params.submissionId, "submissionId")))),

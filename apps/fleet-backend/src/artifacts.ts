@@ -5,7 +5,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import type { Readable } from "node:stream";
 import { defineDoc, type ConversationId, type Harness } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { isArtifactId, isArtifactMetadata, type ArtifactMetadata } from "../../fleet-sdk/src/artifacts.js";
 import { ApiFault, invalid, notFound } from "./errors.js";
 
@@ -16,6 +16,7 @@ export type ArtifactLedger = {
 export const Artifacts = defineDoc<ArtifactLedger>({
   kind: "fleet.artifacts", version: 1, scope: "conversation", history: "rewindable", fork: "asOf",
   initial: () => ({ items: {}, receipts: {} }),
+  checkpointWhen: () => false,
 });
 
 export interface ArtifactPublicationInput {

@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai/models";
 import type { AgentChange, AnyTask, Conversation, ConversationDocToken, ConversationId, Extension, Harness, JsonObject, ModelRef, SessionDocToken, TaskId, ToolRegistration, Tx } from "@earendil-works/pi-durable";
 import type { Router } from "express";

@@ -102,13 +102,15 @@ export function parseNetworkConfig(text: string, file = NETWORK_FILE): NetworkCo
     if (!DEVICE_KINDS.includes(kind)) throw Error(`${where}.kind must be one of ${DEVICE_KINDS.join(", ")}`);
     const port = Number(d.port ?? 4780);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error(`${where}.port is invalid`);
+    const node = d.node ?? "26.13.1";
+    if (typeof node !== "string" && typeof node !== "number") throw Error(`${where}.node must be a string or number`);
     const device: NetDevice = {
       id,
       name: typeof d.name === "string" ? d.name : id,
       kind,
       url: "",
       port,
-      node: Number(d.node ?? 24),
+      node,
       codeDir: typeof d.code_dir === "string" ? d.code_dir : "~/fleet",
       homeDir: typeof d.home_dir === "string" ? d.home_dir : "~/.local/share/meall-fleet",
       startDirs: d.start_dirs === undefined ? [DEFAULT_START_DIR] : strList(d.start_dirs, `${where}.start_dirs`),

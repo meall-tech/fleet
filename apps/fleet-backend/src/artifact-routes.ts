@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response, Router } from "express";
 import { pipeline } from "node:stream/promises";
 import type { Harness } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { ArtifactMetadata } from "../../fleet-sdk/src/artifacts.js";
 import type { ArtifactStore } from "./artifacts.js";
 
