@@ -107,7 +107,7 @@ async function deploy(device: NetDevice, ctx: DriverContext) {
   ctx.log(`deploy ${device.id}: npm ci`);
   await exec(
     device,
-    `cd "${shPath(device.codeDir)}/apps/fleet-backend" && nvm exec ${device.node} npm ci --no-audit --no-fund --loglevel=error >/dev/null && echo installed`,
+    `cd "${shPath(device.codeDir)}/apps/fleet-sdk" && nvm exec ${device.node} npm ci --no-audit --no-fund --loglevel=error >/dev/null && cd ../fleet-backend && nvm exec ${device.node} npm ci --no-audit --no-fund --loglevel=error >/dev/null && echo installed`,
     { timeoutMs: 900_000 },
   );
 }
@@ -420,7 +420,7 @@ const localDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async update(d, ctx) {
-    await exec(d, `cd "${ctx.config.root}/apps/fleet-backend" && npm ci --no-audit --no-fund --loglevel=error`, { timeoutMs: 900_000 });
+    await exec(d, `cd "${ctx.config.root}/apps/fleet-sdk" && npm ci --no-audit --no-fund --loglevel=error && cd ../fleet-backend && npm ci --no-audit --no-fund --loglevel=error`, { timeoutMs: 900_000 });
     await writeEnv(d, ctx);
     await installService(d, ctx);
     await register(d, ctx);
@@ -429,7 +429,7 @@ const localDriver: Driver = {
   uninstall,
   async up(d, ctx) {
     ctx.log(`install ${d.id}: backend dependencies`);
-    await exec(d, `cd "${ctx.config.root}/apps/fleet-backend" && npm ci --no-audit --no-fund --loglevel=error`, { timeoutMs: 900_000 });
+    await exec(d, `cd "${ctx.config.root}/apps/fleet-sdk" && npm ci --no-audit --no-fund --loglevel=error && cd ../fleet-backend && npm ci --no-audit --no-fund --loglevel=error`, { timeoutMs: 900_000 });
     await writeEnv(d, ctx);
     await register(d, ctx);
     if (d.service) {

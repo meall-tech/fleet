@@ -69,6 +69,8 @@ Docker bind/API/desktop-port edits recreate its container and retain volumes. An
 
 `device update NAME` deploys the checkout version and restarts the core. It retains token/data, then refreshes a matching local UI service. URL devices cannot be updated.
 
+Core deployment installs both backend and public Node SDK dependencies. SSH/local updates and Docker image builds include the SDK runtime required by pack jobs and artifacts; credentials and persistent session data are retained.
+
 ### Remove safety semantics
 
 | Form | Result |
