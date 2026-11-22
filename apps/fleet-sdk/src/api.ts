@@ -482,7 +482,15 @@ export type WireAgentEvent =
       type: "tool_execution_update";
       toolCallId: string;
       toolName: string;
+      taskId?: number;
+      parentCallId?: string;
+      parentTaskId?: number;
+      status?: WireToolSlot["status"];
+      args?: unknown;
       output?: { trimStart?: number; append?: string } | { set: string };
+      droppedBytes?: number;
+      droppedLines?: number;
+      summary?: WireNestedToolSlot["summary"];
       details?: unknown;
       diagnostics?: readonly unknown[];
     }
@@ -497,7 +505,8 @@ export type WireAgentEvent =
   | { type: "usage_changed"; usage: WireUsageState }
   | { type: "task_failed"; taskId: number; kind: string; message: string }
   | { type: "compaction_start"; taskId: number; reason: string; blocking: boolean }
-  | { type: "compaction_end"; taskId: number; reason: string };
+  | { type: "compaction_end"; taskId: number; reason: string }
+  | { type: "live_failures"; runFailure?: WireRunFailure; compactionFailure?: WireCompactionFailure };
 
 /** A queued submission with its content, read from the conversation's `pi.inbox` document. */
 export interface InboxItem {

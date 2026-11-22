@@ -76,15 +76,23 @@ const emptyAgentState = (): AgentViewState => ({
 });
 
 function setPath(target: Record<string | number, unknown>, path: readonly (string | number)[], delta: string) {
+  if (path.length === 0) return;
   let node = target;
   for (let i = 0; i < path.length - 1; i++) {
     const key = path[i];
-    if (typeof node[key] !== "object" || node[key] === null)
-      node[key] = typeof path[i + 1] === "number" ? [] : {};
+    if (!Object.hasOwn(node, key) || typeof node[key] !== "object" || node[key] === null) {
+      Object.defineProperty(node, key, {
+        value: typeof path[i + 1] === "number" ? [] : {},
+        configurable: true,
+        enumerable: true,
+        writable: true,
+      });
+    }
     node = node[key] as Record<string | number, unknown>;
   }
   const last = path[path.length - 1];
-  node[last] = String(node[last] ?? "") + delta;
+  const value = `${Object.hasOwn(node, last) ? node[last] ?? "" : ""}${delta}`;
+  Object.defineProperty(node, last, { value, configurable: true, enumerable: true, writable: true });
 }
 
 export function applyMessageChange(message: WireAssistantMessage, change: WireMessageChange): WireAssistantMessage {
@@ -219,6 +227,7 @@ export class AgentModel extends Emitter {
       case "run_start":
         this.state.running = true;
         this.state.runFailure = undefined;
+        return;
       case "run_end":
         this.state.running = false;
         this.live = undefined;
@@ -254,18 +263,39 @@ export class AgentModel extends Emitter {
         });
         return;
       case "tool_execution_update": {
-        const tool = this.tools.get(event.toolCallId) ?? {
+        const tool: LiveTool = this.tools.get(event.toolCallId) ?? {
           name: event.toolName,
-          status: "running" as const,
+          status: "running",
           output: "",
         };
         const output = event.output;
         if (output && "set" in output) tool.output = output.set;
         else if (output) tool.output = (tool.output ?? "").slice(output.trimStart ?? 0) + (output.append ?? "");
-        tool.status = "running";
+        if (event.summary?.isError) tool.status = "error";
+        else if (event.status !== undefined) tool.status = event.status;
+        if (event.status !== undefined) {
+          tool.details = event.details;
+          tool.diagnostics = event.diagnostics;
+          tool.droppedBytes = event.droppedBytes;
+          tool.droppedLines = event.droppedLines;
+          tool.summary = event.summary;
+        }
+        if (event.taskId !== undefined) tool.taskId = event.taskId;
+        if (event.parentTaskId !== undefined) tool.parentTaskId = event.parentTaskId;
+        if (event.parentCallId !== undefined) tool.parentCallId = event.parentCallId;
+        if (event.args !== undefined) tool.args = event.args;
+        if (event.droppedBytes !== undefined) tool.droppedBytes = event.droppedBytes;
+        if (event.droppedLines !== undefined) tool.droppedLines = event.droppedLines;
+        if (event.summary !== undefined) tool.summary = event.summary;
+        if (event.details !== undefined) tool.details = event.details;
+        if (event.diagnostics !== undefined) tool.diagnostics = event.diagnostics;
         this.tools.set(event.toolCallId, tool);
         return;
       }
+      case "live_failures":
+        this.state.runFailure = event.runFailure;
+        this.state.compactionFailure = event.compactionFailure;
+        return;
       case "tool_execution_end":
         this.tools.delete(event.toolCallId);
         if (event.entry) this.entries.set(event.entry.id, event.entry);

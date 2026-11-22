@@ -254,3 +254,39 @@ test("concurrent idempotency keys admit one session and one job; invalid revisio
     await t.cleanup();
   }
 });
+test("max-turns continues unanswered runs without an input and rejects busy continuations", async () => {
+  const t = await tempStore();
+  const token = newToken();
+  const server = await bootServer({ home: join(t.root, "home"), startDirs: t.work, token });
+  try {
+    const client = new DpiClient(server.base, token);
+    const session = await client.createSession({ name: "Limited", cwd: t.work, model: faux });
+    const agent = client.agent(session.id, "main");
+    await agent.configure({ maxTurns: 1 });
+
+    const submitted = await agent.send("!echo tool-ran", "followUp", "max-turn-run");
+    const failed = await client.session(session.id).submission(submitted.submissionId, 15000);
+    assert.equal(failed.status, "unanswered");
+    assert.equal(failed.status === "unanswered" && failed.reason, "turn_limit");
+    const afterTool = await agent.entries({ scope: "all" });
+    assert.ok(afterTool.items.some((entry) =>
+      entry.kind === "pi.tool-result" &&
+      (entry.model?.[0] as { toolName?: string } | undefined)?.toolName === "bash",
+    ), "the tool result is committed before the turn limit failure");
+
+    const beforeContinue = afterTool.items.filter((entry) => entry.kind === "pi.user").length;
+    const continued = await agent.continue("continue-once");
+    assert.equal(continued.status, "queued");
+    const finished = await client.session(session.id).submission(continued.submissionId, 15000);
+    assert.equal(finished.status, "done");
+    assert.equal((await agent.entries({ scope: "all" })).items.filter((entry) => entry.kind === "pi.user").length, beforeContinue, "continue adds no user message");
+    assert.equal((await agent.continue("continue-once")).submissionId, continued.submissionId, "continue is idempotent");
+
+    const busy = await agent.send("!sleep 2; echo finished", "followUp", "busy-turn");
+    await assert.rejects(() => agent.continue("continue-while-busy"), (error: DpiError) => error.code === "busy" && error.status === 409);
+    assert.equal((await client.session(session.id).submission(busy.submissionId, 15000)).status, "unanswered");
+  } finally {
+    await server.stop();
+    await t.cleanup();
+  }
+});

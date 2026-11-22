@@ -41,7 +41,7 @@ export type Driver = Partial<Record<Verb, (device: NetDevice, ctx: DriverContext
 
 export const SERVICE_LABEL = "com.meall.fleet.backend";
 export const SYSTEMD_UNIT = "meall-fleet-backend";
-const NVM_INSTALL = "https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh";
+const NVM_INSTALL = "https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh";
 
 /** Run a script locally (kind local) or on the device over ssh. */
 function exec(device: NetDevice, script: string, options: { echo?: boolean; timeoutMs?: number; allowFail?: boolean } = {}) {

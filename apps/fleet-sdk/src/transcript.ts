@@ -56,7 +56,9 @@ export type TranscriptItem =
 
 export interface LiveTool {
   name: string;
-  status: "pending" | "running" | "sleeping" | "waiting" | "done";
+  status: "pending" | "running" | "sleeping" | "waiting" | "done" | "error";
+  taskId?: number;
+  parentTaskId?: number;
   output?: string;
   args?: unknown;
   parentCallId?: string;

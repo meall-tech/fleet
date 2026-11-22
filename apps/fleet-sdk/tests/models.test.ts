@@ -131,6 +131,70 @@ test("a streamed turn: snapshot, deltas, tool output, results and dedupe", () =>
   assert.ok(renders >= 4);
   assert.match(toMarkdown(model.state.items), /### You \(#1\)\n\nhi/);
 });
+test("streamed tool argument paths preserve prototype keys without mutation", () => {
+  const model = new AgentModel();
+  model.apply({
+    type: "batch",
+    events: [
+      { type: "message_start", message: assistant([]) },
+      {
+        type: "message_update",
+        usage,
+        changes: [
+          { type: "toolcall_start", contentIndex: 0, block: { type: "toolCall", id: "c1", name: "example", arguments: {} } },
+          { type: "toolcall_delta", contentIndex: 0, path: ["arguments", "__proto__", "polluted"], delta: "yes" },
+          { type: "toolcall_delta", contentIndex: 0, path: ["arguments", "constructor", "prototype", "legit"], delta: "ok" },
+        ],
+      },
+    ],
+  });
+  const live = model.state.items.at(-1)!;
+  assert.equal(live.kind, "assistant");
+  const call = live.kind === "assistant" && live.blocks[0]?.type === "tool" ? live.blocks[0].call : undefined;
+  assert.ok(call);
+  assert.equal(Object.getPrototypeOf(call.args), Object.prototype);
+  assert.equal(Object.hasOwn(call.args, "__proto__"), true);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(call.args, "__proto__")?.value, { polluted: "yes" });
+  const constructor = Object.getOwnPropertyDescriptor(call.args, "constructor")?.value;
+  assert.ok(constructor && typeof constructor === "object");
+  const prototype = Object.getOwnPropertyDescriptor(constructor, "prototype")?.value;
+  assert.ok(prototype && typeof prototype === "object");
+  assert.equal(Object.getOwnPropertyDescriptor(prototype, "legit")?.value, "ok");
+  assert.equal(Object.getOwnPropertyDescriptor(Object.prototype, "polluted"), undefined);
+  assert.equal(Object.getOwnPropertyDescriptor(Object.prototype, "legit"), undefined);
+  model.apply({
+    type: "batch",
+    events: [
+      { type: "run_start", inputs: [] },
+      {
+        type: "tool_execution_update",
+        toolCallId: "c1",
+        toolName: "example",
+        taskId: 3,
+        parentCallId: "parent",
+        parentTaskId: 2,
+        status: "sleeping",
+        args: { limit: 1 },
+        droppedBytes: 5,
+      },
+      {
+        type: "live_failures",
+        runFailure: { taskId: 4, reason: "turn_limit", inputs: [] },
+        compactionFailure: { taskId: 5, trigger: "overflow", error: "compact failed" },
+      },
+    ],
+  });
+  assert.equal(model.state.running, true);
+  assert.equal(model.state.runFailure?.reason, "turn_limit");
+  assert.equal(model.state.compactionFailure?.error, "compact failed");
+  const parked = model.state.items.at(-1)!;
+  const parkedCall = parked.kind === "assistant" && parked.blocks[0]?.type === "tool" ? parked.blocks[0].call : undefined;
+  assert.equal(parkedCall?.status, "sleeping");
+  model.apply({ type: "batch", events: [{ type: "live_failures" }, { type: "run_end", inputs: [] }] });
+  assert.equal(model.state.runFailure, undefined);
+  assert.equal(model.state.compactionFailure, undefined);
+  assert.equal(model.state.running, false);
+});
 
 test("overflow snapshot inside a batch replaces state; inbox and docs frames apply", () => {
   const model = new AgentModel();

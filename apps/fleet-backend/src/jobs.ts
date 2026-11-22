@@ -8,11 +8,9 @@ import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import {
   configure,
-  defineDoc,
   defineTask,
   type ConversationId,
   type RunningTask,
-  type SubmissionId,
   type SubmissionRecord,
   type TaskId,
   type TaskRuntime,
@@ -568,8 +566,7 @@ export function createJobs(deps: JobsDeps) {
         let done: SubmissionRecord | undefined;
         while (!done) {
           runtime.signal.throwIfAborted();
-          const current = await runtime.commit((tx) => tx.submission(submission.id as SubmissionId), ctx);
-          if (!current) throw Error(`Subagent submission #${submission.id} is missing`);
+          const current = await submission.status(ctx);
           if (current.status === "done" || current.status === "unanswered") {
             done = current;
             break;

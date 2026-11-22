@@ -14,7 +14,7 @@ import { createPackArchive } from "../src/pack-validation.js";
 import { PackDrain } from "../src/pack-contributions.js";
 import { faux, tempStore, until } from "./helpers.js";
 
-function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean } = {}) {
+function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean; legacyTool?: boolean; legacyDoc?: boolean } = {}) {
   const managedName = id === "fleet-proactive-ops" ? "proactive-ops-desk" : `${id}.managed`;
   const prefix = id.replaceAll("-", "_");
   const manifest: FleetPackManifest = {
@@ -26,6 +26,10 @@ function runtimeFixture(id: string, options: { service?: boolean; managed?: bool
       tools: [], jobs: [], ui: [], triggers: [],
     },
   };
+  const executionResult = options.legacyTool
+    ? "{content:[{type:'text',text:'legacy-ok'}]}"
+    : "{output:[{type:'text',text:'ok'}]}";
+  const docCheckpoint = options.legacyDoc ? "" : ",checkpointWhen:()=>false";
   const code = `
 import { defineDoc, defineTask } from ${JSON.stringify(import.meta.resolve("@earendil-works/pi-durable"))};
 import { startJobRun, JobRuns } from ${JSON.stringify(new URL("../../fleet-sdk/src/node/job-runtime.ts", import.meta.url).href)};
@@ -35,7 +39,7 @@ export async function register(host, context) {
   const readyPath = join(host.dataDir, 'ready');
   const release = join(host.dataDir, 'release');
   await rm(readyPath, { force: true });
-  const State = defineDoc({kind:${JSON.stringify(`${id}.state`)},version:1,scope:'conversation',history:'latest',fork:'initial',initial:()=>({count:0}),checkpointWhen:()=>false});
+  const State = defineDoc({kind:${JSON.stringify(`${id}.state`)},version:1,scope:'conversation',history:'latest',fork:'initial',initial:()=>({count:0})${docCheckpoint}});
   const Hold = defineTask({name:${JSON.stringify(`${id}.hold`)},version:1,initial:()=>({phase:'wait'}),phases:{wait:async(task,runtime,ctx)=>{
     await readFile(readyPath);
     try { await readFile(release); }
@@ -50,7 +54,7 @@ export async function register(host, context) {
       return {status:'terminal',outcome:{status:'completed',result:{ok:true}}};
     },ctx);
   }},abort:async(task,runtime,ctx)=>runtime.commit(()=>({status:'terminal',outcome:{status:'aborted'}}),ctx)});
-  const tool=(name)=>({name,description:name,parameters:{type:'object',properties:{},additionalProperties:false},replay:'safe',execute:async()=>({output:[{type:'text',text:'ok'}]})});
+  const tool=(name)=>({name,description:name,parameters:{type:'object',properties:{},additionalProperties:false},replay:'safe',execute:async()=>(${executionResult})});
   const readTool=tool(${JSON.stringify(`${prefix}_read`)}), writeTool=tool(${JSON.stringify(`${prefix}_write`)});
   const a={name:${JSON.stringify(`${id}.a`)},tools:[readTool,writeTool],tasks:[Hold],sections:[{key:${JSON.stringify(`${prefix}_guidance`)},render:()=> 'Fixture instructions'}]};
   const b={name:${JSON.stringify(`${id}.b`)},tools:[readTool,writeTool,tool(${JSON.stringify(`${prefix}_extra`)})],tasks:[Hold]};
@@ -91,7 +95,7 @@ export async function register(host, context) {
 test("dynamic contributions preserve exact selections, managed identities and read-only policy", async () => {
   const t = await tempStore();
   let store = await t.open();
-  const fixture = runtimeFixture("runtime-proof", { managed: true });
+  const fixture = runtimeFixture("runtime-proof", { managed: true, legacyDoc: true });
   try {
     const session = await store.create({ name: "Catalog", cwd: t.work, model: faux });
     let target = await store.resolveAgent(session.id, "main");
@@ -198,7 +202,7 @@ test("contribution collisions fail without publishing another owner's definition
 test("draining persists both session and private service work and closes harnesses before pack resources", async () => {
   const t = await tempStore();
   let store = await t.open();
-  const fixture = runtimeFixture("drain-proof", { service: true });
+  const fixture = runtimeFixture("drain-proof", { service: true, legacyTool: true });
   const packData = join(t.options.dataDir, "pack-data", fixture.manifest.id);
   try {
     const session = await store.create({ name: "Recovery", cwd: t.work, model: faux });
@@ -231,6 +235,7 @@ test("draining persists both session and private service work and closes harness
     };
     const continuation = (await callTool(taskId as TaskId))?.model?.[0];
     assert.ok(continuation?.role === "toolResult");
+    assert.equal(continuation.content[0]?.type === "text" ? continuation.content[0].text : "", "legacy-ok");
     assert.equal(continuation.isError, false);
     const newWork = (await callTool())?.model?.[0];
     assert.ok(newWork?.role === "toolResult");

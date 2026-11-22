@@ -1,4 +1,4 @@
-import { defineDoc, type AnyTask, type Extension, type Registry, type TaskId, type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineDoc, type AnyTask, type Extension, type Registry, type TaskId, type ToolExecutionResult, type ToolPark, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { PackContributions, PackDocument, PackExtension, PackJob } from "../../fleet-sdk/src/node/pack-host.js";
 import type { Jobs } from "./jobs.js";
 import { invalid } from "./errors.js";
@@ -52,6 +52,23 @@ export function validateContributionOwnership(bundles: Iterable<ContributionBund
   }
 }
 
+/**
+ * Earlier Fleet pack runtimes returned `content`; pi-durable 1.6 consumes `output`.
+ * Normalize the actual result shape so archived SDK-1 packs keep their model-visible output.
+ */
+function adaptToolResult(result: ToolExecutionResult | ToolPark): ToolExecutionResult | ToolPark {
+  if ("sleep" in result || "wait" in result) return result;
+  const legacy = result as ToolExecutionResult & { content?: ToolExecutionResult["output"] };
+  if (!Object.hasOwn(legacy, "content")) return result;
+  const { content, ...metadata } = legacy;
+  return { ...metadata, output: legacy.output ?? content } as ToolExecutionResult;
+}
+function preserveLegacyDocumentCheckpoint(token: PackDocument["token"]) {
+  const definition = token.definition as { checkpointWhen?: unknown };
+  if (typeof definition.checkpointWhen === "function") return;
+  // pi-durable 1.0.3 skipped checkpoint selection when the callback was absent.
+  Object.defineProperty(definition, "checkpointWhen", { value: () => false, configurable: true });
+}
 /** Per-session ownership catalog. Validation is pure; publication happens only after every session validates. */
 export class SessionPacks {
   readonly bundles = new Map<string, ContributionBundle>();
@@ -93,6 +110,7 @@ export class SessionPacks {
     }
     for (const task of contributions.tasks ?? []) addTask(task);
     const docKinds = new Set(["demo.job-runs", "demo.workspace", "demo.prompt-checklist", "fleet.managed-agents", "fleet.pack-drain", "fleet.pack-members", "fleet.pack-selections", "fleet.agent-policy", "fleet.artifacts", "fleet.pack-review", ...[...this.bundles.values()].flatMap((bundle) => bundle.documents.map(({ token }) => token.definition.kind))]);
+    for (const { token } of contributions.documents ?? []) preserveLegacyDocumentCheckpoint(token);
     for (const { token } of contributions.documents ?? []) {
       if (token.definition.kind.startsWith("pi.") || docKinds.has(token.definition.kind)) throw invalid(`Document collision: ${token.definition.kind}`);
       docKinds.add(token.definition.kind);
@@ -106,7 +124,7 @@ export class SessionPacks {
       if (!guarded) {
         guarded = { ...tool, execute: async (args, api, context) => {
           if (!await this.admitTool(id, api.taskId)) throw new Error(`Pack ${id} is not accepting new work`);
-          return tool.execute(args, api, context);
+          return adaptToolResult(await tool.execute(args, api, context));
         } };
         guardedTools.set(tool, guarded);
       }

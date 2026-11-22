@@ -3,6 +3,7 @@ import { AgentDoc, defineDoc, type ConversationId, type Tx } from "@earendil-wor
 /** Separate from a tool allowlist: newly installed writer tools must stay excluded too. */
 export const AgentPolicy = defineDoc<{ readOnly?: boolean }>({
   kind: "fleet.agent-policy", version: 1, scope: "conversation", history: "rewindable", fork: "asOf", initial: () => ({}),
+  checkpointWhen: () => false,
 });
 const LEGACY_WRITERS = ["bash", "write", "edit", "update_state", "run_durable_job", "subagent", "start_session"];
 

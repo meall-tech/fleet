@@ -1,5 +1,5 @@
 import type { SharedState } from "./shared-state.js";
-import { bool, int, lit, map, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { bool, int, lit, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { isAbsolute, resolve } from "node:path";
 import { readState, type AppState } from "../../fleet-sdk/src/app-state.js";
 import type { SessionSummary, ThinkingLevel } from "../../fleet-sdk/src/api.js";
@@ -193,7 +193,7 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
       'Start a durable job: a repeatable workflow with named phases that runs as one checkpointed task and shows live in the chat. Call list_durable_jobs first for ids and inputs. It runs in the background: you get its task id at once, the conversation owns the run, and you check it with check_durable_job. Set wait true only when the user wants you to wait for the result; then the call owns the run, an interrupt stops it, and you get the outcome of every phase. Example: {"job":"workspace-snapshot","input":{"path":"."}}.',
     parameters: obj({
       job: str({ description: "Job id from list_durable_jobs." }),
-      input: opt(map(oneOf([str(), num()]), {
+      input: opt(map(union([str(), num()]), {
         description: "The job's inputs by name. Omitted inputs use their defaults.",
       })),
       wait: opt(bool({ description: "Wait for the run to finish, including any approval. Default false." })),
@@ -266,7 +266,7 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
     description:
       "Check durable job runs in this conversation. With task_id, one run in full: status, current phase, every phase's outcome and steps (commands, the subagent's tool calls, App State writes), approval, result or error. With job, that job's latest run. With neither, a short list of recent runs. Task ids come from run_durable_job and list_durable_jobs.",
     parameters: obj({
-      task_id: opt(int({ min: 1, description: "The run's task id." })),
+      task_id: opt(int({ minimum: 1, description: "The run's task id." })),
       job: opt(str({ description: "A job id: check its latest run." })),
     }),
     replay: "safe",
@@ -303,13 +303,13 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
     parameters: obj({
       query: opt(str({ description: "Words that must all appear, case-insensitive." })),
       tool: opt(str({ description: "Only calls to and results from this tool, for example bash." })),
-      entry: opt(int({ min: 1, description: "Read this one entry in full." })),
+      entry: opt(int({ minimum: 1, description: "Read this one entry in full." })),
       kind: opt(oneOf(["user", "assistant", "tool_call", "tool_result", "event"])),
-      from_entry: opt(int({ min: 1, description: "Oldest entry number to include." })),
-      to_entry: opt(int({ min: 1, description: "Newest entry number to include." })),
+      from_entry: opt(int({ minimum: 1, description: "Oldest entry number to include." })),
+      to_entry: opt(int({ minimum: 1, description: "Newest entry number to include." })),
       order: opt(oneOf(["newest", "oldest"])),
-      limit: opt(int({ min: 1, max: 50, description: "Results per page. Default 10." })),
-      offset: opt(int({ min: 0, description: "Results to skip. Default 0." })),
+      limit: opt(int({ minimum: 1, maximum: 50, description: "Results per page. Default 10." })),
+      offset: opt(int({ minimum: 0, description: "Results to skip. Default 0." })),
     }),
     replay: "safe",
     execute: async (args, api, ctx) => {
