@@ -1,4 +1,4 @@
-import { Type } from "@earendil-works/pi-ai";
+import { bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import {
   ToolTask,
   defineDoc,
@@ -75,21 +75,17 @@ export function createExtensions(deps: {
     name: "query_logs",
     description:
       "Search the production log stream (Google Cloud Logging, Cloud Run, project lumen-market-prod). Every row carries the Jev verdict the watcher gave it. Returns newest first. Use full=true for the complete JSON entry, including stack traces.",
-    parameters: Type.Object({
-      since_minutes: Type.Optional(Type.Number({ minimum: 1, maximum: 1440, description: "Default 30" })),
-      service: Type.Optional(Type.String({ description: "checkout-api, catalog-api, cart-api, auth-api, payments-webhook" })),
-      route: Type.Optional(Type.String({ description: "Route template, such as /v1/checkout" })),
-      min_severity: Type.Optional(
-        Type.Union(["DEBUG", "INFO", "NOTICE", "WARNING", "ERROR"].map((s) => Type.Literal(s))),
-      ),
-      status: Type.Optional(Type.Integer({ description: "HTTP status" })),
-      revision: Type.Optional(Type.String()),
-      text: Type.Optional(Type.String({ description: "Substring of the raw entry: message, error, stack trace, customer fields" })),
-      jev: Type.Optional(
-        Type.Union([Type.Literal("normal"), Type.Literal("suspicious"), Type.Literal("incident")]),
-      ),
-      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "Default 30" })),
-      full: Type.Optional(Type.Boolean()),
+    parameters: obj({
+      since_minutes: opt(int({ minimum: 1, maximum: 1440, description: "Default 30" })),
+      service: opt(str({ description: "checkout-api, catalog-api, cart-api, auth-api, payments-webhook" })),
+      route: opt(str({ description: "Route template, such as /v1/checkout" })),
+      min_severity: opt(oneOf(["DEBUG", "INFO", "NOTICE", "WARNING", "ERROR"])),
+      status: opt(int({ description: "HTTP status" })),
+      revision: opt(str()),
+      text: opt(str({ description: "Substring of the raw entry: message, error, stack trace, customer fields" })),
+      jev: opt(oneOf(["normal", "suspicious", "incident"])),
+      limit: opt(int({ minimum: 1, maximum: 100, description: "Default 30" })),
+      full: opt(bool()),
     }),
     replay: "safe",
     execute: async (args) => {

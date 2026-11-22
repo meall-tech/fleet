@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, copyF
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { Type } from "@earendil-works/pi-ai";
+import { bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { configure, defineDoc, defineExtension, defineTask, defineTool, Harness, section, hook, ToolTask, type Conversation, type Extension, type Task, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import type { PackContributions, PackHost, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
@@ -464,16 +464,16 @@ function createIncidentExtension(
   const queryLogs = defineTool({
     name: "query_logs",
     description: "Search the reviewed mock production log stream. Returns newest first, with Jev verdicts. Use full=true to inspect the complete reviewed entry.",
-    parameters: Type.Object({
-      since_minutes: Type.Optional(Type.Number({ minimum: 1, maximum: 1440 })),
-      service: Type.Optional(Type.String()),
-      route: Type.Optional(Type.String()),
-      status: Type.Optional(Type.Integer()),
-      revision: Type.Optional(Type.String()),
-      text: Type.Optional(Type.String()),
-      jev: Type.Optional(Type.Union(["normal", "suspicious", "incident"].map((decision) => Type.Literal(decision)))),
-      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
-      full: Type.Optional(Type.Boolean()),
+    parameters: obj({
+      since_minutes: opt(int({ minimum: 1, maximum: 1440 })),
+      service: opt(str()),
+      route: opt(str()),
+      status: opt(int()),
+      revision: opt(str()),
+      text: opt(str()),
+      jev: opt(oneOf(["normal", "suspicious", "incident"])),
+      limit: opt(int({ minimum: 1, maximum: 100 })),
+      full: opt(bool()),
     }),
     replay: "safe",
     execute: async (args) => ({ content: [{ type: "text", text: JSON.stringify(ops.queryLogs(args), null, 2) }] }),
@@ -481,24 +481,24 @@ function createIncidentExtension(
   const logSummary = defineTool({
     name: "log_summary",
     description: "Aggregate traffic, errors, Jev verdicts, revisions and flagged fingerprints in the mock stream.",
-    parameters: Type.Object({ since_minutes: Type.Optional(Type.Number({ minimum: 1, maximum: 1440 })), service: Type.Optional(Type.String()) }),
+    parameters: obj({ since_minutes: opt(int({ minimum: 1, maximum: 1440 })), service: opt(str()) }),
     replay: "safe",
     execute: async (args) => ({ content: [{ type: "text", text: ops.logSummary(args) }] }),
   });
   const listIncidents = defineTool({
     name: "list_incidents",
     description: "List incidents opened by the watcher, with status and branch.",
-    parameters: Type.Object({}),
+    parameters: obj({}),
     replay: "safe",
     execute: async () => ({ content: [{ type: "text", text: JSON.stringify(ops.incidentRecords(), null, 2) }] }),
   });
   const updateIncident = defineTool({
     name: "update_incident",
     description: "Advance your incident through investigating, root_cause_found, and fix_in_progress, in order. Use blocked if progress is impossible.",
-    parameters: Type.Object({
-      status: Type.Union(["investigating", "root_cause_found", "fix_in_progress", "blocked"].map((status) => Type.Literal(status))),
-      summary: Type.String({ description: "One or two sentences for the on-call engineer" }),
-      root_cause: Type.Optional(Type.String()),
+    parameters: obj({
+      status: oneOf(["investigating", "root_cause_found", "fix_in_progress", "blocked"]),
+      summary: str({ description: "One or two sentences for the on-call engineer" }),
+      root_cause: opt(str()),
     }),
     replay: "safe",
     execute: async (args, api) => {
@@ -520,9 +520,9 @@ function createIncidentExtension(
   const submitFix = defineTool({
     name: "submit_fix",
     description: "Require a regression test that fails on main and the full test suite to pass on the incident branch; then commit the fix for review.",
-    parameters: Type.Object({
-      summary: Type.String(), root_cause: Type.String(), fix: Type.String(),
-      commit_message: Type.String({ description: "fix(<area>): <change> (<incident id>)" }),
+    parameters: obj({
+      summary: str(), root_cause: str(), fix: str(),
+      commit_message: str({ description: "fix(<area>): <change> (<incident id>)" }),
     }),
     replay: "safe",
     execute: async (args, api, context) => {
@@ -561,7 +561,7 @@ function createIncidentExtension(
   const deploy = defineTool({
     name: "deploy",
     description: "Request on-call approval after submit_fix. Runs only the durable simulated rollout and verification task; it cannot deploy externally.",
-    parameters: Type.Object({ summary: Type.String({ description: "Why this reviewed fix is safe to simulate" }) }),
+    parameters: obj({ summary: str({ description: "Why this reviewed fix is safe to simulate" }) }),
     replay: "safe",
     execute: async (args, api, context) => {
       const incident = await ownIncident(api);
