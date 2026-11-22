@@ -82,6 +82,22 @@ The hub restarts only if it was active. A service from another checkout is not r
 
 Docker updates rebuild/recreate the container while retaining volumes. URL devices cannot be updated by Fleet. `device start` is **not** a read-only check: for local/SSH devices it runs installation steps again.
 
+### Pi 1.0.3 to 1.6: back up before the first start
+
+This upgrade changes the durable engine's stored task and live-state versions. Pi migrates earlier records forward when it reads them. **An older Fleet/Pi installation must not reopen a data directory after Pi 1.6 has written to it.** Checking out an old commit is not a database rollback.
+
+Before upgrading an existing core:
+
+1. Wait for active model requests to finish, then stop that core through its service manager. For a Linux system service, use `sudo systemctl stop meall-fleet-backend.service`; for a managed Docker sandbox, stop its container. Stopping the Web UI does not stop a core.
+2. While the core is stopped, back up its complete data directory and any separately configured provider-auth directory. Include SQLite databases and their sidecars, installed packs, pack data, artifact blobs, environment settings and credentials. Store backups privately; they contain secrets. Docker installations need snapshots of their persistent volumes, not just an image tag.
+3. Record the old source revision, dependency lockfiles, Docker image ID where applicable, service configuration and workspace changes that jobs could modify.
+4. Deploy the upgraded code and dependencies using the normal device update, then verify the core, client connections, provider catalog, existing conversations and a representative durable job.
+
+For rollback, stop the upgraded core first. Restore both the old installation **and its matching pre-upgrade data snapshot**, then start it. Do not merge old and new database files, restore only the catalog while leaving newer session databases, or run two versions over one data directory. Workspaces are separate from core state: restore their changes separately when required.
+
+The client registry/network export is not a substitute for this backup. See the [upstream durable changelog](https://github.com/earendil-works/pi/blob/main/packages/durable/CHANGELOG.md) for the stored-version changes and restart semantics; ignore its unreleased section when deploying stable 1.6.
+
+
 ## Uninstall without deleting data
 
 ```sh
