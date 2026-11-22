@@ -71,6 +71,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCoreTools, Workspace, type SpawnSession } from "./core-tools.js";
 import { createJobs, JobRuns, JOB_DEFS, resolveJobInput, type Jobs } from "./jobs.js";
+import { observeJobRuns } from "./job-reconciliation.js";
 import { ADDON_INFO, createAddons, PROMPTS, PromptChecklist } from "./addons.js";
 import type { JevCredentialProvider } from "./jev.js";
 import { JOB_RUNS_DOC } from "../../fleet-sdk/src/jobs.js";
@@ -1106,7 +1107,9 @@ export class Store {
       row.provider = rootModel.provider;
       row.model = rootModel.modelId;
       this.catalog.prepare("UPDATE sessions SET provider=?,model=? WHERE id=?").run(row.provider, row.model, row.id);
-      const unsubscribe = harness.subscribeCommits(() => this.notify());
+      const stopJobRuns = await observeJobRuns(harness, ctx);
+      const stopNotifications = harness.subscribeCommits(() => this.notify());
+      const unsubscribe = () => { stopJobRuns(); stopNotifications(); };
       this.opened.set(row.id, { row, harness, unlock, unsubscribe, jobs, extensions, registry, packs });
       this.errors.delete(row.id);
       for (const id of packs.bundles.keys()) {

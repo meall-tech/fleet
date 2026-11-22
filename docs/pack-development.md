@@ -165,6 +165,10 @@ Use the public `JobRuns` token and `startJobRun` helper in `apps/fleet-sdk/src/n
 
 Maintain the standard run record as phases execute. The browser pack's `backend/capture-job.ts` is a complete example, including logical checkpoints and artifact publication. [Tasks and jobs](tasks-and-jobs.md) explains the user-facing lifecycle.
 
+`RunningTask` does not contain `cwd`, `sessionId` or `agentId`. Build tasks inside `session(session: PackSession)` and capture that public session. Resolve the effective workspace with `(await runtime.agent(context)).cwd ?? session.cwd`, not the process cwd or an imagined task field. Use `task.conversationId` when reading/writing conversation documents, `session.id` for artifact session scope, and `String(task.conversationId)` for artifact agent scope. `host.artifacts.publish()` returns `ArtifactMetadata` with an `id`, not a `uri`; create the reference with `artifactUri(metadata.id)` from the public artifact SDK.
+
+The shipped `pack_authoring_guide` tool includes a complete typed per-session job with atomic admission, phase progress, replay-stable artifact publication and explicit failure/abort outcomes. Fleet reconciles terminal engine receipts into standard job records, both live and during session recovery: uncaught `faulted`, failed, orphaned and aborted tasks cannot leave a card Running. Existing compatible pack-written terminal status, detailed errors, results and completed phases are retained. Packs must still record meaningful phase progress and terminal details themselves.
+
 Task kinds and integer task/document versions are durable identities. A pack release bump does not migrate them. pi-durable loads one definition per task name; a newer definition must supply a compatible checkpoint/input migration when required.
 
 ### Managed agents
@@ -229,4 +233,4 @@ Modules are loaded from the core without rebuilding the Web UI. Custom-element d
 ./fleet pack validate ./dist/my-pack.zip --runtime --json
 ```
 
-Then test the behavior on a disposable core: tool results, selected scope, real UI, restart recovery, pending decisions, draining and uninstall. A static manifest check does not prove functionality. See [the review workflow](agent-authored-packs.md) before proposing installation on a daily-use core.
+Then test the behavior on a disposable core: tool results, selected scope, real UI, restart recovery, pending decisions, draining and uninstall. Runtime validator registration and job-catalog checks do **not** execute job bodies. For every contributed job, require an actual job smoke run and inspect its effective agent cwd, terminal card and phases, downloadable artifact, uncaught-failure and abort behavior, and restart recovery. Record this evidence separately from validator success; a static manifest check or runtime catalog result does not prove functionality. See [the review workflow](agent-authored-packs.md) before proposing installation on a daily-use core.
