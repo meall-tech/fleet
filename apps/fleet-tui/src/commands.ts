@@ -29,6 +29,8 @@ export const COMMANDS: SlashCommand[] = [
   { name: "extend", description: "list or toggle individual agent extensions", argumentHint: "[enable|disable <extension-name>]" },
   { name: "tools", description: "show available tools and access" },
   { name: "readonly", description: "show or change read-only mode", argumentHint: "[on|off|toggle]" },
+  { name: "max-turns", description: "show or set this agent's tool-round cap", argumentHint: "[n]" },
+  { name: "continue", description: "continue unanswered work without a new message" },
   { name: "jobs", description: "list jobs or run one", argumentHint: "[run <id> [name=value ...]]" },
   { name: "artifact", description: "download a private local artifact file, optionally open it", argumentHint: "save|open <artifact-id>" },
   { name: "pack-review", description: "inspect and decide persisted pack reviews", argumentHint: "[list|info ID|approve ID SHA256 [note]|decline ID [note]]" },
@@ -248,6 +250,16 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         app.overlay(new Panel(() => lines, () => app.closeOverlay()));
       });
       break;
+    case "max-turns": {
+      if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
+      if (arg && (!/^[1-9]\d*$/.test(arg) || !Number.isSafeInteger(Number(arg))))
+        return app.flash("Usage: /max-turns [positive integer]", true), true;
+      await app.run(async () => {
+        const config = arg ? await handle.configure({ maxTurns: Number(arg) }) : await handle.config();
+        app.flash(`Maximum tool rounds: ${config.maxTurns ?? "unlimited"}`);
+      });
+      break;
+    }
     case "readonly": {
       if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
       if (arg && !["on", "off", "toggle"].includes(arg))

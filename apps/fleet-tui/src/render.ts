@@ -60,11 +60,21 @@ export class ToolRow implements Component {
   render(width: number) {
     const s = this.call.status;
     const icon =
-      s === "running" ? c.warn(SPIN[spinner.frame % SPIN.length]) : s === "done" ? c.ok("✓") : s === "error" ? c.err("✗") : c.muted("○");
-    const head = truncateToWidth(`${icon} ${c.bold(this.call.name)} ${c.muted(argsPreview(this.call))}`, width);
+      s === "running" ? c.warn(SPIN[spinner.frame % SPIN.length]) :
+      s === "sleeping" ? c.secondary("◌") :
+      s === "waiting" ? c.warn("◷") :
+      s === "done" ? c.ok("✓") :
+      s === "error" ? c.err("✗") : c.muted("○");
+    const parent = this.call.parentCallId ? c.muted(` ↳ parent ${this.call.parentCallId}`) : "";
+    const head = truncateToWidth(`${icon} ${c.bold(this.call.name)} ${c.muted(argsPreview(this.call))}${parent}`, width);
     const body = (this.call.result ?? this.call.output ?? "").replace(/\s+$/, "");
-    if (!body) return [head];
-    const all = body.split("\n");
+    const all = body ? body.split("\n") : [];
+    if (this.call.details !== undefined) all.push(`Details: ${terminalText(JSON.stringify(this.call.details))}`);
+    if (this.call.diagnostics?.length) all.push(`Diagnostics: ${terminalText(JSON.stringify(this.call.diagnostics))}`);
+    if (this.call.droppedBytes || this.call.droppedLines)
+      all.push(`Output omitted: ${this.call.droppedBytes ?? 0} bytes, ${this.call.droppedLines ?? 0} lines`);
+    if (this.call.summary?.error) all.push(`Error: ${terminalText(this.call.summary.error)}`);
+    if (!all.length) return [head];
     const shown = this.expand ? all : all.slice(-TAIL);
     const gutter = c.muted("  │ ");
     const lines = this.expand

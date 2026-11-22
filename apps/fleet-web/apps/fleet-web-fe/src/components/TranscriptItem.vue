@@ -60,7 +60,11 @@ watch(
   { immediate: true },
 );
 const statusLabel = (call: ToolCallView) =>
-  call.status === "error" ? "Error" : call.status === "done" ? "Done" : call.status;
+  call.status === "error" ? "Error" :
+  call.status === "done" ? "Done" :
+  call.status === "sleeping" ? "Sleeping" :
+  call.status === "waiting" ? "Waiting" :
+  call.status === "pending" ? "Pending" : "Running";
 const entryClass = (item: TranscriptItem) =>
   item.kind === "user"
     ? "pi-user"
@@ -116,7 +120,7 @@ const entryClass = (item: TranscriptItem) =>
           <summary>
             <Info v-if="b.call.status === 'error'" :size="18" />
             <Check v-else-if="b.call.status === 'done'" :size="18" />
-            <Activity v-else-if="b.call.status === 'running'" :size="18" />
+            <Activity v-else-if="['pending', 'running', 'sleeping', 'waiting'].includes(b.call.status)" :size="18" />
             <Wrench v-else :size="18" /><strong>{{ b.call.name }}</strong
             ><code>{{ json(b.call.args)?.slice(0, 90) }}</code>
             <span class="tool-status">{{ statusLabel(b.call) }}</span>
@@ -142,6 +146,21 @@ const entryClass = (item: TranscriptItem) =>
             <div class="tool-section-label">Live output</div>
             <pre>{{ b.call.output }}</pre>
           </template>
+          <div v-if="b.call.parentCallId" class="tool-section-label">Nested call · parent {{ b.call.parentCallId }}</div>
+          <template v-if="b.call.details !== undefined">
+            <div class="tool-section-label">Details</div>
+            <pre>{{ json(b.call.details) }}</pre>
+          </template>
+          <template v-if="b.call.diagnostics?.length">
+            <div class="tool-section-label">Diagnostics</div>
+            <pre>{{ json(b.call.diagnostics) }}</pre>
+          </template>
+          <div v-if="b.call.droppedBytes || b.call.droppedLines" class="tool-section-label">
+            Output omitted: {{ b.call.droppedBytes ?? 0 }} bytes, {{ b.call.droppedLines ?? 0 }} lines
+          </div>
+          <div v-if="b.call.summary?.error" class="tool-section-label">
+            {{ b.call.summary.error }}
+          </div>
         </details>
         <ImageBlocks v-if="b.type === 'tool'" :images="b.call.images" :label="`${b.call.name} result image`" />
         <JobCard
@@ -172,10 +191,24 @@ const entryClass = (item: TranscriptItem) =>
     >
     <div v-else-if="item.kind === 'tool'" class="live-tool">
       <div>
-        <Activity :size="18" /><strong>{{ item.call.name }}</strong
-        ><span>{{ item.call.status }}</span>
+        <Activity v-if="['pending', 'running', 'sleeping', 'waiting'].includes(item.call.status)" :size="18" />
+        <Wrench v-else :size="18" /><strong>{{ item.call.name }}</strong
+        ><span>{{ statusLabel(item.call) }}</span>
       </div>
+      <div v-if="item.call.parentCallId" class="tool-section-label">Nested call · parent {{ item.call.parentCallId }}</div>
       <pre v-if="item.call.output">{{ item.call.output }}</pre>
+      <template v-if="item.call.details !== undefined">
+        <div class="tool-section-label">Details</div>
+        <pre>{{ json(item.call.details) }}</pre>
+      </template>
+      <template v-if="item.call.diagnostics?.length">
+        <div class="tool-section-label">Diagnostics</div>
+        <pre>{{ json(item.call.diagnostics) }}</pre>
+      </template>
+      <div v-if="item.call.droppedBytes || item.call.droppedLines" class="tool-section-label">
+        Output omitted: {{ item.call.droppedBytes ?? 0 }} bytes, {{ item.call.droppedLines ?? 0 }} lines
+      </div>
+      <div v-if="item.call.summary?.error" class="tool-section-label">{{ item.call.summary.error }}</div>
       <JobCard v-if="item.call.name === 'run_durable_job' && runByCall(item.call.callId)" :run="runByCall(item.call.callId)!" />
     </div>
     <template v-else-if="item.kind === 'artifact'">

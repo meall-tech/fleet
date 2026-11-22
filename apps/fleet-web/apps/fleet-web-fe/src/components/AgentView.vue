@@ -43,9 +43,9 @@ const liveItem = computed(() => items.value.some((i) => i.kind === "assistant" &
 const runningTool = computed(() =>
   items.value.some(
     (i) =>
-      (i.kind === "tool" && i.call.status === "running") ||
+      (i.kind === "tool" && ["pending", "running", "sleeping", "waiting"].includes(i.call.status)) ||
       (i.kind === "assistant" &&
-        i.blocks.some((b) => b.type === "tool" && b.call.status === "running")),
+        i.blocks.some((b) => b.type === "tool" && ["pending", "running", "sleeping", "waiting"].includes(b.call.status))),
   ),
 );
 
