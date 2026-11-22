@@ -225,23 +225,24 @@ Your worktree ${incident.worktree} is checkout-api on branch ${incident.branch},
 
   async snapshot(cid: number) {
     const conversation = await this.conversation(cid);
-    const view = await conversation.viewState(ctx);
+    const view = await conversation.watch(ctx);
     try {
-      const [incidents, agent, deploys] = await Promise.all([
+      const [incidents, agent, deploys, active] = await Promise.all([
         this.incidents(),
         conversation.agent(ctx),
         this.harness.snapshot(Deploys, ctx),
+        conversation.context(ctx),
       ]);
       return {
         conversationId: cid,
-        view: view.value,
+        view: { ...view.value, entries: active.entries },
         incidents,
         deploys: Object.values(deploys?.items ?? {}).filter((d) => d.conversationId === cid) as Deploy[],
         tools: agent.tools.map((t) => t.name),
         serverTime: Date.now(),
       };
     } finally {
-      view.dispose();
+      await view.stop();
     }
   }
 

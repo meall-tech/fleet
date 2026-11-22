@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile, chmod } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { defineDoc, defineTool, defineExtension, section, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { PackHost, PackRuntime, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
 import { BrowserManager, click, download, inspect, navigate, object, pdf, screenshot, string, type as typeText, type Pairing } from "./browser.js";
 import { bridgeEndpoint, connectBridge } from "./cdp.js";

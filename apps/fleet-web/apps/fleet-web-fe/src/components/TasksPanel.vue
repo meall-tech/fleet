@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Workflow,
   Wrench,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import type { TaskNode, TaskOutcome } from "@sdk/api";
 import { jobRunDone } from "@sdk/jobs";
 import { message } from "../client/hub";

@@ -17,7 +17,7 @@ import {
   Workflow,
   Wrench,
   X,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import { jobRunDone, type JobPhaseRun, type JobRun, type JobStep } from "@sdk/jobs";
 import { decide, jobDef, now, openAgent, pending, seconds, stopRun } from "../client/jobs";
 

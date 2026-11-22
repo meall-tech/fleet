@@ -13,7 +13,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import { THINKING_LEVELS, type ThinkingLevel } from "@sdk/api";
 import type { StateChange } from "@sdk/app-state";
 import StateEditor from "./StateEditor.vue";
@@ -317,6 +317,26 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
                 <option v-for="level in THINKING_LEVELS" :key="level">{{ level }}</option>
               </select>
             </div>
+            <label class="thinking-row">
+              <span>Tool-round limit</span>
+              <input
+                class="turn-limit-input"
+                type="number"
+                min="1"
+                step="1"
+                :max="Number.MAX_SAFE_INTEGER"
+                placeholder="Unlimited"
+                :value="detail?.config.maxTurns ?? ''"
+                aria-label="Maximum tool rounds per run"
+                title="Blank means unlimited. A run at its limit can be continued without adding a message."
+                @change="
+                  configure(
+                    { maxTurns: ($event.target as HTMLInputElement).value === '' ? null : ($event.target as HTMLInputElement).valueAsNumber },
+                    'Tool-round limit updated.',
+                  )
+                "
+              />
+            </label>
             <ContextBar />
             <section class="stats-section" aria-labelledby="stats-title">
               <div class="section-label"><span id="stats-title">STATS</span></div>

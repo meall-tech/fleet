@@ -16,7 +16,7 @@ import {
   Clock3,
   GitCommitHorizontal,
   Rocket,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import IncidentCard from "./IncidentCard.vue";

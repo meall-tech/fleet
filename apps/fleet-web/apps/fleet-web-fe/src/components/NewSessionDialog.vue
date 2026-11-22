@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Plus, X } from "lucide-vue-next";
+import { Plus, X } from "@lucide/vue";
 import DirBrowser from "./DirBrowser.vue";
 import { deviceClient, message } from "../client/hub";
 import { network, notify, select } from "../client/store";

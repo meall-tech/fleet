@@ -12,7 +12,7 @@ import {
   Database,
   GitFork,
   Activity,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import NetworkSidebar from "./components/NetworkSidebar.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";

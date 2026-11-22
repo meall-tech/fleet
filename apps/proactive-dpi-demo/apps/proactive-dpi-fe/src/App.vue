@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { ArrowUpRight, FlaskConical, Info, Rocket, Siren, Volume2, X } from "lucide-vue-next";
+import { ArrowUpRight, FlaskConical, Info, Rocket, Siren, Volume2, X } from "@lucide/vue";
 import AgentChat from "./components/AgentChat.vue";
 import EventStream from "./components/EventStream.vue";
 import { api } from "./api";

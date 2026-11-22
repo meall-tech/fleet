@@ -10,7 +10,7 @@ import {
   type TaskId,
   type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { Deploy, Incident, IncidentStatus, StreamRow } from "../../../shared/types.ts";
 import { verifyAndCommit } from "./repo.ts";
 import type { WatchStore } from "./watch-store.ts";
@@ -57,7 +57,7 @@ export function logLine(row: StreamRow): string {
 type DeployInput = { incidentId: string; commit: string };
 type DeployState =
   | { phase: "approval" }
-  | { phase: "rollout"; revision: string }
+  | { phase: "rollout"; revision: string; deadline?: number }
   | { phase: "verify"; revision: string; liveAt: number };
 type DeployResult = {
   approved: boolean;
@@ -230,7 +230,7 @@ export function createExtensions(deps: {
   });
 
   // Approve, roll out, verify. Each phase is checkpointed, so a backend restart resumes the deploy where it stood,
-  // including the wait for the engineer. Waiting polls a committed document; Durable Pi has no built-in signal.
+  // including human approval. Polls park the task durably rather than retaining a running invocation.
   const DeployTask = defineTask<DeployInput, DeployState, DeployResult>({
     name: "ops.deploy",
     version: 1,
@@ -258,18 +258,18 @@ export function createExtensions(deps: {
               const seq = 43 + Object.values(deploys.items).filter((d) => d.revision).length;
               const revision = `checkout-api-${String(seq).padStart(5, "0")}-${task.input.commit.slice(0, 3)}`;
               deploys.items[String(task.id)].revision = revision;
-              return { status: "running", checkpoint: { phase: "rollout", revision } };
+              return { status: "running", checkpoint: { phase: "rollout", revision, deadline: runtime.now() + 30_000 } };
             }, context);
             return;
           }
           await runtime.sleepUntil(runtime.now() + 400, task.state.checkpoint, context);
+          return;
         }
       },
       rollout: async (task, runtime, context) => {
-        const { revision } = task.state.checkpoint as { revision: string };
+        const { revision, deadline = runtime.now() + 30_000 } = task.state.checkpoint as { revision: string; deadline?: number };
         deps.store.requestDeploy({ id: Number(task.id), commit: task.input.commit, revision });
-        const deadline = runtime.now() + 30_000;
-        while (deps.store.deployed()?.id !== Number(task.id)) {
+        if (deps.store.deployed()?.id !== Number(task.id)) {
           if (runtime.now() > deadline) {
             await runtime.commit(async (tx) => {
               (await tx.doc(Deploys)).items[String(task.id)].status = "failed";
@@ -280,7 +280,8 @@ export function createExtensions(deps: {
             }, context);
             return;
           }
-          await runtime.sleepUntil(runtime.now() + 250, task.state.checkpoint, context);
+          await runtime.sleepUntil(runtime.now() + 250, { phase: "rollout", revision, deadline }, context);
+          return;
         }
         await runtime.commit(async (tx) => {
           (await tx.doc(Deploys)).items[String(task.id)].status = "verifying";
@@ -289,10 +290,10 @@ export function createExtensions(deps: {
       },
       verify: async (task, runtime, context) => {
         const { revision, liveAt } = task.state.checkpoint as { revision: string; liveAt: number };
-        let stats = deps.store.checkoutStats(revision);
-        while (stats.checkouts < 3 && runtime.now() < liveAt + 20_000) {
-          await runtime.sleepUntil(runtime.now() + 400, task.state.checkpoint, context);
-          stats = deps.store.checkoutStats(revision);
+        const stats = deps.store.checkoutStats(revision);
+        if (stats.checkouts < 3 && runtime.now() < liveAt + 20_000) {
+          await runtime.sleepUntil(Math.min(runtime.now() + 400, liveAt + 20_000), task.state.checkpoint, context);
+          return;
         }
         const ok = stats.checkouts > 0 && stats.errors === 0;
         await runtime.commit(async (tx) => {

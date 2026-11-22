@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Copy, RefreshCw, ShieldAlert, WifiOff, Loader } from "lucide-vue-next";
+import { Copy, RefreshCw, ShieldAlert, WifiOff, Loader } from "@lucide/vue";
 import type { NetworkDevice } from "@sdk/api";
 import { hub, message } from "../client/hub";
 import { ago, notify } from "../client/store";

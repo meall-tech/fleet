@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
-import { ArrowDown, ArrowUpRight, Radar, Siren, X } from "lucide-vue-next";
+import { ArrowDown, ArrowUpRight, Radar, Siren, X } from "@lucide/vue";
 import { STATUS_LABELS } from "../api";
 import type { Incident, Stats, StreamRow } from "../types";
 

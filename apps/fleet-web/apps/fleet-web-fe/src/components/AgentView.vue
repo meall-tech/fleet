@@ -12,7 +12,7 @@ import {
   GitFork,
   MessageSquare,
   Pencil,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import type { AgentSummary } from "@sdk/api";
 import { lineage } from "@sdk/models";
 import TranscriptItem from "./TranscriptItem.vue";
@@ -23,6 +23,7 @@ import {
   agent,
   agentHandle,
   agentState,
+  attempt,
   device,
   notify,
   preset,
@@ -38,6 +39,7 @@ import {
 const chat = ref<HTMLElement>();
 const lineageNav = ref<HTMLElement>();
 const picker = ref(false);
+const continuing = ref(false);
 const items = computed(() => agentState.value.items);
 const liveItem = computed(() => items.value.some((i) => i.kind === "assistant" && i.streaming));
 const runningTool = computed(() =>
@@ -82,6 +84,14 @@ function openWorkspace() {
 function choose(id: number) {
   picker.value = false;
   if (selected.value) select({ ...selected.value, agentId: id });
+}
+
+async function continueRun() {
+  const handle = agentHandle.value;
+  if (!handle || continuing.value) return;
+  continuing.value = true;
+  try { await attempt(() => handle.continue()); }
+  finally { continuing.value = false; }
 }
 
 function fork(entryId: number) {
@@ -313,6 +323,19 @@ watch(
         </div>
         <p v-if="agentState.retry" class="hint retry-note">
           Retrying: {{ agentState.retry.error }}
+        </p>
+        <div v-if="agentState.runFailure" class="entry" role="status">
+          <p><strong>Run stopped: {{ agentState.runFailure.reason.replaceAll("_", " ") }}</strong></p>
+          <p v-if="agentState.runFailure.detail" class="message-error">{{ agentState.runFailure.detail }}</p>
+          <button
+            v-if="agentState.runFailure.reason !== 'nothing_to_answer'"
+            class="secondary"
+            :disabled="continuing || agentState.running"
+            @click="continueRun"
+          >Continue without a new message</button>
+        </div>
+        <p v-if="agentState.compactionFailure" class="message-error" role="alert">
+          Context compaction failed: {{ agentState.compactionFailure.error }}
         </p>
         <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
       </template>

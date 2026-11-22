@@ -1,5 +1,5 @@
 import { defineTask, type TaskRuntime, type RunningTask } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { PackHost, PackJob, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
 import { JobRuns, startJobRun } from "../../../apps/fleet-sdk/src/node/job-runtime.js";
 import type { JobDef } from "../../../apps/fleet-sdk/src/jobs.js";

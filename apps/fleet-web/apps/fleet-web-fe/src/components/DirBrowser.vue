@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import { CornerLeftUp, Folder, FolderOpen, Home } from "lucide-vue-next";
+import { CornerLeftUp, Folder, FolderOpen, Home } from "@lucide/vue";
 import type { DirListing } from "@sdk/api";
 import { deviceClient, message } from "../client/hub";
 

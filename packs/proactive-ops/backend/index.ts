@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { NextFunction, Request, Response } from "express";
 import type { PackHost, PackRuntime } from "../../../apps/fleet-sdk/src/node/pack-host.js";
 import { ProactiveOps } from "./proactive.js";

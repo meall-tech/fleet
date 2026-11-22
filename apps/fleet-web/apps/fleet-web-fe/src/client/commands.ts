@@ -26,6 +26,28 @@ const need = <T>(value: T | undefined, what: string): T => {
 
 export const commands: SlashCommand[] = [
   {
+    name: "continue",
+    description: "Continue unanswered work without adding a message",
+    run: async (arg) => {
+      if (arg) throw Error("Usage: /continue");
+      await need(agentHandle.value, "agent").continue();
+      notify("Continuation requested.");
+    },
+  },
+  {
+    name: "max-turns",
+    args: "[number|off]",
+    description: "Show, set or clear this agent's tool-round limit",
+    run: async (arg) => {
+      if (arg && arg !== "off" && (!/^[1-9]\d*$/.test(arg) || !Number.isSafeInteger(Number(arg))))
+        throw Error("Usage: /max-turns [positive integer|off]");
+      const handle = need(agentHandle.value, "agent");
+      const config = arg ? await handle.configure({ maxTurns: arg === "off" ? null : Number(arg) }) : await handle.config();
+      await refreshDetail();
+      notify(`Maximum tool rounds: ${config.maxTurns ?? "unlimited"}.`);
+    },
+  },
+  {
     name: "compact",
     args: "[instructions]",
     description: "Summarize older context; stored entries stay",

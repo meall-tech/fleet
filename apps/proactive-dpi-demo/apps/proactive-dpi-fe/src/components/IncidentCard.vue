@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ChevronDown, GitBranch, GitCommitHorizontal, Siren } from "lucide-vue-next";
+import { ChevronDown, GitBranch, GitCommitHorizontal, Siren } from "@lucide/vue";
 import { STATUS_LABELS, api } from "../api";
 import type { Incident } from "../types";
 

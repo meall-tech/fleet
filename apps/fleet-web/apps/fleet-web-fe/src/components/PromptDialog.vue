@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from "vue";
-import { X } from "lucide-vue-next";
+import { X } from "@lucide/vue";
 import { message } from "../client/hub";
 import type { Dialog } from "../client/store";
 

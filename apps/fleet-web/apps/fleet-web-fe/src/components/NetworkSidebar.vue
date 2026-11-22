@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
-import { Network, PanelLeftClose, PanelLeftOpen } from "lucide-vue-next";
+import { Network, PanelLeftClose, PanelLeftOpen } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import TreeRow from "./TreeRow.vue";

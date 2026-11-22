@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { Puzzle } from "lucide-vue-next";
+import { Puzzle } from "@lucide/vue";
 import type { AgentExtensions, HarnessExtensionInfo } from "@sdk/api";
 import type { InstalledPack } from "@sdk/packs";
 import { devicePackError, devicePacks, devicePacksLoaded, loadDevicePacks, packActivationBlocked } from "../client/packRuntime";

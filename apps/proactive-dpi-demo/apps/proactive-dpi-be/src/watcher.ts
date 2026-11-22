@@ -51,7 +51,8 @@ export function fingerprint(row: LogRow): string {
 
 /** What Jev sees: the entry without IDs, traces, and other noise. */
 function jevState(row: LogRow) {
-  const { message, stack_trace, ...details } = row.entry.jsonPayload ?? { message: row.message };
+  const payload: NonNullable<LogRow["entry"]["jsonPayload"]> = row.entry.jsonPayload ?? { message: row.message };
+  const { message, stack_trace, ...details } = payload;
   return {
     severity: row.severity,
     service: row.service,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Activity, Braces, Check, GitFork, Info, Layers, Wrench } from "lucide-vue-next";
+import { Activity, Braces, Check, GitFork, Info, Layers, Wrench } from "@lucide/vue";
 import type { TranscriptItem, ToolCallView } from "@sdk/transcript";
 import { markdown } from "../client/markdown";
 import { detail, device, selected, json } from "../client/store";

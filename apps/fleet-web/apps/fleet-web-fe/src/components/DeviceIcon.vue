@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Laptop, Server } from "lucide-vue-next";
+import { Laptop, Server } from "@lucide/vue";
 import type { NetworkDevice } from "@sdk/api";
 
 // The platform a device runs on: exe.dev VMs, Macs (from DeviceInfo.platform), else a generic box.

@@ -11,7 +11,7 @@ import {
   Plus,
   RefreshCw,
   Archive,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import { ago } from "../client/store";

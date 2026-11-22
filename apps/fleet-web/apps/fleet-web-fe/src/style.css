@@ -371,6 +371,11 @@ svg {
   font-size: 16px;
   color: #f2eeee;
 }
+.turn-limit-input {
+  width: 10ch;
+  max-width: 50%;
+  min-width: 0;
+}
 .metrics {
   display: grid;
   grid-template-columns: 1fr 1.3fr 0.5fr;

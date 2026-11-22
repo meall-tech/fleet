@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync } from "node:fs";
 import { hostname, networkInterfaces } from "node:os";
 import { join, resolve } from "node:path";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { dataDir, demoDir, repoDir, ttsDir } from "../../../shared/paths.ts";
 import { demoState } from "../../../shared/log-store.ts";
 import { Jev } from "./jev.ts";
@@ -118,15 +119,16 @@ app.get("/api/stream", async (req, res) => {
 // One conversation's committed view, pushed after every commit. Closing never cancels work.
 app.get("/api/conversations/:cid/events", async (req, res) => {
   const cid = Number(req.params.cid);
-  await ops.conversation(cid);
+  const conversation = await ops.conversation(cid);
   const send = sse(res);
   let closed = false,
     fetching = false,
     dirty = true,
     previous = "",
     lastSent = 0;
-  const unsubscribe = ops.harness.subscribeCommits(() => {
-    dirty = true;
+  const watch = await conversation.watch(ctx);
+  watch.start(async (call) => {
+    if (call.kind === "value") dirty = true;
   });
   const tick = async () => {
     if (closed || fetching || (!dirty && Date.now() - lastSent < 15000)) return;
@@ -153,7 +155,7 @@ app.get("/api/conversations/:cid/events", async (req, res) => {
   req.on("close", () => {
     closed = true;
     clearInterval(timer);
-    unsubscribe();
+    void watch.stop();
   });
   void tick();
 });

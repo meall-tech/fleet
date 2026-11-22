@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Plus, Minus, Trash2 } from "lucide-vue-next";
+import { Plus, Minus, Trash2 } from "@lucide/vue";
 import { statePath, type JsonValue, type StateChange } from "@sdk/app-state";
 
 const props = withDefaults(

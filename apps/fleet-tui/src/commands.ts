@@ -29,7 +29,7 @@ export const COMMANDS: SlashCommand[] = [
   { name: "extend", description: "list or toggle individual agent extensions", argumentHint: "[enable|disable <extension-name>]" },
   { name: "tools", description: "show available tools and access" },
   { name: "readonly", description: "show or change read-only mode", argumentHint: "[on|off|toggle]" },
-  { name: "max-turns", description: "show or set this agent's tool-round cap", argumentHint: "[n]" },
+  { name: "max-turns", description: "show, set or clear this agent's tool-round cap", argumentHint: "[n|off]" },
   { name: "continue", description: "continue unanswered work without a new message" },
   { name: "jobs", description: "list jobs or run one", argumentHint: "[run <id> [name=value ...]]" },
   { name: "artifact", description: "download a private local artifact file, optionally open it", argumentHint: "save|open <artifact-id>" },
@@ -250,12 +250,20 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         app.overlay(new Panel(() => lines, () => app.closeOverlay()));
       });
       break;
+    case "continue":
+      if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
+      if (arg) return app.flash("Usage: /continue", true), true;
+      await app.run(async () => {
+        await handle.continue();
+        app.flash("Continuation requested without adding a message.");
+      });
+      break;
     case "max-turns": {
       if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
-      if (arg && (!/^[1-9]\d*$/.test(arg) || !Number.isSafeInteger(Number(arg))))
-        return app.flash("Usage: /max-turns [positive integer]", true), true;
+      if (arg && arg !== "off" && (!/^[1-9]\d*$/.test(arg) || !Number.isSafeInteger(Number(arg))))
+        return app.flash("Usage: /max-turns [positive integer|off]", true), true;
       await app.run(async () => {
-        const config = arg ? await handle.configure({ maxTurns: Number(arg) }) : await handle.config();
+        const config = arg ? await handle.configure({ maxTurns: arg === "off" ? null : Number(arg) }) : await handle.config();
         app.flash(`Maximum tool rounds: ${config.maxTurns ?? "unlimited"}`);
       });
       break;

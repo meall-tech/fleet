@@ -29,7 +29,7 @@ import { Line, spinner, TranscriptView } from "./render.ts";
 import { COMMANDS, runCommand } from "./commands.ts";
 import { pickDevice, pickModel, pickSession, Prompt } from "./pickers.ts";
 import { c, editorTheme } from "./theme.ts";
-import { ArtifactCache, artifactId, openLocalArtifact, saveArtifact } from "./artifacts.ts";
+import { ArtifactCache, artifactId, openLocalArtifact, saveArtifact, terminalText } from "./artifacts.ts";
 
 export interface DeviceRef {
   id: string;
@@ -372,6 +372,12 @@ export class App {
       lines.push(
         `${c.warn("●")} ${c.secondary(s.retry ? `retrying: ${s.retry.error}` : s.compactions.length ? "compacting…" : "working…")} ${c.muted("esc to interrupt")}`,
       );
+    if (s.runFailure) {
+      const reason = s.runFailure.reason.replaceAll("_", " ");
+      lines.push(c.warn(`Run stopped: ${reason}`) + c.muted(" · /continue without adding a message"));
+      if (s.runFailure.detail) lines.push(c.err(terminalText(s.runFailure.detail)));
+    }
+    if (s.compactionFailure) lines.push(c.err(`Context compaction failed: ${terminalText(s.compactionFailure.error)}`));
     for (const item of s.inbox)
       lines.push(c.muted(`${item.mode === "steer" ? "↪ steer" : "⏳ queued"}: ${(item.content ?? "context update").replace(/\s+/g, " ")}`));
     for (const n of s.notices.slice(-2)) lines.push(c.err(n));

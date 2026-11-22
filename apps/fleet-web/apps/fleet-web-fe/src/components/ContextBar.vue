@@ -3,7 +3,7 @@
 // where the next request waits for a summary. Both markers drag (or take arrow keys) and save the session's
 // thresholds, which pi-durable reads at its next request.
 import { computed, onUnmounted, ref, watch } from "vue";
-import { Info, X } from "lucide-vue-next";
+import { Info, X } from "@lucide/vue";
 import { compactionThresholds, defaultCompaction, type CompactionSettings, type WireAssistantMessage } from "@sdk/api";
 import { agentState, attempt, currentModel, sessionHandle, sessionSummary, ui } from "../client/store";
 
