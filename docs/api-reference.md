@@ -72,11 +72,12 @@ Archive aborts foreground/background work, closes the harness, moves its databas
 | `GET C/entries` | `scope=all|active`; all-entry `cursor`, `limit` default 500, clamped 1–2000 | `{items,next?}`; active returns unpaged `{items}` |
 | `GET C/transcript` | `format=json|markdown`, default json | `{format:"json",items}` / `{format:"markdown",text}` |
 | `POST C/messages` | `{content,requestId,whenBusy?,waitMs?}` | **202** queued/pending or **200** done/unanswered |
+| `POST C/continue` | `{requestId}`; idle conversation only, no message content | **202** `SendResult`; resumes on the existing context |
 | `DELETE C/inbox/:submissionId` | — | `{status}` from withdrawing this conversation's input |
 | `POST C/abort` | `{background?}`; only boolean `true` includes background work | `{ok:true}` |
 | `POST C/fork` | `{entryId,name?}` | **201** `AgentSummary` |
 | `GET C/config` | — | `AgentConfig` |
-| `PATCH C/config` | `{model?,thinkingLevel?,instructions?,cwd?,readOnly?}` | `AgentConfig` |
+| `PATCH C/config` | `{model?,thinkingLevel?,instructions?,cwd?,readOnly?,maxTurns?}`; `maxTurns:null` clears the limit | `AgentConfig` |
 | `GET C/extensions` | — | `AgentExtensions` |
 | `PATCH C/extensions` | `{name,enabled}` or `{prompt,enabled}` | `AgentExtensions` |
 | `PATCH C/packs/:pack` | `{enabled:boolean}`; built-in agent-scope bundle ID | `AgentExtensions` |

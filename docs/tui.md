@@ -84,6 +84,7 @@ Commands are case-sensitive. Unknown slash-prefixed text goes to the agent as or
 | `/thinking <level>` | Set `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` |
 | `/name <name>` | Rename current agent |
 | `/readonly [on|off|toggle]` | Inspect/change read-only mode |
+| `/max-turns [number\|off]` | Inspect/set the tool-round limit for each run, or clear it |
 
 ### Manage context and inspect work
 
@@ -91,6 +92,7 @@ Commands are case-sensitive. Unknown slash-prefixed text goes to the agent as or
 |---|---|
 | `/compact [instructions]` | Summarize older context |
 | `/reset [note]` | Fresh context with optional handoff; stored history remains |
+| `/continue` | Resume unanswered work without adding a user message |
 | `/tools` | Show offered/filtered tools, write access, and replay characteristics |
 | `/tasks` | Show live foreground/background session tasks |
 | `/help` | Keys and command list |

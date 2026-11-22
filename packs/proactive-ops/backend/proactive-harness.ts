@@ -23,7 +23,10 @@ export type OpsIncident = {
 };
 type DeployRecord = { id: number; incidentId: string; commit: string; summary: string; status: string; revision: string | null; requestedAt: number; decidedAt: number | null; note: string | null; verification: { checkouts: number; errors: number } | null };
 type DeployInput = { incidentId: string; commit: string };
-type DeployCheckpoint = { phase: "approval" | "rollout" | "verify"; revision?: string; liveAt?: number; wakeAt?: number };
+type DeployCheckpoint =
+  | { phase: "approval" }
+  | { phase: "rollout"; revision: string; wakeAt?: number }
+  | { phase: "verify"; revision: string; liveAt: number; wakeAt?: number };
 type DeployResult = { approved: boolean; note: string | null; revision: string | null; checkouts: number; errors: number };
 type DeployTask = Task<DeployInput, DeployCheckpoint, DeployResult, object>;
 export const Deploys = defineDoc({
@@ -416,7 +419,7 @@ export function createDeployTask(ops: ProactiveOps) {
         }
       },
       rollout: async (task, runtime, context) => {
-        const revision = (task.state.checkpoint as DeployCheckpoint).revision!;
+        const revision = task.state.checkpoint.revision;
         const wakeAt = task.state.checkpoint.wakeAt ?? runtime.now() + 1000;
         if (runtime.now() < wakeAt) {
           await runtime.sleepUntil(wakeAt, { ...task.state.checkpoint, wakeAt }, context);
@@ -429,7 +432,7 @@ export function createDeployTask(ops: ProactiveOps) {
         }, context);
       },
       verify: async (task, runtime, context) => {
-        const checkpoint = task.state.checkpoint as DeployCheckpoint;
+        const checkpoint = task.state.checkpoint;
         const wakeAt = checkpoint.wakeAt ?? (checkpoint.liveAt ?? runtime.now()) + 1000;
         if (runtime.now() < wakeAt) {
           await runtime.sleepUntil(wakeAt, { ...checkpoint, wakeAt }, context);

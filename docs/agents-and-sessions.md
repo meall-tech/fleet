@@ -82,8 +82,11 @@ To stop work explicitly:
 - `instructions`: string truncated to 12000 characters.
 - `cwd`: existing backend directory; managed incident agents cannot leave their worktree through this route.
 - `readOnly`: boolean tool filtering.
+- `maxTurns`: positive integer tool rounds per run; `null` clears the limit. Each continuation starts a new run with a fresh count.
 
 Configuration applies to subsequent requests. Changing an agent's cwd does not rename/move the session workspace or update the session's catalog cwd.
+
+Reaching the tool-round limit stops the run after that round's tools finish. The conversation and its results remain available. Use `/continue` in either client, or the Web chat's continuation button, to resume without adding a synthetic user message. The API is `POST .../continue` with `{requestId}`; it is for idle conversations and rejects a busy one.
 
 Read-only removes Fleet's known writer names: `bash`, `write`, `edit`, `update_state`, `run_durable_job`, `subagent`, `start_session`. Agent detail reports each tool's `writes`, `offered`, schema and replay policy.
 
