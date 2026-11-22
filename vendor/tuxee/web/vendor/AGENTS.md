@@ -6,7 +6,7 @@ Locally vendored frontend libraries.
 
 # Ownership
 
-Own the CodeMirror 6 JavaScript chunks from the8020/uui commit b14a6096fee6bd4f64c6b25c16064822cefb225a's code-editor library entrypoint, with the exact bundled package inventory recorded in `third_party/CODEMIRROR-LICENSES.txt`. The source entrypoint at that commit pins the package graph used for the matched chunks; do not call it latest without checking registry versions. Keep the local rebuild source and dependency inventory synchronized when updating those chunks. Add WidgetType and @codemirror/search 6.7.2 to the entrypoint so the editor and search share one CodeMirror runtime. Integration stays in web/editor.ts, web/editor-page.ts and web/editor-search.ts.
+Own the CodeMirror 6 JavaScript chunks from the8020/uui commit b14a6096fee6bd4f64c6b25c16064822cefb225a's `services/shell/frontend/components/code-editor/library.ts` entrypoint and `vendor.sh`, with the exact bundled package inventory recorded in `third_party/CODEMIRROR-LICENSES.txt`. The bundle includes Tuxee's `@codemirror/search` 6.7.2 and `WidgetType` additions plus the three documented downstream fixes. Several pinned packages are behind current registry stable versions; do not claim latest without rebuilding and refreshing the complete chunk/license set. Integration stays in web/editor.ts, web/editor-page.ts and web/editor-search.ts.
 
 The novnc child owns the pinned noVNC desktop client; integration stays in web/display.ts.
 
