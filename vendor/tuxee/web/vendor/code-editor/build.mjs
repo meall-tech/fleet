@@ -1,6 +1,8 @@
 import { build } from 'esbuild';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+const root = process.cwd();
+const output = resolve(root, 'web/vendor/code-editor');
 
 const source = (name, filter, replacements) => ({
     name,
