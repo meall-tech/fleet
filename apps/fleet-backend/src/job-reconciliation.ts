@@ -69,32 +69,36 @@ export async function observeJobRuns(harness: Harness, context: Context): Promis
   let stopped = false;
   let scheduled = false;
   let pending = new Map<ConversationId, Set<TaskId>>();
-  const unsubscribe = harness.subscribeCommits((publication) => {
-    for (const change of publication.changes) {
-      if (change.type !== "task" || change.value.state.status !== "terminal") continue;
-      const task = change.value;
-      let ids = pending.get(task.conversationId);
-      if (!ids) pending.set(task.conversationId, ids = new Set());
-      ids.add(task.id);
-    }
-    if (!pending.size || scheduled || stopped) return;
-    scheduled = true;
-    // Commit observers cannot call Session APIs while a publication is being adopted.
-    queueMicrotask(async () => {
-      try {
-        while (!stopped && pending.size) {
-          const batch = pending;
-          pending = new Map();
-          const now = Date.now();
-          await harness.commit(async (tx) => {
-            for (const [conversationId, ids] of batch) await reconcileConversation(tx, conversationId, now, ids);
-          }, context);
-        }
-      } catch (error) {
-        if (!stopped) console.error("[Fleet backend] job reconciliation failed:", error);
-      } finally { scheduled = false; }
-    });
+  const observation = harness.observeCommits({
+    advance(publication) {
+      for (const change of publication.changes) {
+        if (change.type !== "task" || change.value.state.status !== "terminal") continue;
+        const task = change.value;
+        let ids = pending.get(task.conversationId);
+        if (!ids) pending.set(task.conversationId, ids = new Set());
+        ids.add(task.id);
+      }
+      if (!pending.size || scheduled || stopped) return;
+      scheduled = true;
+      // Commit observers cannot call Session APIs while a publication is being adopted.
+      queueMicrotask(async () => {
+        try {
+          while (!stopped && pending.size) {
+            const batch = pending;
+            pending = new Map();
+            const now = Date.now();
+            await harness.commit(async (tx) => {
+              for (const [conversationId, ids] of batch) await reconcileConversation(tx, conversationId, now, ids);
+            }, context);
+          }
+        } catch (error) {
+          if (!stopped) console.error("[Fleet backend] job reconciliation failed:", error);
+        } finally { scheduled = false; }
+      });
+    },
+    end() {},
   });
+  const unsubscribe = () => observation.detach();
   try {
     const now = Date.now();
     await harness.commit(async (tx) => {

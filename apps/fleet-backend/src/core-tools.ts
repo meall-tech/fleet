@@ -1,5 +1,5 @@
 import type { SharedState } from "./shared-state.js";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "@earendil-works/pi-schema";
 import { isAbsolute, resolve } from "node:path";
 import { readState, type AppState } from "../../fleet-sdk/src/app-state.js";
 import type { SessionSummary, ThinkingLevel } from "../../fleet-sdk/src/api.js";

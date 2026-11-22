@@ -90,7 +90,7 @@ import { createPackAuthoringTools } from "./pack-authoring-tools.js";
 import { PackReviewReceipts, appendPackReview } from "./pack-review.js";
 
 
-export const DURABLE_VERSION = "1.0.3";
+export const DURABLE_VERSION = "1.6.0";
 
 /** Tools that create, update or delete: shell, files, App State, job runs, sessions and subagents. */
 export const WRITE_TOOLS = new Set([
@@ -301,7 +301,7 @@ export class Store {
     try {
       store.unlockShared = lockFile(`${store.sharedStatePath}.lock`);
       store.shared = await SharedState.open(store.sharedStatePath);
-      store.shared.harness.subscribeCommits(() => store.notify());
+      store.shared.harness.observeCommits({ advance: () => store.notify(), end() {} });
       store.modelList = await store.loadModels();
       await store.packs.restore();
       const recovery = store.packs.recoveryProblems();
@@ -737,7 +737,8 @@ export class Store {
           const model = this.routedModel(previous);
           if (previous?.provider !== model.provider || previous.modelId !== model.modelId) await conversation.configure({ model }, context);
         }
-        const unsubscribe = harness.subscribeCommits(() => this.notify());
+        const observation = harness.observeCommits({ advance: () => this.notify(), end() {} });
+        const unsubscribe = () => observation.detach();
         let services = this.services.get(id);
         if (!services) this.services.set(id, services = new Map());
         services.set(key, { harness, unlock, unsubscribe });
@@ -1114,7 +1115,8 @@ export class Store {
       row.model = rootModel.modelId;
       this.catalog.prepare("UPDATE sessions SET provider=?,model=? WHERE id=?").run(row.provider, row.model, row.id);
       const stopJobRuns = await observeJobRuns(harness, ctx);
-      const stopNotifications = harness.subscribeCommits(() => this.notify());
+      const notificationObservation = harness.observeCommits({ advance: () => this.notify(), end() {} });
+      const stopNotifications = () => notificationObservation.detach();
       const unsubscribe = () => { stopJobRuns(); stopNotifications(); };
       this.opened.set(row.id, { row, harness, unlock, unsubscribe, jobs, extensions, registry, packs });
       this.errors.delete(row.id);
@@ -1298,10 +1300,10 @@ export class Store {
       ...(await this.agentSummary(row, c)),
       sessionId: row.id,
       config: {
-        model: agent.model,
         thinkingLevel: agent.thinkingLevel as ThinkingLevel | undefined,
         instructions: agent.instructions,
         cwd: agent.cwd,
+        maxTurns: agent.maxTurns,
         readOnly: readOnly ?? (all.some((tool) => writers.has(tool.name)) && all.filter((tool) => writers.has(tool.name)).every((tool) => !offered.has(tool.name))),
       },
       tools: all.map((t) => ({
@@ -1377,8 +1379,9 @@ export class Store {
     const model = body.model === undefined ? undefined : this.validateModel(body.model);
     if (body.thinkingLevel !== undefined && !THINKING_LEVELS.includes(body.thinkingLevel as ThinkingLevel))
       throw invalid("Invalid thinking level");
-    if (body.instructions !== undefined && typeof body.instructions !== "string")
-      throw invalid("instructions must be a string");
+    if (body.maxTurns !== undefined && body.maxTurns !== null &&
+      (typeof body.maxTurns !== "number" || !Number.isSafeInteger(body.maxTurns) || body.maxTurns < 1))
+      throw invalid("maxTurns must be an integer of at least 1 or null");
     let cwd: string | undefined;
     if (body.cwd !== undefined) {
       if ((await this.managedPolicy(this.harness(row), c.id))?.policy.lockCwd)
@@ -1387,6 +1390,7 @@ export class Store {
       cwd = (await this.browse(body.cwd)).path;
     }
     if (body.readOnly !== undefined && typeof body.readOnly !== "boolean") throw invalid("readOnly must be a boolean");
+    const maxTurns = typeof body.maxTurns === "number" || body.maxTurns === null ? body.maxTurns : undefined;
     const writers = this.writerNames(this.opened.get(row.id)!.packs);
     await c.commit(async (tx) => {
       await configureAgent(tx, c.id, {

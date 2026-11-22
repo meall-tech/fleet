@@ -1,4 +1,4 @@
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "@earendil-works/pi-schema";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
 import { artifactUri, parseArtifactUri, type ArtifactMetadata } from "../../fleet-sdk/src/artifacts.js";

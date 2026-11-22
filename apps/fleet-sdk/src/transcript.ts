@@ -13,19 +13,25 @@ import type {
   WireUsageState,
 } from "./api.js";
 
-export type ToolStatus = "pending" | "running" | "done" | "error";
+export type ToolStatus = "pending" | "running" | "sleeping" | "waiting" | "done" | "error";
 
 export interface ToolCallView {
   callId: string;
   name: string;
   args: unknown;
   status: ToolStatus;
-  /** Live output while running. */
+  /** Live output while running; parked tools may not have one. */
   output?: string;
   /** Result text once the result entry exists. */
   result?: string;
   images?: WireImage[];
   resultEntryId?: number;
+  parentCallId?: string;
+  details?: unknown;
+  diagnostics?: readonly unknown[];
+  droppedBytes?: number;
+  droppedLines?: number;
+  summary?: { isError: boolean; durationMs?: number; usage?: unknown; error?: string };
 }
 
 export type AssistantBlockView =
@@ -50,9 +56,15 @@ export type TranscriptItem =
 
 export interface LiveTool {
   name: string;
-  status: "pending" | "running" | "done";
-  output: string;
+  status: "pending" | "running" | "sleeping" | "waiting" | "done";
+  output?: string;
   args?: unknown;
+  parentCallId?: string;
+  details?: unknown;
+  diagnostics?: readonly unknown[];
+  droppedBytes?: number;
+  droppedLines?: number;
+  summary?: { isError: boolean; durationMs?: number; usage?: unknown; error?: string };
 }
 
 const isAssistant = (m: WireMessage): m is WireAssistantMessage => m.role === "assistant";
@@ -113,6 +125,15 @@ export function toTranscript(
   const toolView = (id: string, name: string, args: unknown): ToolCallView => {
     const result = results.get(id);
     const running = tools.get(id);
+    const liveFields = running ? {
+      parentCallId: running.parentCallId,
+      output: running.output,
+      details: running.details,
+      diagnostics: running.diagnostics,
+      droppedBytes: running.droppedBytes,
+      droppedLines: running.droppedLines,
+      summary: running.summary,
+    } : {};
     if (result)
       return {
         callId: id,
@@ -121,14 +142,15 @@ export function toTranscript(
         status: result.message.isError ? "error" : "done",
         result: messageText(result.message),
         resultEntryId: result.entryId,
+        ...liveFields,
         ...imagesField([result.message]),
       };
     return {
       callId: id,
       name,
       args,
-      status: running?.status === "running" ? "running" : "pending",
-      output: running?.output || undefined,
+      status: running?.status ?? "pending",
+      ...liveFields,
     };
   };
 

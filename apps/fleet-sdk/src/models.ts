@@ -15,6 +15,7 @@ import type {
   WireAssistantMessage,
   WireEntry,
   WireMessageChange,
+  WireNestedToolSlot,
   WireSnapshotEvent,
   WireUsageState,
 } from "./api.js";
@@ -156,12 +157,36 @@ export class AgentModel extends Emitter {
   private reset(snapshot: WireSnapshotEvent) {
     this.entries = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
     this.live = snapshot.generation?.message ? structuredClone(snapshot.generation.message) : undefined;
-    this.tools = new Map(
-      snapshot.tools.map((slot) => [
+    const tools: Array<[string, LiveTool]> = snapshot.tools.map((slot) => [
+      slot.callId,
+      {
+        name: slot.name,
+        status: slot.status,
+        output: slot.output,
+        details: slot.details,
+        diagnostics: slot.diagnostics,
+        droppedBytes: slot.droppedBytes,
+        droppedLines: slot.droppedLines,
+      },
+    ]);
+    for (const slot of snapshot.nestedTools ?? []) {
+      tools.push([
         slot.callId,
-        { name: slot.name, status: slot.status, output: slot.output ?? "" },
-      ]),
-    );
+        {
+          name: slot.name,
+          status: slot.status,
+          output: slot.output,
+          args: slot.arguments,
+          parentCallId: slot.parentCallId,
+          details: slot.details,
+          diagnostics: slot.diagnostics,
+          droppedBytes: slot.droppedBytes,
+          droppedLines: slot.droppedLines,
+          summary: slot.summary,
+        },
+      ]);
+    }
+    this.tools = new Map(tools);
     this.state.running = !!snapshot.run;
     this.state.agent = snapshot.agent;
     this.state.usage = snapshot.usage;

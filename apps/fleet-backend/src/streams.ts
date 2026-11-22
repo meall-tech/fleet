@@ -1,10 +1,26 @@
 // Server-Sent Event streams. Three scopes share one frame envelope (see fleet-sdk/src/api.ts):
-// device (tree + activity), session (agents, tasks, usage) and agent (pi-durable agent events).
+// device (tree + activity), session (agents, tasks, usage) and agent (bounded transcript snapshots).
 // Streams are viewers only: closing one never aborts work or closes a harness.
 import type { Request, Response } from "express";
-import { watchEvents, type Conversation, type Harness } from "@earendil-works/pi-durable";
+import {
+  ConversationTranscript,
+  InboxDoc,
+  LiveDoc,
+  UsageDoc,
+  type Conversation,
+  type Harness,
+} from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import type { Activity, DeviceTree, Frame, StreamScope } from "../../fleet-sdk/src/api.js";
+import type {
+  Activity,
+  DeviceTree,
+  Frame,
+  StreamScope,
+  WireEntry,
+  WireNestedToolSlot,
+  WireSnapshotEvent,
+  WireToolSlot,
+} from "../../fleet-sdk/src/api.js";
 import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
 import { invalid } from "./errors.js";
 
@@ -181,11 +197,11 @@ export async function sessionStream(store: Store, row: SessionRow, res: Response
     sse.sendIfChanged("agents", { type: "agents", agents: await store.agents(row, tasks) });
     sse.sendIfChanged("usage", { type: "usage", usage: await store.usage(h) });
   }, 250);
-  const off = h.subscribeCommits(() => push());
+  const observation = h.observeCommits({ advance: () => push(), end() {} });
   // Agent names live in the device catalog, not the harness: a rename only fires the store's change feed.
   const offCatalog = store.subscribe(() => push());
   sse.onClose(() => {
-    off();
+    observation.detach();
     offCatalog();
     push.cancel();
     void watch.stop();
@@ -193,6 +209,62 @@ export async function sessionStream(store: Store, row: SessionRow, res: Response
 }
 
 // ---------------------------------------------------------------- agent scope
+
+const jsonCopy = <T>(value: unknown): T => JSON.parse(JSON.stringify(value)) as T;
+
+async function agentSnapshot(
+  h: Harness,
+  c: Conversation,
+  transcript: ConversationTranscript,
+  view: Parameters<ConversationTranscript["merge"]>[0],
+): Promise<WireSnapshotEvent> {
+  const transcriptView = transcript.merge(view);
+  const live = await h.snapshot(LiveDoc, c.id, ctx);
+  const agent = await c.agent(ctx);
+  const usage = await h.snapshot(UsageDoc, c.id, ctx);
+  const inbox = await h.snapshot(InboxDoc, c.id, ctx);
+  const entries: WireEntry[] = transcriptView.items
+    .filter((item): item is Extract<typeof item, { kind: "entry" }> => item.kind === "entry")
+    .map(({ entry }) => jsonCopy<WireEntry>({
+      id: entry.id,
+      conversationId: entry.conversationId,
+      kind: entry.kind,
+      model: entry.model,
+      data: entry.data,
+      head: entry.head,
+      byTaskId: entry.byTaskId,
+    }));
+  const tools: WireToolSlot[] = (live?.tools ?? []).map((tool) => jsonCopy<WireToolSlot>(tool));
+  const nestedTools: WireNestedToolSlot[] = (live?.nestedTools ?? []).map((tool) =>
+    jsonCopy<WireNestedToolSlot>(tool),
+  );
+  return {
+    type: "snapshot",
+    entries,
+    run: live?.run ? { inputs: live.run.inputs } : undefined,
+    generation: live?.generation ? jsonCopy(live.generation) : undefined,
+    tools,
+    nestedTools,
+    compactions: (live?.compactions ?? []).map((task) => ({
+      taskId: task.taskId as number,
+      reason: task.trigger,
+      blocking: task.blocking,
+      attempt: task.attempt,
+      retry: task.retry,
+    })),
+    inbox: (inbox?.items ?? []).map(({ id, mode }) => ({ id, mode })),
+    agent: {
+      model: agent.model,
+      thinkingLevel: agent.thinkingLevel,
+      extensions: agent.extensions.map((extension) => extension.name),
+      tools: agent.tools.map((tool) => tool.name),
+      maxTurns: agent.maxTurns,
+      instructions: agent.instructions,
+      cwd: agent.cwd,
+    },
+    usage: jsonCopy(usage ?? { models: {}, tools: {} }),
+  };
+}
 
 export async function agentStream(
   store: Store,
@@ -202,28 +274,29 @@ export async function agentStream(
 ) {
   const { row, h, c } = target;
   const docs = parseDocs(req.query.docs, store.agentDocKinds(h));
-  const stream = await watchEvents(h, c.id, ctx);
   const sse = openSse(res, { kind: "agent", sessionId: row.id, agentId: c.id as number });
-  sse.send({
-    type: "snapshot",
-    snapshot: JSON.parse(JSON.stringify(stream.snapshot)),
-    inbox: await store.inbox(h, c),
-  });
+  const transcript = new ConversationTranscript(
+    (query, limit, context) => c.entries(query, limit, undefined, context),
+    { pageSize: 50 },
+  );
+  const watch = await c.watch(ctx, transcript.resume);
+  const pushSnapshot = async (view: Parameters<ConversationTranscript["merge"]>[0]) => {
+    if (sse.closed) return;
+    sse.send({ type: "snapshot", snapshot: await agentSnapshot(h, c, transcript, view), inbox: await store.inbox(h, c) });
+  };
+  await pushSnapshot(watch.value);
   const pushDocs = coalesce(async () => {
     for (const kind of docs)
       sse.sendIfChanged(`doc:${kind}`, { type: "doc", kind, value: await store.agentDoc(h, c, kind) });
   }, 150);
   await pushDocs.now();
-  stream.start(async (events) => {
-    if (sse.closed) return;
-    sse.send({ type: "batch", events: JSON.parse(JSON.stringify(events)) });
-    if (events.some((e) => e.type === "inbox_update" || e.type === "snapshot"))
-      sse.send({ type: "inbox", items: await store.inbox(h, c) });
-  });
-  const offDocs = docs.length ? h.subscribeCommits(() => pushDocs()) : () => {};
+  watch.start(async (view) => pushSnapshot(view));
+  const observation = docs.length
+    ? h.observeCommits({ advance: () => pushDocs(), end() {} })
+    : undefined;
   sse.onClose(() => {
-    offDocs();
+    observation?.detach();
     pushDocs.cancel();
-    void stream.stop();
+    void watch.stop();
   });
 }

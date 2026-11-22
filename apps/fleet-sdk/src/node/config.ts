@@ -18,7 +18,7 @@ export interface NetDevice {
   kind: DeviceKind;
   url: string;
   port: number;
-  node: number;
+  node: string | number;
   codeDir: string;
   homeDir: string;
   /** Bind address written as FLEET_HOST: 127.0.0.1 for local devices, 0.0.0.0 otherwise. */

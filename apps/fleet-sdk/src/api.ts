@@ -1,9 +1,8 @@
 // The Durable Agent Network wire contract: every JSON body and stream frame between
 // Fleet backend and its clients. Types only, so browsers, Node and the TUI share it.
 //
-// Agent events are pi-durable 1.0.3's `watchEvents()` output passed through verbatim.
-// The Wire* event types below copy their JSON shape; apps/fleet-backend/src/contract-check.ts
-// fails the build if pi-durable's own types stop fitting them.
+// Agent events are an API v1 wire contract adapted by Fleet from pi-durable's bounded conversation view.
+// These wire types are intentionally independent of any engine release's event types.
 
 import type { JobDef } from "./jobs.js";
 import type { AgentPackState } from "./packs.js";
@@ -176,6 +175,8 @@ export interface AgentConfig {
   thinkingLevel?: ThinkingLevel;
   instructions?: string;
   cwd?: string;
+  /** Maximum tool rounds in one run; absent means no cap. */
+  maxTurns?: number | null;
   /** Offer only tools that read: tools that create, update or delete leave the agent's requests. */
   readOnly?: boolean;
 }
@@ -360,12 +361,30 @@ export interface WireToolSlot {
   callId: string;
   name: string;
   taskId?: number;
-  status: "pending" | "running" | "done";
+  status: "pending" | "running" | "sleeping" | "waiting" | "done";
   output?: string;
   droppedBytes?: number;
   droppedLines?: number;
   details?: unknown;
+  diagnostics?: readonly unknown[];
   entry?: number;
+}
+
+/** A live nested tool call owned by a running model-issued or nested call. */
+export interface WireNestedToolSlot {
+  callId: string;
+  parentCallId: string;
+  parentTaskId: number;
+  taskId: number;
+  name: string;
+  status: "pending" | "running" | "sleeping" | "waiting" | "done";
+  arguments: Readonly<Record<string, unknown>>;
+  output?: string;
+  droppedBytes?: number;
+  droppedLines?: number;
+  details?: unknown;
+  diagnostics?: readonly unknown[];
+  summary?: { isError: boolean; durationMs?: number; usage?: unknown; error?: string };
 }
 
 export interface WireCompaction {
@@ -381,6 +400,7 @@ export interface WireAgentState {
   thinkingLevel?: string;
   extensions?: unknown;
   tools?: unknown;
+  maxTurns?: number;
   instructions?: string;
   cwd?: string;
 }
@@ -422,6 +442,7 @@ export interface WireSnapshotEvent {
     deferred?: { pollAt: number };
   };
   tools: readonly WireToolSlot[];
+  nestedTools?: readonly WireNestedToolSlot[];
   compactions: readonly WireCompaction[];
   inbox: readonly WireQueued[];
   agent: WireAgentState;
