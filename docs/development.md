@@ -4,7 +4,7 @@ Install the components you change, run their checks, and exercise the affected c
 
 ## Prerequisites and platform boundaries
 
-Use Node.js **24** and npm. The pin is `apps/fleet-backend/.nvmrc`, not a root `.nvmrc`; backend Node-only utilities require at least 22.19.
+Use Node.js **26.13.1 LTS** and npm. The pin is `apps/fleet-backend/.nvmrc`, not a root `.nvmrc`; backend compatibility starts at 22.19.
 
 The launcher is POSIX shell. Full local installation requires Linux/systemd; core deployment supports Linux systemd and macOS launchd. Docker workflows need Docker Engine. SSH deployment needs rsync and host access appropriate for the service manager. See [installation](install-and-upgrade.md) rather than treating a component build as a platform installer.
 
@@ -25,22 +25,25 @@ The launcher is POSIX shell. Full local installation requires Linux/systemd; cor
 
 ## Install dependencies and run checks
 
-Run from the repository root. Each command keeps its own working directory, so this block can be run sequentially:
+Run from the repository root. Install the SDK and pack-source dependencies before checking their backend consumers:
 
 ```sh
-npm --prefix apps/fleet-backend ci
-npm --prefix apps/fleet-backend test
-npm --prefix apps/fleet-backend run check
-
 npm --prefix apps/fleet-sdk ci
-npm --prefix apps/fleet-sdk test
-npm --prefix apps/fleet-sdk run check
-
+npm --prefix apps/fleet-backend ci
+npm --prefix packs/browser ci
+npm --prefix packs/proactive-ops ci
+npm --prefix apps/fleet-browser-bridge ci
 npm --prefix apps/fleet-tui ci
+npm --prefix apps/fleet-web ci
+
+npm --prefix apps/fleet-sdk run check
+npm --prefix apps/fleet-sdk test
+npm --prefix apps/fleet-backend run check
+npm --prefix apps/fleet-backend test
+npm --prefix apps/fleet-browser-bridge run check
+npm --prefix apps/fleet-browser-bridge test
 npm --prefix apps/fleet-tui run check
 npm --prefix apps/fleet-tui test
-
-npm --prefix apps/fleet-web ci
 npm --prefix apps/fleet-web test
 npm --prefix apps/fleet-web run build
 ```
@@ -48,6 +51,14 @@ npm --prefix apps/fleet-web run build
 Backend/SDK/TUI checks use TypeScript; tests use Node's test runner through `tsx`. The Web build type-checks both Vue and hub code before building Vite assets. Web also has `npm --prefix apps/fleet-web run lint` and `run fmt`; formatting rewrites files.
 
 There is no root test script. Choose checks for changed components and their shared consumers.
+
+### TypeScript 7 and Vue tooling
+
+Plain TypeScript checks use the native TypeScript 7 compiler. Vue's checker still needs the JavaScript compiler API, which TypeScript 7.0 does not provide.
+
+The Web UI and reference demo therefore use Microsoft's supported side-by-side setup: `@typescript/native` aliases the stable TypeScript 7 package and provides `tsc`; `typescript` aliases `@typescript/typescript6` and supplies the API used by `vue-tsc`. Both are pinned in their lockfiles. Do not remove the compatibility package or bypass peer checks with `--force`.
+
+See [TypeScript's side-by-side installation guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6-0).
 
 ## Run a core locally
 

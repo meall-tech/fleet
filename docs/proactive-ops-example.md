@@ -8,7 +8,7 @@ The example includes a backend module, a dashboard, a transcript review card, an
 
 ### 1. Prepare a disposable core
 
-Use Node.js 22.19+ (Node 24 recommended). The build needs npm and `zip`; the core's mock-repository workflow needs `git`, `tar`, and Node on its PATH.
+Use Node.js 22.19+ (Node 26.13.1 LTS recommended). The build needs npm and `zip`; the core's mock-repository workflow needs `git`, `tar`, and Node on its PATH.
 
 Configure a usable agent model and Jev credentials on that core. The watcher accepts `TYPESAFE_API_KEY`, `OPENROUTER_API_KEY`, or a core-owned Typesafe/OpenRouter API-key or OAuth credential. It does not require the `jev-damage-control` extension. See [Configuration](configuration.md).
 

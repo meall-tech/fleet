@@ -45,7 +45,7 @@ Deploying this definition writes the core environment and service. Editing the f
 | `name` | Client display name; defaults to ID |
 | `url` | Client API endpoint; local/Docker/exe.dev have derived defaults |
 | `port`, `host` | Core listener; 4780, loopback for local and `0.0.0.0` otherwise |
-| `node` | nvm Node major; 24 |
+| `node` | nvm Node version; 26.13.1 by default |
 | `code_dir` | Remote source deployment directory; `~/fleet` |
 | `home_dir` | Managed core `FLEET_HOME`; `~/.local/share/meall-fleet` |
 | `service` | `systemd` or `launchd`; required for SSH, default systemd for exe.dev |

@@ -51,7 +51,7 @@ Agents can read the shipped authoring guide, build and validate a ZIP, then post
 The [Browser pack](docs/browser-pack.md) provides real Chromium tools, captures and explicit companion pairing. [Published files](docs/artifacts.md) travel from their core to Web/TUI clients through authenticated artifact streams instead of unusable local paths.
 ## Requirements
 
-- Node.js 24 (backend requires Node.js 22.19 or newer) and npm.
+- Node.js 26.13.1 LTS and npm (backend compatibility minimum: Node.js 22.19).
 - Linux/macOS shell for `./fleet`; the launcher is a POSIX shell script.
 - SSH access and a compatible service manager for SSH provisioning.
 - Docker Engine for managed Docker sandboxes.

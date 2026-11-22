@@ -10,7 +10,7 @@ Start with read-only diagnostics. `device start`, `device update`, rotation, and
 ./fleet setup network
 ```
 
-This runs SDK `npm ci`. Use Node 24 and ensure npm can reach its registry. The backend pins Node 24 and requires at least 22.19; there is no root `.nvmrc`.
+This runs SDK `npm ci`. Use Node 26.13.1 LTS and ensure npm can reach its registry. The backend pins 26.13.1 and requires at least 22.19; there is no root `.nvmrc`.
 
 ### Full install requires Linux/systemd
 

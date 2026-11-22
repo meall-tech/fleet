@@ -28,7 +28,7 @@ A hub or proxy forwards requests to the selected device. Registry tokens stay in
 
 ## Runtime and deployment
 
-The backend requires Node 22.19 or newer; the checkout pins Node 24. Startup restores compatible pack definitions before opening and resuming persisted session/service work. It repairs review receipts and approved application intents before listening. Incompatible recovery-required packs remain visible but quarantine scheduling until explicit compatible recovery; they are not imported optimistically.
+The backend requires Node 22.19 or newer; the checkout pins Node 26.13.1 LTS. Startup restores compatible pack definitions before opening and resuming persisted session/service work. It repairs review receipts and approved application intents before listening. Incompatible recovery-required packs remain visible but quarantine scheduling until explicit compatible recovery; they are not imported optimistically.
 
 The default listener is `127.0.0.1:4780`. Binding to `0.0.0.0` also prints available IPv4 addresses. Fleet itself serves HTTP; HTTPS belongs at a proxy or another trusted transport boundary.
 

@@ -4,7 +4,7 @@ Fleet runs from a source checkout. There is no native installer or Windows packa
 
 ## Before you start
 
-- Install **Node.js 24 and npm**. The backend pins 24 in `apps/fleet-backend/.nvmrc`; backend Node-only utilities require at least 22.19.
+- Install **Node.js 26.13.1 LTS and npm**. The backend pins 26.13.1 in `apps/fleet-backend/.nvmrc`; its compatibility minimum remains 22.19.
 - Have `curl` and a writable checkout. Dependency installation needs network access.
 - For a full install, have working system and user systemd managers. Core installation may ask for your sudo password.
 - Remote devices need SSH access; Docker sandboxes need Docker Engine. exe.dev management uses `ssh exe.dev`, not a separate Fleet cloud account.

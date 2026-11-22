@@ -42,7 +42,7 @@ A tool-only pack can use this manifest:
   "compatibility": {
     "sdk": 1,
     "fleetApi": { "min": 1, "max": 1 },
-    "piDurable": "1.0.3"
+    "piDurable": ">=1.6.0 <1.7.0"
   },
   "access": [{
     "kind": "filesystem",
@@ -67,6 +67,8 @@ All five component arrays are required. They advertise capabilities; they do not
 
 `schemaVersion`, SDK compatibility and Fleet API compatibility are separate from the pack's release `version`. Engine compatibility accepts a supported version range. Dependency IDs go in `requires`; optional `compatibility.packVersions` binds those dependencies to compatible release ranges.
 
+New packs for this release use Pi 1.6 and `@earendil-works/pi-schema`. Tool implementations return `output`, not the older `content` field. Document definitions must declare `checkpointWhen`; `() => false` keeps ordinary edits as deltas. Durable waits belong in persisted sleeping/waiting checkpoints, not an invocation-local `runtime.sleep()` call.
+
 Declared access is review information, not an operating-system sandbox. Backend modules have core process privileges; browser modules execute in Fleet's trusted origin after activation.
 
 ## Backend entry contract
@@ -75,7 +77,7 @@ Save this as `packs/example-pack/backend/index.ts`:
 
 ```ts
 import { readdir } from "node:fs/promises";
-import { Type } from "@earendil-works/pi-ai";
+import { obj } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
 import type { PackHost, PackRuntime, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
 
@@ -90,12 +92,12 @@ export async function register(host: PackHost): Promise<PackRuntime> {
       const count = defineTool({
         name: "count_workspace_entries",
         description: "Read the number of immediate entries in this agent's working directory.",
-        parameters: Type.Object({}),
+        parameters: obj({}),
         replay: "safe",
         async execute(_args, api, context) {
           const cwd = (await api.agent(context)).cwd ?? session.cwd;
           const entries = await readdir(cwd, { withFileTypes: true });
-          return { content: [{ type: "text", text: JSON.stringify({
+          return { output: [{ type: "text", text: JSON.stringify({
             files: entries.filter(entry => entry.isFile()).length,
             directories: entries.filter(entry => entry.isDirectory()).length
           }) }] };
