@@ -42,7 +42,7 @@ const KEYS: [string, string][] = [
   ["alt+enter", "queue as a follow-up"],
   ["esc", "interrupt foreground work"],
   ["shift+tab", "cycle thinking level"],
-  ["ctrl+l", "model picker"],
+  ["ctrl+shift+f", "search transcript; enter/shift+enter navigate matches"],
   ["ctrl+o", "expand tool output and thinking"],
   ["ctrl+c", "clear input, or exit when empty"],
   ["ctrl+d", "exit"],

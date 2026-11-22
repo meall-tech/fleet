@@ -23,6 +23,7 @@ Device ids and tokens are managed by the shared network registry. Use `npm --pre
 | Esc | interrupt foreground work (background jobs continue) |
 | Shift+Tab | cycle thinking level |
 | Ctrl+L | model picker |
+| Ctrl+Shift+F | search the transcript; Enter/Shift+Enter move between matches |
 | Ctrl+O | expand tool output and thinking |
 | Ctrl+C | close a picker or panel, else clear input; on empty input, exit |
 | Ctrl+D | exit (on empty input) |
