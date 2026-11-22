@@ -8,8 +8,12 @@ import { BrowserManager, click, download, inspect, navigate, object, pdf, screen
 import { bridgeEndpoint, connectBridge } from "./cdp.js";
 import { createCaptureJob } from "./capture-job.js";
 
-export const BrowserState = defineDoc<{ url: string; lastAction: string; artifactId: string }>({ kind: "fleet.browser.state", version: 1, scope: "conversation", history: "rewindable", fork: "asOf", initial: () => ({ url: "", lastAction: "", artifactId: "" }) });
-const text = (value: unknown) => ({ content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }] });
+export const BrowserState = defineDoc<{ url: string; lastAction: string; artifactId: string }>({
+  kind: "fleet.browser.state", version: 1, scope: "conversation", history: "rewindable", fork: "asOf",
+  initial: () => ({ url: "", lastAction: "", artifactId: "" }),
+  checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 64,
+});
+const text = (value: unknown) => ({ output: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }] });
 const pairingInstructions = "On the browser machine run fleet browser bridge --profile /absolute/path/to/dedicated-profile --consent-profile --token-file /absolute/private/browser.token. For remote access also pass --bind ADDRESS --allow-network --tls-cert cert.pem --tls-key key.pem. Copy the private token through a trusted channel and explicitly pair this pack with its HTTPS origin. The bridge controls that entire explicitly selected browser profile. Never expose a personal browser's unauthenticated DevTools port.";
 export async function register(host: PackHost, _context: Context): Promise<PackRuntime> {
   const pairingFile = join(host.dataDir, "pairing.json");

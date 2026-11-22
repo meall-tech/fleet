@@ -31,18 +31,21 @@ export const Deploys = defineDoc({
   version: 1,
   scope: "session",
   initial: () => ({ items: {} as Record<string, DeployRecord> }),
+  checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 64,
 });
 export const IncidentConversations = defineDoc({
   kind: "fleet.proactive.incident-conversations",
   version: 1,
   scope: "session",
   initial: () => ({ items: {} as Record<string, number> }),
+  checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 64,
 });
 export const IncidentReviewCards = defineDoc({
   kind: "fleet.proactive.incident-review-cards",
   version: 1,
   scope: "session",
   initial: () => ({ items: {} as Record<string, true> }),
+  checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 64,
 });
 
 type IncidentExtensions = { opsDesk: Extension; incidentAgent: Extension };
@@ -408,12 +411,12 @@ export function createDeployTask(ops: ProactiveOps) {
             }, context);
             return;
           }
-          await runtime.sleep(runtime.now() + 400, context);
+          await runtime.sleepUntil(runtime.now() + 400, task.state.checkpoint, context);
         }
       },
       rollout: async (task, runtime, context) => {
         const revision = (task.state.checkpoint as DeployCheckpoint).revision!;
-        await runtime.sleep(runtime.now() + 1000, context);
+        await runtime.sleepUntil(runtime.now() + 1000, task.state.checkpoint, context);
         await runtime.commit(async (tx) => {
           (await tx.doc(Deploys)).items[String(task.id)].status = "verifying";
           await setDeployJobState(tx, runtime.conversationId, task.id, "running", "verify", runtime.now());
@@ -422,7 +425,7 @@ export function createDeployTask(ops: ProactiveOps) {
       },
       verify: async (task, runtime, context) => {
         const checkpoint = task.state.checkpoint as DeployCheckpoint;
-        await runtime.sleep(runtime.now() + 1000, context);
+        await runtime.sleepUntil(runtime.now() + 1000, task.state.checkpoint, context);
         const checkouts = 3;
         const errors = 0;
         await runtime.commit(async (tx) => {
@@ -476,21 +479,21 @@ function createIncidentExtension(
       full: opt(bool()),
     }),
     replay: "safe",
-    execute: async (args) => ({ content: [{ type: "text", text: JSON.stringify(ops.queryLogs(args), null, 2) }] }),
+    execute: async (args) => ({ output: [{ type: "text", text: JSON.stringify(ops.queryLogs(args), null, 2) }] }),
   });
   const logSummary = defineTool({
     name: "log_summary",
     description: "Aggregate traffic, errors, Jev verdicts, revisions and flagged fingerprints in the mock stream.",
     parameters: obj({ since_minutes: opt(int({ minimum: 1, maximum: 1440 })), service: opt(str()) }),
     replay: "safe",
-    execute: async (args) => ({ content: [{ type: "text", text: ops.logSummary(args) }] }),
+    execute: async (args) => ({ output: [{ type: "text", text: ops.logSummary(args) }] }),
   });
   const listIncidents = defineTool({
     name: "list_incidents",
     description: "List incidents opened by the watcher, with status and branch.",
     parameters: obj({}),
     replay: "safe",
-    execute: async () => ({ content: [{ type: "text", text: JSON.stringify(ops.incidentRecords(), null, 2) }] }),
+    execute: async () => ({ output: [{ type: "text", text: JSON.stringify(ops.incidentRecords(), null, 2) }] }),
   });
   const updateIncident = defineTool({
     name: "update_incident",
@@ -514,7 +517,7 @@ function createIncidentExtension(
       incident.updatedAt = Date.now();
       incident.timeline.push({ at: incident.updatedAt, status: incident.status, summary: incident.summary });
       ops.saveIncident(incident);
-      return { content: [{ type: "text", text: `${incident.id} is now ${incident.status}.` }] };
+      return { output: [{ type: "text", text: `${incident.id} is now ${incident.status}.` }] };
     },
   });
   const submitFix = defineTool({
@@ -555,7 +558,7 @@ function createIncidentExtension(
           },
         });
       }, context);
-      return { content: [{ type: "text", text: `${incident.id} committed ${proof.head} on ${incident.branch}; ready for review.\n${incident.report.tests}\n${proof.diffStat}` }] };
+      return { output: [{ type: "text", text: `${incident.id} committed ${proof.head} on ${incident.branch}; ready for review.\n${incident.report.tests}\n${proof.diffStat}` }] };
     },
   });
   const deploy = defineTool({
@@ -604,11 +607,11 @@ function createIncidentExtension(
       const outcome = await api.waitForTask(taskId, context);
       if (outcome.state.outcome.status === "completed" && outcome.state.outcome.result.approved) {
         const result = outcome.state.outcome.result;
-        return { content: [{ type: "text", text: `Simulated rollout ${result.revision} verified ${result.checkouts} checkouts with ${result.errors} errors. No external deployment occurred.` }] };
+        return { output: [{ type: "text", text: `Simulated rollout ${result.revision} verified ${result.checkouts} checkouts with ${result.errors} errors. No external deployment occurred.` }] };
       }
       if (outcome.state.outcome.status === "completed") {
         const note = outcome.state.outcome.result.note;
-        return { content: [{ type: "text", text: `The engineer declined${note ? `: ${note}` : ""}. Nothing was deployed.` }] };
+        return { output: [{ type: "text", text: `The engineer declined${note ? `: ${note}` : ""}. Nothing was deployed.` }] };
       }
       throw Error(`Simulated rollout ${outcome.state.outcome.status}.`);
     },

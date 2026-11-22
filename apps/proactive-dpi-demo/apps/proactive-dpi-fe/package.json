@@ -1,5 +1,11 @@
 {
   "name": "proactive-dpi-fe",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "dompurify": "^3.5.0",
+    "lucide-vue-next": "^1.0.0",
+    "marked": "^18.2.1",
+    "vue": "3.5.46"
+  }
 }

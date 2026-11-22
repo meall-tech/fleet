@@ -21,6 +21,7 @@ export const Incidents = defineDoc<{ seq: number; items: Record<string, Incident
   version: 1,
   scope: "session",
   initial: () => ({ seq: 0, items: {} }),
+  checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 64,
 });
 
 /** Every deploy request and where its durable task stands. Session scoped, so any client can approve it. */
@@ -29,6 +30,7 @@ export const Deploys = defineDoc<{ items: Record<string, Deploy> }>({
   version: 1,
   scope: "session",
   initial: () => ({ items: {} }),
+  checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 64,
 });
 
 /** The incident timeline. An agent reports each stage in order; submit_fix and the deploy finish it. */
@@ -103,7 +105,7 @@ export function createExtensions(deps: {
       const text = rows.length
         ? rows.map((row) => (args.full ? `${logLine(row)}\n${JSON.stringify(row.entry)}` : logLine(row))).join("\n")
         : "No matching rows.";
-      return { content: [{ type: "text", text: `${rows.length} rows, newest first\n${text}` }] };
+      return { output: [{ type: "text", text: `${rows.length} rows, newest first\n${text}` }] };
     },
   });
 
@@ -111,13 +113,10 @@ export function createExtensions(deps: {
     name: "log_summary",
     description:
       "Aggregate the log stream: rows, errors, 5xx, and Jev verdicts per minute; traffic per revision; deploy notices; and the fingerprints Jev flagged. Use it to size impact and line the start of a failure up with a deploy.",
-    parameters: Type.Object({
-      since_minutes: Type.Optional(Type.Number({ minimum: 1, maximum: 1440, description: "Default 15" })),
-      service: Type.Optional(Type.String()),
-    }),
+    parameters: obj({ since_minutes: opt(int({ minimum: 1, maximum: 1440, description: "Default 15" })), service: opt(str()) }),
     replay: "safe",
     execute: async (args) => ({
-      content: [
+      output: [
         {
           type: "text",
           text: JSON.stringify(deps.store.summary(args.since_minutes ?? 15, args.service), null, 1),
@@ -129,12 +128,12 @@ export function createExtensions(deps: {
   const listIncidents = defineTool({
     name: "list_incidents",
     description: "List incidents the watcher opened, with status, branch, and report.",
-    parameters: Type.Object({}),
+    parameters: obj({}),
     replay: "safe",
     execute: async (_args, api, context) => {
       const doc = await api.snapshot(Incidents, context);
       const items = Object.values(doc?.items ?? {}).map(({ timeline: _, ...incident }) => incident);
-      return { content: [{ type: "text", text: items.length ? JSON.stringify(items, null, 1) : "No incidents." }] };
+      return { output: [{ type: "text", text: items.length ? JSON.stringify(items, null, 1) : "No incidents." }] };
     },
   });
 
@@ -170,15 +169,10 @@ export function createExtensions(deps: {
     name: "update_incident",
     description:
       "Move your incident to its next stage on the timeline the engineer watches: investigating, then root_cause_found, then fix_in_progress. Stages go in order and none can be skipped. Use blocked if you cannot proceed. submit_fix and deploy finish the timeline.",
-    parameters: Type.Object({
-      status: Type.Union([
-        Type.Literal("investigating"),
-        Type.Literal("root_cause_found"),
-        Type.Literal("fix_in_progress"),
-        Type.Literal("blocked"),
-      ]),
-      summary: Type.String({ description: "One or two sentences for the engineer" }),
-      root_cause: Type.Optional(Type.String()),
+    parameters: obj({
+      status: oneOf(["investigating", "root_cause_found", "fix_in_progress", "blocked"]),
+      summary: str({ description: "One or two sentences for the engineer" }),
+      root_cause: opt(str()),
     }),
     replay: "safe",
     execute: async (args, api, context) => {
@@ -191,7 +185,7 @@ export function createExtensions(deps: {
         item.summary = args.summary;
         if (args.root_cause) item.report.rootCause = args.root_cause;
       });
-      return { content: [{ type: "text", text: `${incident.id} is now ${incident.status}.` }] };
+      return { output: [{ type: "text", text: `${incident.id} is now ${incident.status}.` }] };
     },
   });
 
@@ -199,11 +193,11 @@ export function createExtensions(deps: {
     name: "submit_fix",
     description:
       "Move the incident to ready_for_review after fix_in_progress. Proves the fix: the changed tests under test/ must fail on main's code and the whole suite must pass on your branch. Then it commits everything on your incident branch. If verification fails it explains why and changes nothing; fix the problem and call it again.",
-    parameters: Type.Object({
-      summary: Type.String({ description: "One or two sentences for the engineer" }),
-      root_cause: Type.String(),
-      fix: Type.String({ description: "What the change does" }),
-      commit_message: Type.String({ description: "fix(<area>): <what> (<incident id>)" }),
+    parameters: obj({
+      summary: str({ description: "One or two sentences for the engineer" }),
+      root_cause: str(),
+      fix: str({ description: "What the change does" }),
+      commit_message: str({ description: "fix(<area>): <what> (<incident id>)" }),
     }),
     replay: "safe",
     execute: async (args, api, context) => {
@@ -225,7 +219,7 @@ export function createExtensions(deps: {
         };
       });
       return {
-        content: [
+        output: [
           {
             type: "text",
             text: `Committed ${proof.head} on ${incident.branch}. ${incident.id} is ready for review.\n${tests}\n${proof.diffStat}`,
@@ -268,7 +262,7 @@ export function createExtensions(deps: {
             }, context);
             return;
           }
-          await runtime.sleep(runtime.now() + 400, context);
+          await runtime.sleepUntil(runtime.now() + 400, task.state.checkpoint, context);
         }
       },
       rollout: async (task, runtime, context) => {
@@ -286,7 +280,7 @@ export function createExtensions(deps: {
             }, context);
             return;
           }
-          await runtime.sleep(runtime.now() + 250, context);
+          await runtime.sleepUntil(runtime.now() + 250, task.state.checkpoint, context);
         }
         await runtime.commit(async (tx) => {
           (await tx.doc(Deploys)).items[String(task.id)].status = "verifying";
@@ -297,7 +291,7 @@ export function createExtensions(deps: {
         const { revision, liveAt } = task.state.checkpoint as { revision: string; liveAt: number };
         let stats = deps.store.checkoutStats(revision);
         while (stats.checkouts < 3 && runtime.now() < liveAt + 20_000) {
-          await runtime.sleep(runtime.now() + 400, context);
+          await runtime.sleepUntil(runtime.now() + 400, task.state.checkpoint, context);
           stats = deps.store.checkoutStats(revision);
         }
         const ok = stats.checkouts > 0 && stats.errors === 0;
@@ -350,14 +344,12 @@ export function createExtensions(deps: {
     name: "deploy",
     description:
       "Ship the fix on your incident branch to production. Asks the on-call engineer to approve and waits durably for the decision, through restarts. When approved, it rolls out a new checkout-api revision built from your commit and verifies live guest checkouts. Call it only after submit_fix. If the engineer declines, do not call it again until they ask.",
-    parameters: Type.Object({
-      summary: Type.String({ description: "One sentence: what ships and why it is safe" }),
-    }),
+    parameters: obj({ summary: str({ description: "One sentence: what ships and why it is safe" }) }),
     replay: "safe",
     execute: async (args, api, context) => {
       const incident = await ownIncident(api, context);
       if (incident.status === "deployed")
-        return { content: [{ type: "text", text: `Already deployed as ${incident.report.deployedRevision}.` }] };
+        return { output: [{ type: "text", text: `Already deployed as ${incident.report.deployedRevision}.` }] };
       if (incident.status !== "ready_for_review" || !incident.report.commit)
         throw Error("Nothing to deploy yet. Run submit_fix first.");
       const commit = incident.report.commit;
@@ -415,7 +407,7 @@ export function createExtensions(deps: {
       if (outcome.status === "completed" && outcome.result.approved) {
         const r = outcome.result;
         return {
-          content: [
+          output: [
             {
               type: "text",
               text: `Deployed ${commit} as ${r.revision}. Verified on live traffic: ${r.checkouts} checkouts, ${r.guests} from guests, ${r.errors} errors.`,
@@ -425,7 +417,7 @@ export function createExtensions(deps: {
       }
       if (outcome.status === "completed")
         return {
-          content: [
+          output: [
             {
               type: "text",
               text: `The engineer declined the deploy${outcome.result.note ? `: ${outcome.result.note}` : ""}. Nothing shipped. Wait for their direction and call deploy again only if they ask.`,
