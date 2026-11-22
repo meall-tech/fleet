@@ -9,9 +9,13 @@ COPY THIRD_PARTY_NOTICES.md ./
 RUN npm run build
 
 FROM debian:trixie-slim AS keeper
-RUN apt-get update && apt-get install -y --no-install-recommends musl-tools make binutils && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl make binutils && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://musl.libc.org/releases/musl-1.2.6.tar.gz -o /tmp/musl.tar.gz && \
+    echo 'd585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a  /tmp/musl.tar.gz' | sha256sum -c - && \
+    tar -xzf /tmp/musl.tar.gz -C /tmp && cd /tmp/musl-1.2.6 && \
+    ./configure --prefix=/usr/local && make -j2 && make install && rm -rf /tmp/musl-1.2.6 /tmp/musl.tar.gz
 COPY internal/keeper/native /build/native
-RUN make -C /build/native
+RUN make -C /build/native CC=musl-gcc
 
 # Keep the exported CGO/PAM binary compatible with Debian 12 native installations.
 FROM golang:1.27.4-bookworm AS backend

@@ -6,11 +6,11 @@ Locally vendored frontend libraries.
 
 # Ownership
 
-Own the CodeMirror 6 JavaScript chunks from the8020/uui commit b14a6096fee6bd4f64c6b25c16064822cefb225a's `services/shell/frontend/components/code-editor/library.ts` entrypoint and `vendor.sh`, with the exact bundled package inventory recorded in `third_party/CODEMIRROR-LICENSES.txt`. The bundle includes Tuxee's `@codemirror/search` 6.7.2 and `WidgetType` additions plus the three documented downstream fixes. Several pinned packages are behind current registry stable versions; do not claim latest without rebuilding and refreshing the complete chunk/license set. Integration stays in web/editor.ts, web/editor-page.ts and web/editor-search.ts.
+Own the CodeMirror 6 JavaScript chunks from the8020/uui commit b14a6096fee6bd4f64c6b25c16064822cefb225a's `services/shell/frontend/components/code-editor/library.ts` entrypoint, with the exact bundled package inventory recorded in `third_party/CODEMIRROR-LICENSES.txt`. Tuxee extends the shared entrypoint with `@codemirror/search` and `WidgetType`; `web/vendor/code-editor/build.mjs` reproducibly builds the local npm dependency graph and full license inventory as part of `npm run build`. All direct CodeMirror pins are exact current npm stable versions; dependency versions are pinned in package-lock.json. The bundle preserves the local shell-command, Go-token and search-announcement fixes. Integration stays in web/editor.ts, web/editor-page.ts and web/editor-search.ts.
 
 The novnc child owns the pinned noVNC desktop client; integration stays in web/display.ts.
 
-`code-editor/xml.js` is the unchanged standalone `mode/xml.js` from `@codemirror/legacy-modes` 6.5.4, matching the version already covered by the CodeMirror notices. editor.ts wraps it with the bundled StreamLanguage; it does not introduce another CodeMirror instance or modify the matched chunks.
+`code-editor/xml.js` is generated from the current pinned `@codemirror/legacy-modes` `mode/xml.js` in the same local build, matching the version recorded in the CodeMirror notices. editor.ts wraps it with the bundled StreamLanguage; it does not introduce another CodeMirror instance.
 
 # Local Contracts
 
@@ -24,7 +24,7 @@ The bundled search module changes its match announcement to one `Match on line $
 
 # Work Guidance
 
-Update the complete matched set and licenses when updating the editor library.
+Run `npm run build` to rebuild the local editor entrypoints, dynamic language chunks and complete license inventory before bundling the application. Keep the checked-in generated JavaScript and `third_party/CODEMIRROR-LICENSES.txt` matched to package-lock.json.
 
 # Verification
 
