@@ -60,6 +60,21 @@ The Web UI and reference demo therefore use Microsoft's supported side-by-side s
 
 See [TypeScript's side-by-side installation guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6-0).
 
+### Pi 1.6 integration
+
+Fleet keeps its v1 HTTP/SSE API while using Pi 1.6 internally:
+
+| Upstream capability | Fleet integration |
+|---|---|
+| Conversation turn limits and continuation | Configure `maxTurns`; continue an unanswered run without inserting another user message. Web and TUI controls require the core's advertised capability. |
+| Live run and compaction failures | Clients show the recorded failure instead of treating every stopped run as a successful answer. |
+| Parked and nested tools | Tool progress distinguishes running, sleeping, waiting and completed calls; nested calls retain their parent and result summary. |
+| Immutable conversation watches | An initial active transcript is followed by incremental events. A lost window or context-head change resynchronizes the transcript. |
+| Durable task and document versions | Task identities and checkpoints survive host restarts. New document definitions declare `checkpointWhen`; waits must persist their next phase before yielding. |
+| Extension hooks and tool execution | Packs contribute Pi `Extension` objects and task definitions through the existing reviewed-pack boundary. Upstream hooks do not bypass Fleet's activation, read-only or drain policies. |
+
+The underlying storage migration is one-way. Use the [upgrade backup procedure](install-and-upgrade.md#pi-103-to-16-back-up-before-the-first-start) before starting this version against an existing core.
+
 ## Run a core locally
 
 After backend dependencies are installed:

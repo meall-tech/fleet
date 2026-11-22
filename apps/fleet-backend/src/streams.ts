@@ -1,28 +1,22 @@
 // Server-Sent Event streams. Three scopes share one frame envelope (see fleet-sdk/src/api.ts):
-// device (tree + activity), session (agents, tasks, usage) and agent (bounded transcript snapshots).
+// device (tree + activity), session (agents, tasks, usage) and agent (initial transcript + incremental revisions).
 // Streams are viewers only: closing one never aborts work or closes a harness.
 import type { Request, Response } from "express";
-import {
-  ConversationTranscript,
-  InboxDoc,
-  LiveDoc,
-  UsageDoc,
-  type Conversation,
-  type Harness,
-} from "@earendil-works/pi-durable";
+import { type Conversation, type ConversationView, type Harness, type InboxState, type LiveState } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type {
   Activity,
   DeviceTree,
   Frame,
   StreamScope,
+  WireAgentState,
+  WireUsageState,
   WireEntry,
-  WireNestedToolSlot,
   WireSnapshotEvent,
-  WireToolSlot,
 } from "../../fleet-sdk/src/api.js";
 import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
 import { invalid } from "./errors.js";
+import { agentEvents } from "./agent-events.js";
 
 const MAX_BUFFER = 2_000_000;
 
@@ -186,9 +180,9 @@ export async function sessionStream(store: Store, row: SessionRow, res: Response
     Object.values(value.tasks).map((t) => store.taskNode(t));
   let tasks = await store.labelTasks(h, tasksOf(watch.value));
   sse.send({ type: "session", agents: await store.agents(row, tasks), tasks, usage: await store.usage(h) });
-  watch.start(async (value) => {
-    if (sse.closed) return;
-    tasks = await store.labelTasks(h, tasksOf(value));
+  watch.start(async (call) => {
+    if (sse.closed || call.kind !== "value") return;
+    tasks = await store.labelTasks(h, tasksOf(call.value));
     sse.sendIfChanged("tasks", { type: "tasks", tasks });
     push();
   });
@@ -210,64 +204,40 @@ export async function sessionStream(store: Store, row: SessionRow, res: Response
 
 // ---------------------------------------------------------------- agent scope
 
-const jsonCopy = <T>(value: unknown): T => JSON.parse(JSON.stringify(value)) as T;
 export type AgentSnapshot = WireSnapshotEvent;
 
-export async function agentSnapshot(
-  h: Harness,
-  c: Conversation,
-  transcript: ConversationTranscript,
-  view: Parameters<ConversationTranscript["merge"]>[0],
-  includeHistory = true,
-): Promise<AgentSnapshot> {
-  if (includeHistory) transcript.merge(view);
-  const live = await h.snapshot(LiveDoc, c.id, ctx);
-  const agent = await c.agent(ctx);
-  const usage = await h.snapshot(UsageDoc, c.id, ctx);
-  const inbox = await h.snapshot(InboxDoc, c.id, ctx);
-  const entries: WireEntry[] = includeHistory
-    ? (await c.context(ctx)).entries.map((entry) => jsonCopy<WireEntry>(entry))
-    : [];
-  const tools: WireToolSlot[] = (live?.tools ?? []).map((tool) => jsonCopy<WireToolSlot>(tool));
-  const nestedTools: WireNestedToolSlot[] = (live?.nestedTools ?? []).map((tool) =>
-    jsonCopy<WireNestedToolSlot>(tool),
-  );
+/** Borrow immutable view values; only an initial/resync frame reads the full active transcript. */
+export async function agentSnapshot(c: Conversation, view: ConversationView, agent: WireAgentState, includeHistory = true): Promise<AgentSnapshot> {
+  const live = view.docs["pi.live"] as LiveState | undefined;
+  const inbox = view.docs["pi.inbox"] as InboxState | undefined;
+  const lastEntry = view.entries.at(-1)?.id;
+  const entries: readonly WireEntry[] = includeHistory
+    ? (await c.context(ctx, lastEntry === undefined ? undefined : { at: lastEntry })).entries
+    : view.entries;
   return {
     type: "snapshot",
     entries,
     run: live?.run ? { inputs: live.run.inputs } : undefined,
-    generation: live?.generation ? jsonCopy(live.generation) : undefined,
+    generation: live?.generation,
     runFailure: live?.runFailure ? {
-      taskId: live.runFailure.taskId as number,
+      taskId: live.runFailure.taskId,
       reason: live.runFailure.reason,
       ...(live.runFailure.detail ? { detail: live.runFailure.detail.slice(0, 1000) } : {}),
-      inputs: live.runFailure.inputs.map((id) => id as number),
+      inputs: live.runFailure.inputs,
     } : undefined,
     compactionFailure: live?.compactionFailure ? {
-      taskId: live.compactionFailure.taskId as number,
+      taskId: live.compactionFailure.taskId,
       trigger: live.compactionFailure.trigger,
       error: live.compactionFailure.error.slice(0, 1000),
     } : undefined,
-    tools,
-    nestedTools,
-    compactions: (live?.compactions ?? []).map((task) => ({
-      taskId: task.taskId as number,
-      reason: task.trigger,
-      blocking: task.blocking,
-      attempt: task.attempt,
-      retry: task.retry,
+    tools: live?.tools ?? [],
+    nestedTools: live?.nestedTools ?? [],
+    compactions: (live?.compactions ?? []).map(task => ({
+      taskId: task.taskId, reason: task.trigger, blocking: task.blocking, attempt: task.attempt, retry: task.retry,
     })),
     inbox: (inbox?.items ?? []).map(({ id, mode }) => ({ id, mode })),
-    agent: {
-      model: agent.model,
-      thinkingLevel: agent.thinkingLevel,
-      extensions: agent.extensions.map((extension) => extension.name),
-      tools: agent.tools.map((tool) => tool.name),
-      maxTurns: agent.maxTurns,
-      instructions: agent.instructions,
-      cwd: agent.cwd,
-    },
-    usage: jsonCopy(usage ?? { models: {}, tools: {} }),
+    agent,
+    usage: (view.docs["pi.usage"] as unknown as WireUsageState | undefined) ?? { models: {}, tools: {} },
   };
 }
 
@@ -280,38 +250,67 @@ export async function agentStream(
   const { row, h, c } = target;
   const docs = parseDocs(req.query.docs, store.agentDocKinds(h));
   const sse = openSse(res, { kind: "agent", sessionId: row.id, agentId: c.id as number });
-  const transcript = new ConversationTranscript(
-    (query, limit, context) => c.entries(query, limit, undefined, context),
-    { pageSize: 50 },
-  );
-  const watch = await c.watch(ctx, transcript.resume);
-  const pushSnapshot = async (view: Parameters<ConversationTranscript["merge"]>[0]) => {
-    if (sse.closed) return;
-    sse.send({ type: "snapshot", snapshot: await agentSnapshot(h, c, transcript, view), inbox: await store.inbox(h, c) });
+  const watch = await c.watch(ctx);
+  sse.onClose(() => { void watch.stop(); });
+  let cachedAgentDoc = watch.value.docs["pi.agent"];
+  let cachedRegistry = store.opened.get(row.id)?.registry.snapshot();
+  const readAgent = async (): Promise<WireAgentState> => {
+    const agent = await c.agent(ctx);
+    return {
+      model: agent.model, thinkingLevel: agent.thinkingLevel, maxTurns: agent.maxTurns,
+      extensions: agent.extensions.map(extension => extension.name), tools: agent.tools.map(tool => tool.name),
+      instructions: agent.instructions, cwd: agent.cwd,
+    };
   };
-  await pushSnapshot(watch.value);
+  let agent = await readAgent();
+  let previous = await agentSnapshot(c, watch.value, agent);
+  let lastEntry = previous.entries.at(-1)?.id ?? 0;
+  sse.send({ type: "snapshot", snapshot: previous, inbox: await store.inbox(h, c) });
   const pushDocs = coalesce(async () => {
     for (const kind of docs)
       sse.sendIfChanged(`doc:${kind}`, { type: "doc", kind, value: await store.agentDoc(h, c, kind) });
   }, 150);
   await pushDocs.now();
   watch.start(async (call) => {
+    if (sse.closed) return;
     if (call.kind === "failed") {
       sse.send({ type: "fault", error: { code: "unavailable", message: call.error instanceof Error ? call.error.message : String(call.error) } });
+      res.end();
       return;
     }
     try {
-      await pushSnapshot(call.value);
+      const view = call.value;
+      const registry = store.opened.get(row.id)?.registry.snapshot();
+      if (cachedAgentDoc !== view.docs["pi.agent"] || cachedRegistry !== registry) {
+        agent = await readAgent();
+        cachedAgentDoc = view.docs["pi.agent"];
+        cachedRegistry = registry;
+      }
+      const resync = (view.before !== undefined && view.before > lastEntry)
+        || view.entries.some(entry => entry.id > lastEntry && entry.head !== undefined);
+      const next = await agentSnapshot(c, view, agent, resync);
+      if (resync) sse.send({ type: "snapshot", snapshot: next, inbox: await store.inbox(h, c) });
+      else {
+        const events = agentEvents(previous, next, call.ops, lastEntry);
+        if (events.length) sse.send({ type: "batch", events });
+        if (previous.inbox.length || next.inbox.length) sse.sendIfChanged("inbox", { type: "inbox", items: await store.inbox(h, c) });
+      }
+      lastEntry = Math.max(lastEntry, next.entries.at(-1)?.id ?? 0);
+      previous = next;
     } catch (error) {
       sse.send({ type: "fault", error: { code: "unavailable", message: error instanceof Error ? error.message : String(error) } });
+      res.end();
     }
   });
-  const observation = docs.length
-    ? h.observeCommits({ advance: () => pushDocs(), end() {} })
-    : undefined;
+  const observation = docs.length ? h.observeCommits({ advance: () => pushDocs(), end() {} }) : undefined;
   sse.onClose(() => {
     observation?.detach();
     pushDocs.cancel();
-    void watch.stop();
+  });
+  void watch.closed.then(end => {
+    if (sse.closed) return;
+    if (end.kind === "failed" || end.kind === "listener_error")
+      sse.send({ type: "fault", error: { code: "unavailable", message: end.error instanceof Error ? end.error.message : String(end.error) } });
+    res.end();
   });
 }
