@@ -1,4 +1,4 @@
-FROM node:22-trixie-slim AS frontend
+FROM node:26.13.1-trixie-slim AS frontend
 WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -14,7 +14,7 @@ COPY internal/keeper/native /build/native
 RUN make -C /build/native
 
 # Keep the exported CGO/PAM binary compatible with Debian 12 native installations.
-FROM golang:1.26.10-bookworm AS backend
+FROM golang:1.27.4-bookworm AS backend
 RUN apt-get update && apt-get install -y --no-install-recommends libpam0g-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY go.mod go.sum ./

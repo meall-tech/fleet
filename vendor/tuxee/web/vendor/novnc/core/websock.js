@@ -123,6 +123,9 @@ export default class Websock {
         }
         return res >>> 0;
     }
+    rQlen() {
+        return this._rQlen - this._rQi;
+    }
 
     rQshiftStr(len) {
         let str = "";

@@ -425,7 +425,7 @@ function syncWorkspace(value: Mounted, previousRects?: Map<string, DOMRect>) {
     if (!compact) {
         const panels = ws.maximized ? ws.panels.filter(p => p.id === ws.maximized).map(p => ({ ...p, x: 0, y: 0, w: ws.columns, h: ws.rows })) : visiblePanels(ws);
         if (!value.grid) {
-            value.grid = GridStack.init({ rtl: false, column: ws.columns, maxRow: ws.rows, cellHeight: cellHeight(value), margin: 4, float: true, disableDrag: true, disableResize: true, animate: false }, gridEl);
+            value.grid = GridStack.init({ rtl: false, column: ws.columns, maxRow: ws.rows, cellHeight: cellHeight(value), margin: 4, mode: 'float', disableDrag: true, disableResize: true, animate: false }, gridEl);
         } else {
             value.grid.load(panels.map(panel => ({ ...panel, minW: 1, minH: 1, noMove: true })), false);
             for (const panel of panels) {

@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS fleet-core
+FROM node:26.13.1-trixie-slim AS fleet-core
 WORKDIR /opt/meall-fleet/apps/fleet-backend
 COPY apps/fleet-backend/package.json apps/fleet-backend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -7,7 +7,7 @@ COPY apps/fleet-sdk/ /opt/meall-fleet/apps/fleet-sdk/
 RUN npm ci --prefix ../fleet-sdk --no-audit --no-fund
 COPY apps/proactive-dpi-demo/mock-repo-template/ /opt/meall-fleet/apps/proactive-dpi-demo/mock-repo-template/
 
-FROM node:22-trixie-slim AS tuxee-frontend
+FROM node:26.13.1-trixie-slim AS tuxee-frontend
 WORKDIR /build
 COPY vendor/tuxee/package.json vendor/tuxee/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -22,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends musl-tools make
 COPY vendor/tuxee/internal/keeper/native /build/native
 RUN make -C /build/native
 
-FROM golang:1.26.10-bookworm AS tuxee-backend
+FROM golang:1.27.4-bookworm AS tuxee-backend
 RUN apt-get update && apt-get install -y --no-install-recommends libpam0g-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY vendor/tuxee/go.mod vendor/tuxee/go.sum ./
@@ -31,9 +31,9 @@ COPY vendor/tuxee/ ./
 COPY --from=tuxee-frontend /build/web/dist ./web/dist
 COPY --from=tuxee-frontend /build/internal/terminal/engine.js ./internal/terminal/engine.js
 COPY --from=tuxee-keeper /build/keeper.bin ./internal/keeper/keeper.bin
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -X main.version=1.2.1 -X main.meallFleetBranded=1" -o /tuxee ./cmd/tuxee
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -X main.version=1.6.1 -X main.meallFleetBranded=1" -o /tuxee ./cmd/tuxee
 
-FROM agent0ai/tuxee:v1.2.1 AS tuxee-runtime
+FROM agent0ai/tuxee:v1.6.1 AS tuxee-runtime
 COPY --from=tuxee-backend /tuxee /usr/local/lib/tuxee/tuxee
 
 FROM tuxee-runtime

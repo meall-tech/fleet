@@ -6,7 +6,7 @@ Locally vendored frontend libraries.
 
 # Ownership
 
-Own the CodeMirror 6 JavaScript chunks rebuilt with esbuild from the8020/uui commit b14a6096fee6bd4f64c6b25c16064822cefb225a's code-editor library entrypoint, using the package versions in the bundled notices. Add WidgetType and @codemirror/search 6.7.2 to that entrypoint so the editor and search share one CodeMirror runtime. Integration stays in web/editor.ts, web/editor-page.ts and web/editor-search.ts.
+Own the CodeMirror 6 JavaScript chunks from the8020/uui commit b14a6096fee6bd4f64c6b25c16064822cefb225a's code-editor library entrypoint, with the exact bundled package inventory recorded in `third_party/CODEMIRROR-LICENSES.txt`. The source entrypoint at that commit pins the package graph used for the matched chunks; do not call it latest without checking registry versions. Keep the local rebuild source and dependency inventory synchronized when updating those chunks. Add WidgetType and @codemirror/search 6.7.2 to the entrypoint so the editor and search share one CodeMirror runtime. Integration stays in web/editor.ts, web/editor-page.ts and web/editor-search.ts.
 
 The novnc child owns the pinned noVNC desktop client; integration stays in web/display.ts.
 
@@ -33,4 +33,4 @@ npm run build verifies no external runtime imports. npm run test:features checks
 
 # Child DOX Index
 
-- [novnc/AGENTS.md](novnc/AGENTS.md): noVNC 1.6.0 ES modules, documented probe cleanup and bundled pako.
+- [novnc/AGENTS.md](novnc/AGENTS.md): noVNC 1.7.0 ES modules, documented resource-lifetime and framebuffer-size fixes and bundled pako.
