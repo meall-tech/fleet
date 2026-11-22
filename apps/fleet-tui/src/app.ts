@@ -374,7 +374,7 @@ export class App {
       );
     if (s.runFailure) {
       const reason = s.runFailure.reason.replaceAll("_", " ");
-      lines.push(c.warn(`Run stopped: ${reason}`) + c.muted(" · /continue without adding a message"));
+      lines.push(c.warn(`Run stopped: ${reason}`) + (this.info.capabilities?.includes("continue") ? c.muted(" · /continue without adding a message") : ""));
       if (s.runFailure.detail) lines.push(c.err(terminalText(s.runFailure.detail)));
     }
     if (s.compactionFailure) lines.push(c.err(`Context compaction failed: ${terminalText(s.compactionFailure.error)}`));

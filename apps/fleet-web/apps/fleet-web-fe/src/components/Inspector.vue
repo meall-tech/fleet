@@ -122,6 +122,15 @@ function configure(
   });
 }
 
+function changeTurnLimit(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (!input.validity.valid) {
+    input.reportValidity();
+    return;
+  }
+  configure({ maxTurns: input.value === "" ? null : input.valueAsNumber }, "Tool-round limit updated.");
+}
+
 function renameSession() {
   const handle = sessionHandle.value;
   if (!handle) return;
@@ -317,7 +326,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
                 <option v-for="level in THINKING_LEVELS" :key="level">{{ level }}</option>
               </select>
             </div>
-            <label class="thinking-row">
+            <label v-if="device?.info?.capabilities?.includes('max-turns')" class="thinking-row">
               <span>Tool-round limit</span>
               <input
                 class="turn-limit-input"
@@ -329,12 +338,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
                 :value="detail?.config.maxTurns ?? ''"
                 aria-label="Maximum tool rounds per run"
                 title="Blank means unlimited. A run at its limit can be continued without adding a message."
-                @change="
-                  configure(
-                    { maxTurns: ($event.target as HTMLInputElement).value === '' ? null : ($event.target as HTMLInputElement).valueAsNumber },
-                    'Tool-round limit updated.',
-                  )
-                "
+                @change="changeTurnLimit"
               />
             </label>
             <ContextBar />

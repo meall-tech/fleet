@@ -3,6 +3,7 @@ import { THINKING_LEVELS, type ThinkingLevel } from "@sdk/api";
 import {
   agentHandle,
   agentState,
+  device,
   notify,
   refreshDetail,
   select,
@@ -30,6 +31,7 @@ export const commands: SlashCommand[] = [
     description: "Continue unanswered work without adding a message",
     run: async (arg) => {
       if (arg) throw Error("Usage: /continue");
+      if (!device.value?.info?.capabilities?.includes("continue")) throw Error("This core needs an update to support /continue.");
       await need(agentHandle.value, "agent").continue();
       notify("Continuation requested.");
     },
@@ -41,6 +43,7 @@ export const commands: SlashCommand[] = [
     run: async (arg) => {
       if (arg && arg !== "off" && (!/^[1-9]\d*$/.test(arg) || !Number.isSafeInteger(Number(arg))))
         throw Error("Usage: /max-turns [positive integer|off]");
+      if (!device.value?.info?.capabilities?.includes("max-turns")) throw Error("This core needs an update to support turn limits.");
       const handle = need(agentHandle.value, "agent");
       const config = arg ? await handle.configure({ maxTurns: arg === "off" ? null : Number(arg) }) : await handle.config();
       await refreshDetail();

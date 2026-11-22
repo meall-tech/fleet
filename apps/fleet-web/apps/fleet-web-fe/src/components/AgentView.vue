@@ -328,7 +328,7 @@ watch(
           <p><strong>Run stopped: {{ agentState.runFailure.reason.replaceAll("_", " ") }}</strong></p>
           <p v-if="agentState.runFailure.detail" class="message-error">{{ agentState.runFailure.detail }}</p>
           <button
-            v-if="agentState.runFailure.reason !== 'nothing_to_answer'"
+            v-if="agentState.runFailure.reason !== 'nothing_to_answer' && device?.info?.capabilities?.includes('continue')"
             class="secondary"
             :disabled="continuing || agentState.running"
             @click="continueRun"

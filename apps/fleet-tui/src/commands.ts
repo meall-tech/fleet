@@ -253,6 +253,7 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
     case "continue":
       if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
       if (arg) return app.flash("Usage: /continue", true), true;
+      if (!app.info.capabilities?.includes("continue")) return app.flash("Update this core to use /continue.", true), true;
       await app.run(async () => {
         await handle.continue();
         app.flash("Continuation requested without adding a message.");
@@ -262,6 +263,7 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
       if (!handle) return app.flash("Pick a session first (/sessions).", true), true;
       if (arg && arg !== "off" && (!/^[1-9]\d*$/.test(arg) || !Number.isSafeInteger(Number(arg))))
         return app.flash("Usage: /max-turns [positive integer|off]", true), true;
+      if (!app.info.capabilities?.includes("max-turns")) return app.flash("Update this core to use turn limits.", true), true;
       await app.run(async () => {
         const config = arg ? await handle.configure({ maxTurns: arg === "off" ? null : Number(arg) }) : await handle.config();
         app.flash(`Maximum tool rounds: ${config.maxTurns ?? "unlimited"}`);
