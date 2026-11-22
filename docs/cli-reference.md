@@ -10,12 +10,16 @@ File arguments to launcher-dispatched commands are relative to your invocation d
 |---|---|
 | `install [--name CORE]` | Install clients, create/update one local core, and start the hub; Linux/systemd only |
 | `uninstall [--name CORE] [--purge]` | Remove local components; retain data unless confirmed purge |
-| `setup ui\|tui\|network\|docs` | Install dependencies; UI also builds, docs uses `.venv-docs` |
+| `setup ui\|tui\|network\|docs\|browser` | Install dependencies; UI also builds, docs uses `.venv-docs`; browser installs the optional companion |
 | `ui` | Run the Web hub in the foreground |
 | `tui [DEVICE[:SESSION[:AGENT]]] [OPTIONS]` | Open a device or chooser; see [TUI](tui.md) |
 | `docs [OPTIONS]` | Serve Zensical at `127.0.0.1:8000`; options go to `zensical serve` |
 | `docs --check` | Strict documentation build plus internal-link, fragment, asset, navigation, and shell-example syntax checks |
 | `status [--json]` | Query the running hub, not cores directly |
+| `pack build DIR [--out ZIP] [--json]` | Bundle a pack's backend and declared browser/assets files into one archive |
+| `pack validate ZIP [--runtime] [--json]` | Inspect an archive; optionally run the isolated Docker validator |
+| `pack validator [--image NAME]` | Build the trusted disposable-core validator image |
+| `browser [OPTIONS]` | Run the opt-in authenticated browser companion; see [Browser capability](browser-pack.md) |
 
 `docs --check` checks example syntax; it does **not** execute deployment or destructive examples. See [development](development.md#documentation).
 
@@ -84,12 +88,18 @@ Stop/uninstall/destroy are mutually exclusive. Purge requires uninstall/destroy.
 ./fleet core login TARGET PROVIDER [oauth|api_key]
 ./fleet core providers TARGET [--json]
 ./fleet core status TARGET
-./fleet core pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID]
+./fleet core pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID] [--json]
+./fleet core pack requests TARGET [--json]
+./fleet core pack review TARGET REQUEST_ID [--json]
+./fleet core pack approve TARGET REQUEST_ID --sha256 HASH [--note NOTE] [--json]
+./fleet core pack decline TARGET REQUEST_ID [--note NOTE] [--json]
 ```
 
 `TARGET` is a configured device ID. `local` aliases the only configured local core; ambiguity is an error. Login/providers/status use configured kind, SSH target, code/home paths, and service manager. URL entries have no managed host; run those commands on the host yourself. Pack commands use the API and work with URL devices too.
 
 Login saves credentials **on the core**, changes `FLEET_PROVIDER`, and restarts it. `codex` aliases `openai-codex`. Provider status lists supported login methods and locally saved credentials; it does not validate them with the provider. See [multi-provider setup](configuration.md#authenticate-providers) and [packs](packs.md).
+
+`requests` lists the core's durable pack review requests. `review` shows the complete archive hash, version, target agent, declared access, and validation results. Approval requires that exact SHA-256, not just a pack name or mutable filesystem path. The Web UI and TUI operate on the same requests. See [Agent-authored packs](agent-authored-packs.md).
 
 ## Network transfer
 

@@ -121,9 +121,25 @@ Jobs persist on the core after the TUI exits. `/jobs` uses the core's advertised
 
 `/proactive` requires `fleet-proactive-ops` to be installed **and active**; enabling its watcher is separate from core pack activation. See [Proactive Ops](proactive-ops-example.md).
 
+### Files and operator reviews
+
+| Command | Action |
+|---|---|
+| `/artifact save <ID\|fleet-artifact:ID>` | Download authenticated bytes, verify size/hash and report a private local filename |
+| `/artifact open <ID\|fleet-artifact:ID>` | Download privately, then open the local file with the operating system |
+| `/pack-review list` | List the core's review requests |
+| `/pack-review info ID` | Inspect full hash, target, access and validation in a scrollable view |
+| `/pack-review approve ID SHA256 [note]` | Approve only that exact archive hash |
+| `/pack-review decline ID [note]` | Decline without installing |
+
+Saved files are private temporary files that remain after TUI exit so viewers do not race cleanup. The TUI reports the actual path; copy it for long-term storage or remove the reported temporary directory when finished.
+
+Kitty-capable terminals can display bounded raster previews. pi-tui's alternate-screen renderer intentionally does not support iTerm2 image graphics here; unsupported terminals retain file metadata and save/open actions. See [Files and media](artifacts.md) for supported types and [Agent-authored packs](agent-authored-packs.md) for review semantics.
+
+
 ## What the TUI displays and controls
 
-The TUI follows normalized agent transcripts and session/agent streams. It does not run browser pack Web Components, host a backend, provision devices, or move provider credentials. Use [Fleet Web](web-ui.md) for runtime pack panels and review cards; use `./fleet device` for administration.
+The TUI follows normalized agent transcripts and session/agent streams, displays supported images, downloads remote artifacts and handles operator pack reviews. It does not execute pack Web Components, host a backend, provision devices or move provider credentials. Use [Fleet Web](web-ui.md) for custom runtime panels and `./fleet device` for administration.
 
 ## Development
 

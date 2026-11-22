@@ -74,7 +74,7 @@ Fleet discovers panel metadata and dynamically imports the pack's browser entry.
 
 **Proactive Ops uses this generic mechanism.** Its dashboard and incident review card come from the optional `fleet-proactive-ops` archive. There is no Fleet-owned special Proactive tab renderer. See [the walkthrough](proactive-ops-example.md).
 
-Pack activation runs trusted code. Deactivation blocks new assets and stops backend dispatch, but cannot remove JavaScript already imported in a tab. Refresh after deactivation or replacement. See [pack trust boundaries](packs.md#security-trust-and-limitations).
+Pack activation runs trusted code. Deactivation stops new work while a draining pack retains recovery decisions and the assets needed to display them. Inactive packs stop serving their UI. Already imported JavaScript cannot be unloaded; refresh after replacing a package version. See [pack trust boundaries](packs.md#security-trust-and-limitations).
 
 ### Dynamic component protocol
 
@@ -87,10 +87,17 @@ export const transcriptRenderers = { "my.event": "my-pack-event" };
 
 - Panels match manifest component IDs; the manifest `element` is a fallback tag. Components marked `transcriptOnly` do not get tabs.
 - Transcript cards require a declared matching `entryKinds` value and an exported renderer mapping. Import failure falls back to ordinary event rendering.
-- Core packs must be active. Built-in agent bundles must have all their member extensions enabled for the selected agent.
+- Core packs can supply active or draining recovery UI. Agent bundles remain eligible while a relevant member is selected.
 - The host supplies selection attributes; transcript cards also receive `entry` and `data` properties. A panel can dispatch `fleet-navigate-agent` to select a conversation.
 
 Use [Pack development](pack-development.md#browser-entry-contract) for the full attribute/property contract, a working panel, navigation payloads, and module-cache limitations.
+
+## Files and pack reviews in chat
+
+Published files are ordinary conversation attachments, not paths on your computer. Images display directly, video/audio have native controls, PDF has an explicit viewer, and text/code previews are bounded and escaped. Every attachment offers the complete file. See [Files and media](artifacts.md) for supported types, security and remote transport.
+
+Agent-authored packs post a normal conversation review card. It shows the exact archive hash, requested scope, declared access and authoritative validation report. Approve or decline there, or use the same request from the CLI/TUI. The core owns the decision; an agent's prose cannot approve itself. See [Agent-authored packs](agent-authored-packs.md).
+
 
 ## Hub and core responsibilities
 
@@ -104,9 +111,9 @@ The hub does not provision devices, host agents, or migrate provider credentials
 
 ## REST proxy and credentials
 
-Browser requests go to `/api/devices/:id/v1/...`. The hub looks up the device and injects both `Authorization: Bearer <device-token>` and `X-Fleet-Token` upstream. It forwards JSON bodies and an `Idempotency-Key` when supplied; responses preserve upstream status, content type, and bytes.
+Browser requests go to `/api/devices/:id/v1/...`. The hub injects the device token upstream, never into media URLs. JSON bodies and idempotency headers pass through; binary responses stream with backpressure, range/ETag headers, safe disposition, CSP and cache policy intact. Redirect locations are not forwarded with credentials.
 
-Unknown devices return `404`. Devices not online or without a token return `503`. Upstream transport failures return `502` and schedule a probe. Requests time out after 330 seconds and abort when the browser disconnects.
+Unknown devices return `404`; devices not online or without a token return `503`. Transport failures return `502` before headers, or terminate an already-started stream. Browser disconnects cancel upstream reads. Long media streams do not have a fixed whole-response timeout.
 
 The API guard checks Host headers and rejects cross-origin requests and non-JSON POST/PUT/PATCH writes. Binary ZIP uploads therefore belong in the CLI/SDK, not this proxy. Device APIs require their own token; only the core's `GET /healthz` is unauthenticated.
 

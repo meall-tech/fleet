@@ -30,7 +30,9 @@ wait_for() { # pattern [seconds]
 send() { tmux send-keys -t "$S" -l -- "$1"; tmux send-keys -t "$S" Enter; }
 tui() { # args...
   tmux kill-session -t "$S" 2>/dev/null || true
-  tmux new-session -d -s "$S" -x 120 -y 40 "NODE_NO_WARNINGS=1 npx tsx src/main.ts $*; sleep 600"
+  local isolate=""
+  if [ "$TARGET" = "faux" ]; then isolate="FLEET_HOME='$TMP/client-home' FLEET_NETWORK_FILE='$TMP/network.yaml'"; fi
+  tmux new-session -d -s "$S" -x 120 -y 40 "$isolate NODE_NO_WARNINGS=1 npx tsx src/main.ts $*; sleep 600"
 }
 reattach_ref() { screen | grep -Eo '\./fleet tui [^ ].*' | tail -1 | sed 's#^\./fleet tui ##'; }
 
@@ -38,7 +40,8 @@ if [ "$TARGET" = "faux" ]; then
   PORT=$(node -e 'const s=require("net").createServer().listen(0,()=>{console.log(s.address().port);s.close()})')
   TOKEN=$(openssl rand -hex 24)
   mkdir -p "$TMP/home" "$TMP/work/project"
-(cd ../fleet-backend && exec env FLEET_HOME="$TMP/home" FLEET_ENV_FILE="$TMP/home/none.env" FLEET_TOKEN="$TOKEN" FLEET_PROVIDER=faux \
+  printf 'devices: {}\n' > "$TMP/network.yaml"
+(cd ../fleet-backend && exec env FLEET_HOME="$TMP/home" FLEET_DATA_DIR="$TMP/home/data" FLEET_NETWORK_FILE="$TMP/network.yaml" FLEET_ENV_FILE="$TMP/home/none.env" FLEET_TOKEN="$TOKEN" FLEET_PROVIDER=faux \
     FLEET_START_DIRS="$TMP/work" FLEET_DEVICE_NAME=faux-smoke node --import tsx src/main.ts --port "$PORT" --host 127.0.0.1 >"$TMP/backend.log" 2>&1) &
   BACKEND_PID=$!
   for _ in $(seq 1 100); do curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null && break; sleep 0.1; done
@@ -49,11 +52,6 @@ if [ "$TARGET" = "faux" ]; then
   wait_for "● live" 20
   pass "connected to a faux device"
 
-  send "/proactive status"
-  wait_for "Fleet Proactive Ops" 10
-  wait_for "Automation: inactive" 5
-  tmux send-keys -t "$S" Escape
-  sleep 0.3
   send "/packs"
   wait_for "core active Fleet Proactive Ops" 10
   tmux send-keys -t "$S" Escape

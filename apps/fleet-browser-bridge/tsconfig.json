@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "target": "ES2024", "module": "NodeNext", "moduleResolution": "NodeNext",
+    "strict": true, "noEmit": true, "skipLibCheck": true, "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "../../packs/browser/backend/browser.ts", "../../packs/browser/backend/cdp.ts", "../../packs/browser/tests/**/*.ts"]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "fleet-browser-pack-source",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Source and real-browser tests for the standalone Fleet Browser pack",
+  "scripts": {
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.0.3",
+    "@earendil-works/pi-ai": "1.0.3",
+    "@earendil-works/pi-durable": "1.0.3",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.20.0"
+  },
+  "engines": { "node": ">=22.19.0" }
+}

@@ -30,7 +30,7 @@ State, jobs, history and orchestration are always core capabilities, not optiona
 
 Packs are versioned ZIP archives with `fleet-pack.json`, optional backend code, UI code, and assets. Install stores an archive inactive; inspect the local ZIP/source first, then explicitly activate it. Activation executes the pack's backend module with the core's process privileges and loads its UI module in the Fleet Web UI origin with the user's browser privileges. This is a deliberate trust boundary: only activate code you reviewed and trust. Fleet never loads agent-generated code automatically.
 
-Active packs can add backend routes and dynamically loaded Web Components or transcript renderers. The Web UI does not need rebuilding when a pack is installed. Deactivation stops backend services and removes their UI panels on refresh; already-loaded browser modules cannot be revoked from an open tab, so refresh after deactivation.
+The public, versioned Pack SDK adds routes, tools, durable definitions and runtime Web Components without rebuilding Fleet Web. Deactivation stops new work and retains recovery definitions/UI while admitted work drains. Already-loaded browser modules cannot be revoked; refresh after replacing a pack.
 
 Build and install Proactive Ops:
 
@@ -45,6 +45,10 @@ Build and install Proactive Ops:
 ```
 
 The archive includes its backend implementation, dynamic Web UI dashboard and incident-review/approval renderer, and mock repository template. Proactive Ops analyzes demo/mock logs and simulates rollout only.
+
+Agents can read the shipped authoring guide, build and validate a ZIP, then post a hash-pinned review request in their conversation. The operator approves installation and exact per-agent extension selection; tools and paired instructions appear on the next turn. See [agent-authored packs](docs/agent-authored-packs.md) and [Pack SDK development](docs/pack-development.md).
+
+The [Browser pack](docs/browser-pack.md) provides real Chromium tools, captures and explicit companion pairing. [Published files](docs/artifacts.md) travel from their core to Web/TUI clients through authenticated artifact streams instead of unusable local paths.
 ## Requirements
 
 - Node.js 24 (backend requires Node.js 22.19 or newer) and npm.

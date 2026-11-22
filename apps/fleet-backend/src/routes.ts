@@ -2,11 +2,14 @@
 // unique name; agent refs are a numeric id, `main`, or a unique name.
 import { Router, type Request, type Response, type NextFunction } from "express";
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { agentStream, deviceStream, sessionStream } from "./streams.js";
 import { PACKS } from "./packs.js";
 import { idempotent } from "./idempotency.js";
 import { invalid } from "./errors.js";
 import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
+import { mountArtifactRoutes } from "./artifact-routes.js";
+import { mountPackWorkflowRoutes } from "./pack-workflow-routes.js";
 
 type Async = (req: Request, res: Response) => Promise<unknown>;
 const route = (fn: Async) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
@@ -62,6 +65,7 @@ export function v1(store: Store) {
   r.post("/packs/:id/activate", route(async (req, res) => {
     const id = param(req, "id");
     await store.packs.activate(id);
+    await store.packWorkflow.repairReviews();
     res.json({ id, active: store.packs.isActive(id) });
   }));
   r.post("/packs/:id/deactivate", route(async (req, res) => {
@@ -210,6 +214,16 @@ export function v1(store: Store) {
     `${a}/jobs/:taskId/approval`,
     route(async (req, res) => res.json(await store.approveJob(L(res).c, int(req.params.taskId, "taskId"), req.body?.approved))),
   );
+  mountArtifactRoutes(r, {
+    resolve(_req, res) {
+      const { row, h, c } = L(res);
+      return { store: store.artifactsFor(row), harness: h, sessionId: row.id, agentId: c.id as number, context };
+    },
+  });
+  mountPackWorkflowRoutes(r, store.packWorkflow, (_req, res) => ({
+    sessionId: L(res).row.id,
+    agentId: String(L(res).c.id),
+  }));
 
   r.use((req, res, next) => { void store.packs.dispatch(req, res, next); });
   return r;

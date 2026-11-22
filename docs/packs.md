@@ -1,122 +1,137 @@
 # Packs
 
-Packs add optional capabilities to Fleet. App State, durable jobs, history search, orchestration and coding tools are core capabilities; they need no pack activation. An installable pack is a ZIP with a root `fleet-pack.json`, an optional backend module, and an optional browser module.
+Packs add optional capabilities to Fleet. App State, durable jobs, history search, orchestration, file publication and coding tools belong to the core; they need no pack activation.
 
-Start here to install or operate a pack. To write one, use [Pack development](pack-development.md). For a larger example, see [Proactive Ops](proactive-ops-example.md).
+A pack can add tools, instructions, extensions, durable workflows, watchers, Web UI panels and conversation components. Its ZIP contains the implementation, not just a list of desired features. See [Pack development](pack-development.md) to write one or [Agent-authored packs](agent-authored-packs.md) to have an agent propose one for review.
 
 ## Install, review, then activate
 
-Replace `TARGET` with a registered device name. Run from the checkout root:
+For an operator installing a reviewed archive:
 
 ```sh
-./fleet core pack list TARGET
 ./fleet core pack install TARGET ./dist/my-pack.zip
 ./fleet core pack list TARGET
-```
-
-Installation leaves the pack **inactive**. It neither imports the backend entry nor serves pack assets. Review the archive's manifest, backend, browser code, and assets before proceeding. The CLI also prints a privilege warning.
-
-```sh
 ./fleet core pack activate TARGET my-pack
 ```
 
-Activation imports the backend entry, calls `register(host)`, enables its router, and allows authenticated asset requests. Explicit activations are saved and restored on backend restart. Failed restoration is logged and removes that activation root from the saved list.
+`TARGET` is a configured core, including a URL-managed connection. Installation leaves the archive inactive. Activation executes reviewed backend code and makes its browser modules available to connected clients.
+
+For agent-created code, use the durable review workflow instead. It binds approval to the exact archive SHA-256 and target agent. An agent cannot approve through an agent tool merely because it built the pack.
+
+Do not put credentials in a pack. Both backend and browser code execute with Fleet privileges after activation; the manifest is not a sandbox or an automatic security review.
 
 ## Scope: core and agent
 
-| Scope | Applies to | Control |
-|---|---|---|
-| `core` | The whole core; backend routes and browser modules | Core pack activate/deactivate commands, TUI `/packs`, or the Web UI's Extend panel |
-| `agent` | One agent's optional extension selection | Extend panel, TUI `/packs` or `/extend`, or agent pack API |
+| Control | Effect |
+|---|---|
+| Device-wide pack activation | Start or stop the pack's backend/UI integration on this core |
+| Optional extension switch | Change the selected agent's capabilities on its next request |
+| Per-agent bundle switch | Enable or disable its optional member extensions together |
+| Managed role | Maintain a pack-owned canonical agent with required role extensions/policy |
 
-ZIP installation supports **core scope only**. The built-in **Fleet Agent Safety** pack (`fleet-agent-safety`) is agent-scoped and opt-in. It groups `system-prompts` guidance and `jev-damage-control` shell review; either can be enabled independently.
+ZIPs install device-wide runtimes. They can contribute optional extensions shown inside their pack card. The built-in **Fleet Agent Safety** bundle is per-agent and opt-in; its prompt guidance and Jev review remain independent.
 
-Extend nests optional extensions under their owning pack. `/packs` and `/extend` show the same membership. The agent pack switch enables or disables every member; an individual switch changes only that extension. State is `active` when all members are enabled, `partial` when some are enabled, and inactive when none are enabled.
+A selected agent can have some optional members enabled and others disabled. Whole-bundle controls and individual controls share the same ownership catalog and show partial state. Core capabilities stay available regardless of optional choices.
 
-Installed core pack activation remains device-wide. It starts or stops backend/UI integration, not every agent's optional extension selection. Core jobs and Fleet-owned Tasks/App State stay available regardless of these switches. See [Extensions](extensions.md).
+Activating a device-wide pack is not permission to silently enable its tools for every existing agent. Reviewed proposals record the exact agent and extension selection. Managed agents are created through the pack's own workflow, not by treating a role extension as a general-purpose switch.
 
 ## Dependencies and activation lifecycle
 
-A core pack can name dependencies in `requires`. Fleet loads dependencies first and rejects missing packs, agent-scope dependencies, and cycles. Dependencies are pack IDs, **not version ranges**.
+Dependencies are named in `requires`. `compatibility.packVersions` can additionally constrain their release versions. Fleet checks missing/incompatible dependencies, cycles, SDK/API/engine compatibility and contribution collisions before admitting work.
 
-Fleet saves explicit activation roots separately from dependencies. A dependency remains active while another root needs it. Trying to deactivate or uninstall such a pack returns `409 conflict`; deactivate its dependents first.
+The lifecycle distinguishes:
 
-If activation fails, Fleet attempts to stop packs successfully started during that operation. A module whose `register()` throws must clean up its own partially initialized resources. Neither behavior rolls back external side effects.
+- **Inactive:** installed but not accepting work or executing its runtime.
+- **Active:** runtime loaded; selected capabilities and new-work routes are available.
+- **Draining:** new work/producers stopped, while existing work retains definitions, resources and recovery decisions.
+
+Definitions must be loaded before a session resumes. A task cannot recover if its implementation has been removed just because an extension switch is off. Draining state persists across restart, and read/decision UI remains available while recovery needs it.
+
+Explicit activation roots and dependencies are tracked separately. A dependency cannot be removed while another installed or active pack requires it. Changing package versions does not migrate task checkpoints automatically.
+
+Failed activation must not overwrite another owner's tools or leave half-published contributions. A module that throws before returning its runtime must still clean up resources it acquired itself. No lifecycle action can undo external effects already performed by a tool.
 
 ## Stop or remove a pack
 
 ```sh
 ./fleet core pack deactivate TARGET my-pack
+./fleet core pack list TARGET
 ./fleet core pack uninstall TARGET my-pack
 ```
 
-Deactivation calls the backend cleanup callback, removes its router from future dispatch, and blocks new asset reads. Files stay installed. Dependencies no longer needed by any active root stop in reverse dependency order.
+Deactivation may return while the pack is draining. Finish or stop its live durable work using the normal controls. Do not interpret the disappearance of new-work admission as permission to delete recovery data.
 
-Uninstall deactivates first when necessary, then deletes the installed directory. **Data outside that directory survives**, including pack-owned databases in the core data directory.
+Uninstall refuses unsafe removal while durable work, managed-agent references or dependencies still require the pack. Session archival may be necessary to retire managed identities. It removes installed package files, not unrelated persistent data or already-imported JavaScript in an open browser tab.
 
-Refresh open browser tabs after deactivation or replacement: already imported JavaScript cannot be unloaded. Pack replacement is uninstall followed by install; there is no in-place upgrade, automatic rollback, or external-data migration.
+Reload open Web UI pages after replacing package versions. Browser custom-element definitions cannot be reliably unloaded and redefined in place.
+
+### Incompatible legacy packs
+
+Older executable archives may lack the new SDK compatibility declaration. Fleet does not import them optimistically. If saved activation/recovery requires such a pack, it holds persisted session scheduling and reports the recovery problem while keeping catalog, review and installation APIs available.
+
+For an incompatible, inactive and unloaded legacy archive, an operator can install a compatible archive with the same ID. Fleet retains the previous extracted code as migration backup and preserves databases and managed identities. New bytes remain inactive: a saved activation of old code does not authorize its replacement.
+
+```sh
+./fleet core pack install TARGET ./dist/fleet-proactive-ops.zip
+./fleet core pack activate TARGET fleet-proactive-ops
+```
+
+Explicit activation supplies compatible definitions before held work resumes. Do not erase the data directory or create a new core identity to work around the warning. Arbitrary replacement of a compatible installed pack with different bytes is still rejected; this recovery path is not an unchecked general-purpose upgrade mechanism.
 
 ## Manifest and declared capabilities
 
-`FleetPackManifest` lives in `apps/fleet-sdk/src/packs.ts`.
+`FleetPackManifest` is defined in `apps/fleet-sdk/src/packs.ts`; the Node runtime contract is in `src/node/pack-host.ts`.
 
-| Field | Contract |
+| Field | Meaning |
 |---|---|
-| `id` | Unique against installed and built-in packs; `^[a-z0-9][a-z0-9._-]{0,63}$` |
-| `version` | Reported string; no semantic-version compatibility enforcement |
-| `title`, `description` | Human-readable strings |
-| `activation` | `core` for ZIPs; `agent` for built-in bundles |
-| `installed` | `true` in the SDK contract; list responses set it to `true` |
-| `components` | All five arrays: `extensions`, `tools`, `jobs`, `ui`, `triggers` |
-| `requires` | Optional unique, non-self dependency IDs |
-| `runtime.backendEntry` | Optional; only `backend/index.mjs` is supported |
-| `runtime.uiEntry` | Optional; only `ui/index.js` is supported |
+| `schemaVersion` | Manifest schema; new executable packs use `1` |
+| `id`, `version` | Stable pack identity and release version |
+| `title`, `description` | Review and discovery text |
+| `activation` | `core` for installable runtimes; `agent` for built-in bundles |
+| `compatibility.sdk` | Supported public Pack SDK version |
+| `compatibility.fleetApi` | Minimum and maximum Fleet API version |
+| `compatibility.piDurable` | Supported engine version/range |
+| `requires`, `compatibility.packVersions` | Dependency IDs and optional release ranges |
+| `access` | Declared filesystem/network/process/browser/credential access for review |
+| `runtime` | Optional `backend/index.mjs` and `ui/index.js` entries |
+| `components` | Required `extensions`, `tools`, `jobs`, `ui`, `triggers` arrays |
 
-Components have `id`, `title`, and `description`. UI metadata can add `element`, `entryKinds`, and `transcriptOnly`. Job metadata adds numeric `version`, `phases`, `inputs`, and `approval`.
+Component records advertise IDs, titles and descriptions. UI records can declare custom elements and transcript entry kinds. Jobs also declare phases, input specifications, versions and approval requirements. Metadata alone does not register a tool, job or watcher.
 
-These arrays advertise capabilities; they do not register implementations. Install-time validation checks the top-level shape, array groups, dependency IDs, and declared entry files, not every component record or the module's behavior. See the [authoring contracts](pack-development.md#backend-entry-contract).
+New installs validate archive structure, component shape and compatibility without importing candidate code. Existing incompatible manifests remain inspectable/removable for migration; being listed is not permission to execute.
 
-The core job catalog uses `JobDef`, not just manifest component metadata. `JobDef.packId` is optional: absent means a core job with no pack activation prerequisite. A present ID identifies the owning optional pack.
+The core job catalog uses `JobDef`. Its optional `packId` identifies an owning optional runtime; omitted means a permanent core job.
 
 ## Runtime integrations
 
-### Backend
+The backend exports `register(host, context)` and returns a `PackRuntime`. It contributes session definitions through the public host instead of receiving private `Store` internals.
 
-`register(host)` receives `router`, `packId`, `packDir`, `dataDir`, and `store`. Routes on `host.router` run below authenticated `/v1`, after Fleet's built-in routes. Return an optional sync/async cleanup function for deactivation.
+The host manages canonical agents, service harness storage, model resolution, declared credential access, events and artifact delivery. Packs own their domain logic and resource lifecycle. Proactive Ops and Fleet Browser use the same contract available to other packs.
 
-This is trusted code in the backend process. The `store` is Fleet's internal implementation, not a stable, generic tool-registration SDK.
-
-### Web UI panels and transcript renderers
-
-The UI entry registers custom elements and exports optional mappings:
-
-```js
-export const panels = { "panel-id": "my-pack-panel" };
-export const transcriptRenderers = { "my.event.kind": "my-pack-transcript" };
-```
-
-The Inspector adds panel tabs from active pack manifests. Transcript renderers require matching declared `entryKinds` and module exports; otherwise Fleet uses its ordinary event renderer. See [the exact component protocol](pack-development.md#browser-entry-contract).
+Browser modules register custom elements and export panel/transcript mappings. Fleet discovers them from the active or draining core at runtime. The local Web UI does not need a rebuild for each installed pack.
 
 ## API, authentication and operations
 
-All these routes require the device token (`Authorization: Bearer …` or `X-Fleet-Token`). Browser modules use the hub's `/api/devices/:deviceId/v1/...` proxy instead of handling device tokens.
+All device paths require the Fleet token. Browser modules use the authenticated hub proxy rather than handling device tokens.
 
-| Method and device path | Operation |
+| Method and path | Operation |
 |---|---|
-| `POST /v1/packs/install` | ZIP body; `application/zip` or `application/octet-stream`; installs inactive, returns `201` |
-| `GET /v1/packs` | Built-in and installed manifests; core packs include global activation state |
-| `POST /v1/packs/:id/activate` | Activate dependency closure |
-| `POST /v1/packs/:id/deactivate` | Stop unless required by another active root |
-| `DELETE /v1/packs/:id` | Uninstall archive contents |
-| `GET /v1/packs/:id/assets/*asset` | Read an active installed pack file |
-| `PATCH /v1/sessions/:s/agents/:a/packs/:pack` | `{ "enabled": boolean }`; toggle a built-in agent bundle |
+| `POST /v1/packs/install` | ZIP body; install inactive |
+| `GET /v1/packs` | Manifests, lifecycle, compatibility diagnostics and archive hash |
+| `POST /v1/packs/:id/activate` | Activate compatible dependency closure |
+| `POST /v1/packs/:id/deactivate` | Stop admission and drain safely |
+| `DELETE /v1/packs/:id` | Uninstall when references/dependencies permit |
+| `GET /v1/packs/:id/assets/*asset` | Authenticated assets needed by an active/draining UI |
+| `GET /v1/packs/proposals` | Operator review inbox |
+| `GET /v1/packs/proposals/:id` | Exact staged proposal and validation evidence |
+| `POST /v1/packs/proposals/:id/decision` | Human decision with exact hash for approval |
 
-`DpiClient` provides `packs()`, `installPack(Uint8Array)`, `activatePack(id)`, `deactivatePack(id)`, and `uninstallPack(id)`. Install ZIPs through the CLI or SDK: the browser hub proxy accepts JSON writes, not binary uploads.
+The typed client exposes pack lifecycle and proposal methods. The CLI supports `--json` for pack lists, requests, review and decisions. See [CLI commands](cli-reference.md) and [API routes](api-reference.md) for complete paths.
 
 ## Security, trust and limitations
 
-**Activation is the trust gate, not a sandbox.** Backend modules have core process privileges; browser modules have the Fleet origin's privileges and can make authenticated Fleet requests. Fleet does not sign, scan, or permission-isolate packs. See [Security](security.md).
+Activation is the trust gate, not a sandbox. Reviewed backend modules have core process privileges and reviewed browser modules have Fleet-origin privileges. Declared access is not operating-system permission isolation. Same-user shell access can bypass workflow restrictions; stronger enforcement requires separating those privileges.
 
-Extraction limits are 64 MiB compressed, 128 MiB unpacked, and 4,096 ZIP entries. Fleet rejects unsafe paths, encrypted entries, and compression methods other than stored/deflate. Extraction checks do not establish that code is safe.
+Archive extraction is bounded and rejects unsafe paths, links, unsupported compression and private/unrelated payloads. These checks cannot prove that embedded code is benign or contains no secrets.
 
-There is no manifest minimum-host-version field, dependency version solver, or pack ABI check. Test against the intended Fleet revision. Keep durable task/document versions compatible separately when using internal runtime integrations; changing the manifest version does not migrate persisted work.
+Runtime validation uses a disposable isolated core and reports what actually ran. A passed smoke test is evidence of those behaviors, not a malware-free certificate. Keep task/document migration and external side-effect replay semantics explicit; see [Security](security.md).

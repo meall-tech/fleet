@@ -6,6 +6,7 @@ import {
   devicePacksLoaded,
   loadDevicePacks,
 } from "../apps/fleet-web-fe/src/client/packRuntime.js";
+import { loadPackUi, packActivationBlocked, packUiAvailable, packUiUrl, type RuntimePack } from "../apps/fleet-web-fe/src/client/packRuntime.js";
 
 test("pack cache clears stale results and reports cores without the pack API", async () => {
   const deviceId = "pack-runtime-legacy-core";
@@ -38,4 +39,32 @@ test("pack cache clears stale results and reports cores without the pack API", a
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("generic pack lifecycle blocks incompatible execution but preserves draining decision UI", async () => {
+  const pack: RuntimePack = {
+    id: "arbitrary-pack", title: "Arbitrary", version: "1.0.0", description: "No special pack identities",
+    activation: "core", installed: true, builtIn: false, active: false, lifecycle: "draining",
+    runtime: { uiEntry: "ui/index.js" },
+    components: { extensions: [{ id: "one", title: "One", description: "" }, { id: "two", title: "Two", description: "" }], tools: [], jobs: [], triggers: [], ui: [] },
+  };
+  assert.equal(packActivationBlocked(pack), true);
+  assert.equal(packUiAvailable(pack, new Set()), true);
+  const incompatible = { ...pack, compatibilityDiagnostics: ["Requires SDK 2"] };
+  assert.equal(packUiAvailable(incompatible, new Set()), false);
+  await assert.rejects(loadPackUi("device", incompatible), /incompatible/);
+  const perAgent = { ...pack, activation: "agent" as const, lifecycle: undefined };
+  assert.equal(packUiAvailable(perAgent, new Set(["one"])), true, "partial member selection retains pack renderers");
+  assert.equal(packUiAvailable(perAgent, new Set()), false);
+  assert.equal(packActivationBlocked(perAgent), false);
+});
+
+test("pack UI imports are keyed by immutable archive bytes as well as device identity", () => {
+  const pack = {
+    id: "custom", version: "1.0.0", runtime: { uiEntry: "ui/index.js" }, archiveSha256: "a".repeat(64),
+  } as RuntimePack;
+  const first = packUiUrl("device-a", pack);
+  assert.ok(first?.endsWith(`?v=${pack.archiveSha256}`));
+  assert.notEqual(first, packUiUrl("device-b", pack));
+  assert.notEqual(first, packUiUrl("device-a", { ...pack, archiveSha256: "b".repeat(64) }));
 });

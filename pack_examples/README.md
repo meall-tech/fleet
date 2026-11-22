@@ -1,28 +1,44 @@
 # Pack examples
 
-Fleet packs are versioned, reviewable ZIP inputs. The Web UI loads a pack's declared panels from the core at runtime; installing a new pack does not require rebuilding the Web UI.
+Packs are versioned ZIPs containing their backend implementation, runtime Web UI and assets. A core installs the archive inactive. Review it before activation; Fleet Web loads its panels without a rebuild.
 
-State, durable jobs, history search, and agent orchestration are built into Fleet Core. They do not need a pack.
-
-The built-in `fleet-agent-safety` pack groups two optional per-agent extensions: `system-prompts` and `jev-damage-control`. Extend shows their controls inside the pack. The pack switch enables or disables both; individual switches can leave it partially enabled. A partial pack can be disabled in one action or completed with **Enable all**. Neither member depends on the other. Proactive Ops uses Jev provider credentials directly, not the damage-control extension.
-
-ZIP-installed packs are core-scoped today. A manifest's optional `requires` list names already-installed core packs; activation loads dependencies first, and deactivation stops unshared dependencies while refusing to disable one still required by another active pack.
+State, durable jobs, history search, file publication and the authoring workflow are core capabilities. They do not require a pack. The built-in `fleet-agent-safety` pack groups independent prompt-guidance and Jev-review extensions.
 
 ## Proactive Ops
 
-The complete source example is [`packs/proactive-ops`](../packs/proactive-ops):
+Source: [`packs/proactive-ops`](../packs/proactive-ops). It uses the public Pack SDK, not private Fleet Store imports.
 
-- `fleet-pack.json`: version, activation scope, and declared capabilities
-- `backend/index.ts`: registered core routes, tools, and durable workflows
-- `ui/index.js`: dashboard and transcript Web Components
-- `assets/mock-repo-template`: self-contained demonstration workspace
-
-Build the shareable archive with:
+- `fleet-pack.json`: compatibility, declared access and contributions.
+- `backend/`: watcher, managed agents, incident state, durable rollout and migration.
+- `ui/index.js`: dashboard and conversation approval/review cards.
+- `assets/mock-repo-template`: self-contained demo repository.
 
 ```sh
-cd apps/fleet-backend && npm run pack:proactive
+npm ci --prefix packs/proactive-ops --ignore-scripts
+npm --prefix apps/fleet-backend run pack:proactive
+./fleet core pack install TARGET dist/fleet-proactive-ops.zip
+./fleet core pack activate TARGET fleet-proactive-ops
 ```
 
-This produces `dist/fleet-proactive-ops.zip`. Install it on a core, review the manifest, then activate it with `./fleet core pack install TARGET PATH` and `./fleet core pack activate TARGET fleet-proactive-ops`.
+The demo analyzes mock logs and simulates rollout; it does not deploy a real service. See [the walkthrough](../docs/proactive-ops-example.md).
 
-Pack activation executes reviewed backend code with core privileges. Browser modules execute in the Web UI origin and can use Fleet's authenticated API. Review both entries before activation.
+## Browser
+
+Source: [`packs/browser`](../packs/browser). It provides real Chromium navigation, inspection, pointer/text input, screenshots, PDFs, downloads and a durable capture job.
+
+```sh
+npm ci --prefix packs/browser --ignore-scripts
+npm --prefix apps/fleet-backend run pack:browser
+./fleet core pack install TARGET dist/fleet-browser.zip
+./fleet core pack activate TARGET fleet-browser
+```
+
+Enable its optional Browser extension for the intended agent. The default is a private managed profile on that core. Explicit companion pairing supports an authorized profile on another machine. See [Browser pack](../docs/browser-pack.md).
+
+## Build your own
+
+Use `./fleet pack build DIRECTORY --out ARCHIVE.zip`, then `./fleet pack validate ARCHIVE.zip --runtime`. The optional runtime validator needs the operator-built trusted image (`./fleet pack validator`). An unavailable runtime is reported as `not-run`, not a pass.
+
+The agent-facing workflow stages immutable bytes and asks for operator approval bound to the complete archive hash. It can activate the core pack and select exactly the requested extensions for the original agent.
+
+Read [Pack SDK development](../docs/pack-development.md), [Agent-authored packs](../docs/agent-authored-packs.md) and [the trust boundary](../docs/security.md#review-executable-packs). Backend code runs with core privileges; browser code runs in Fleet's trusted origin. Access declarations describe intent, not an OS sandbox.

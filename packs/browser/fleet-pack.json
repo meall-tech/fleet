@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "fleet-browser",
+  "version": "1.0.0",
+  "title": "Fleet Browser",
+  "description": "Authorized Chromium automation with private managed profiles, authenticated companion pairing, and durable artifact captures.",
+  "activation": "core",
+  "installed": true,
+  "compatibility": { "sdk": 1, "fleetApi": { "min": 1, "max": 1 }, "piDurable": "1.0.3" },
+  "access": [
+    { "kind": "browser", "description": "Full control of isolated managed profiles or an explicitly paired companion profile; websites and browser state are not a security sandbox." },
+    { "kind": "network", "description": "Navigate authorized HTTP(S) sites and connect to an explicitly paired authenticated browser bridge.", "targets": ["http://*", "https://*", "wss://*"] },
+    { "kind": "filesystem", "description": "Store private Chromium profiles and pairing credentials in pack-private storage; stage downloads in the session working directory for artifact publication." },
+    { "kind": "process", "description": "Launch a locally installed Chromium executable using a private CDP pipe, never an unauthenticated DevTools TCP listener." }
+  ],
+  "runtime": { "backendEntry": "backend/index.mjs", "uiEntry": "ui/index.js" },
+  "components": {
+    "extensions": [{ "id": "fleet.browser", "title": "Browser", "description": "Optional browser navigation, inspection, pointer/text input, screenshots, PDF and downloads." }],
+    "tools": [],
+    "jobs": [{
+      "id": "browser.capture", "title": "Browser capture", "description": "Durable logical URL capture; recovery may repeat HTTP navigation. Browser heaps, sockets and tabs are not checkpointed.", "version": 1,
+      "phases": [{ "id": "prepare", "label": "Prepare", "summary": "Validate and checkpoint the logical URL and format" }, { "id": "capture", "label": "Capture", "summary": "Recreate the connection, load the URL and publish an immutable artifact" }],
+      "inputs": [{ "name": "url", "type": "string", "default": "https://example.com", "description": "Authorized HTTP(S) URL. Navigation can repeat on recovery." }, { "name": "format", "type": "string", "default": "png", "description": "png or pdf" }],
+      "approval": false
+    }],
+    "ui": [{ "id": "browser-status", "title": "Browser", "description": "Connection status and explicit authorized companion pairing.", "element": "fleet-browser-status" }],
+    "triggers": []
+  }
+}

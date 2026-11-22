@@ -1,14 +1,16 @@
-import { marked } from "marked";
+import { artifactMarkdown } from "./artifact-markdown";
+import type { ArtifactContext } from "./artifacts";
 import DOMPurify from "dompurify";
 
-// Transcripts re-render on every stream frame; cache rendered blocks by their source text.
+// A rendered artifact URL belongs to one captured device/session/agent only.
 const cache = new Map<string, string>();
-export function markdown(text: string) {
-  let html = cache.get(text);
+export function markdown(text: string, context?: ArtifactContext) {
+  const key = JSON.stringify([context?.deviceId, context?.sessionId, context?.agentId, text]);
+  let html = cache.get(key);
   if (html === undefined) {
-    html = DOMPurify.sanitize(marked.parse(text, { async: false }) as string);
+    html = DOMPurify.sanitize(artifactMarkdown(text, context));
     if (cache.size > 400) cache.delete(cache.keys().next().value!);
-    cache.set(text, html);
+    cache.set(key, html);
   }
   return html;
 }

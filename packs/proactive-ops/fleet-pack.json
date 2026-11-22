@@ -1,6 +1,18 @@
 {
+  "schemaVersion": 1,
+  "compatibility": {
+    "sdk": 1,
+    "fleetApi": { "min": 1, "max": 1 },
+    "piDurable": "1.0.3"
+  },
+  "access": [
+    { "kind": "credentials", "description": "Use Typesafe or OpenRouter credentials for bounded Jev log review.", "targets": ["typesafe", "openrouter"] },
+    { "kind": "network", "description": "Send bounded mock log evidence to the selected Jev decision API.", "targets": ["https://api.typesafe.ai/v1/systemone", "https://openrouter.ai/api/alpha/decisions"] },
+    { "kind": "filesystem", "description": "Persist incident state and maintain isolated mock repository worktrees, retaining legacy paths during migration." },
+    { "kind": "process", "description": "Run local Git and Node regression tests inside the mock repository; all rollouts are simulated.", "targets": ["git", "node", "tar"] }
+  ],
   "id": "fleet-proactive-ops",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "title": "Fleet Proactive Ops",
   "description": "Jev-reviewed mock production logs, incident investigation, and approval-gated simulated rollout.",
   "activation": "core",
@@ -10,10 +22,14 @@
     "uiEntry": "ui/index.js"
   },
   "components": {
-    "extensions": [],
+    "extensions": [
+      { "id": "proactive-ops-desk", "title": "Ops Desk", "description": "Managed, persistent on-call agent with reviewed logs and incident summaries." },
+      { "id": "proactive-incident-agent", "title": "Incident agent", "description": "Canonical isolated incident agent with approval-gated simulated deployment." }
+    ],
     "tools": [
       { "id": "query_logs", "title": "Query logs", "description": "Search the reviewed mock production log stream." },
       { "id": "log_summary", "title": "Log summary", "description": "Summarize traffic, errors, verdicts, and revisions." },
+      { "id": "list_incidents", "title": "List incidents", "description": "Inspect watcher incidents, statuses, and branches." },
       { "id": "update_incident", "title": "Update incident", "description": "Advance the incident timeline in enforced stages." },
       { "id": "submit_fix", "title": "Submit fix", "description": "Verify a regression fix and commit it to the incident branch." },
       { "id": "deploy", "title": "Request simulated deploy", "description": "Wait durably for approval, then simulate rollout and verification." }

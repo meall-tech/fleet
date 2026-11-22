@@ -118,6 +118,7 @@ Provider tools load backend configuration too, so they need an existing valid Fl
 | `FLEET_HOST`, `FLEET_PORT` | `127.0.0.1`, 4780 for a manually started backend |
 | `FLEET_START_DIRS` | Colon-separated paths; `~/fleet-work` |
 | `FLEET_PROVIDER` | `openrouter` for a manual backend; provisioning normally writes `faux` |
+| `FLEET_PACK_VALIDATOR_IMAGE` | Operator-selected trusted runtime validator image; `fleet-pack-validator:local` |
 
 Backend flags `--env-file`, `--data-dir`, `--name`, `--host`, `--port`, and `--start-dirs` override their corresponding settings. Existing process environment takes precedence over values loaded from the env file. Changing `FLEET_HOME` on the client does not override a managed device's YAML `home_dir`.
 
@@ -125,7 +126,7 @@ Backend flags `--env-file`, `--data-dir`, `--name`, `--host`, `--port`, and `--s
 
 ## Core data and credentials
 
-Each core's `FLEET_DATA_DIR` holds its catalog, app state, sessions, archive, packs, and `auth/credentials.sqlite`. Provider credentials remain there. The credential directory is mode 0700 and database mode 0600; credentials are not encrypted at rest by Fleet.
+Each core's `FLEET_DATA_DIR` holds its catalog, app state, sessions, archive, executable packs, `pack-data/`, `pack-reviews/` and `auth/credentials.sqlite`. Published blobs live with their session; review archives and decisions are separate durable state. Back up all of these together. Provider credentials remain core-local, directory mode 0700 and database mode 0600, and are not encrypted at rest by Fleet.
 
 The registry stores **core bearer tokens**, not provider credentials. Browser-facing device data omits those tokens. Network export does not transfer the credential database or core data, but it does include raw YAML: literal secrets placed in YAML travel with it.
 

@@ -1,0 +1,90 @@
+import { build } from "esbuild";
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createPackArchive, inspectPack, isPrivatePackPath, MAX_PACK_ARCHIVE, validatePackManifest } from "../src/pack-validation.js";
+
+const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Bundle only the backend entry and explicitly shipped passive UI/assets, never a source directory. */
+export async function buildPack(directory: string, output?: string) {
+  const source = await realpath(directory);
+  const pkg = JSON.parse(await readFile(join(backendDir, "package.json"), "utf8"));
+  const versions = { sdk: 1 as const, fleetApi: 1 as const, piDurable: pkg.dependencies["@earendil-works/pi-durable"] as string };
+  const manifestPath = join(source, "fleet-pack.json");
+  if (!(await lstat(manifestPath)).isFile()) throw Error("fleet-pack.json must be a regular file, not a link");
+  const raw = await readFile(manifestPath), manifest = validatePackManifest(JSON.parse(raw.toString("utf8")), versions);
+  const files = new Map<string, Buffer>([["fleet-pack.json", raw]]);
+  let total = raw.length;
+  const add = (name: string, bytes: Buffer) => {
+    total += bytes.length;
+    if (total > MAX_PACK_ARCHIVE) throw Error("Pack build exceeds 64 MiB");
+    files.set(name, bytes);
+  };
+  if (manifest.runtime?.backendEntry) {
+    let entry: string | undefined;
+    for (const extension of ["ts", "mts", "mjs", "js"]) {
+      const candidate = join(source, `backend/index.${extension}`);
+      try {
+        const info = await lstat(candidate);
+        if (!info.isFile()) throw Error(`Backend entry must be a regular file: ${candidate}`);
+        entry = candidate; break;
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    }
+    if (!entry) throw Error("No backend/index.ts, .mts, .mjs or .js entry exists");
+    if (!(await lstat(join(source, "backend"))).isDirectory()) throw Error("Backend directory must not be a link");
+    const result = await build({
+      entryPoints: [entry], absWorkingDir: source, bundle: true, packages: "bundle", platform: "node", format: "esm", target: "node22",
+      external: ["node:*"], nodePaths: [join(backendDir, "node_modules")], write: false, outfile: "index.mjs", sourcemap: false, legalComments: "none",
+      banner: { js: 'import { createRequire as __fleetCreateRequire } from "node:module"; const require = __fleetCreateRequire(import.meta.url);' },
+      logLevel: "silent",
+    });
+    add("backend/index.mjs", Buffer.from(result.outputFiles[0].contents));
+  }
+  if (manifest.runtime?.uiEntry) {
+    if (!(await lstat(join(source, "ui"))).isDirectory() || !(await lstat(join(source, "ui/index.js"))).isFile()) throw Error("Declared ui/index.js must be a regular file in a real directory");
+    add("ui/index.js", await readFile(join(source, "ui/index.js")));
+  }
+  const assets = async (directory: string, prefix: string): Promise<void> => {
+    for (const name of (await readdir(directory)).sort()) {
+      const relative = `${prefix}/${name}`, path = join(directory, name), info = await lstat(path);
+      if (isPrivatePackPath(relative)) throw Error(`Private file in shipped assets: ${relative}`);
+      if (info.isDirectory()) await assets(path, relative);
+      else if (info.isFile()) {
+        if (info.size + total > MAX_PACK_ARCHIVE) throw Error("Pack assets exceed 64 MiB");
+        add(relative, await readFile(path));
+      } else throw Error(`Links and special files cannot be shipped: ${relative}`);
+    }
+  };
+  try {
+    const path = join(source, "assets");
+    if (!(await lstat(path)).isDirectory()) throw Error("assets must be a real directory");
+    await assets(path, "assets");
+  } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  const archive = createPackArchive(files), validation = inspectPack(archive, versions);
+  if (validation.static.status !== "passed") throw Error(validation.static.errors.join("; "));
+  const path = resolve(output ?? join(source, "dist", `${manifest.id}-${manifest.version}.zip`));
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, archive, { mode: 0o600 });
+  return { path, validation };
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const args = process.argv.slice(2);
+  let directory: string | undefined, output: string | undefined, json = false;
+  try {
+    for (let n = 0; n < args.length; n++) {
+      if (args[n] === "--json") json = true;
+      else if (args[n] === "--out" && args[n + 1] && !args[n + 1].startsWith("--")) output = args[++n];
+      else if (!args[n].startsWith("-") && !directory) directory = args[n];
+      else throw Error("Usage: build-pack.ts DIR [--out ZIP] [--json]");
+    }
+    if (!directory) throw Error("Usage: build-pack.ts DIR [--out ZIP] [--json]");
+    const result = await buildPack(directory, output);
+    console.log(json ? JSON.stringify(result) : `Built ${result.path}\nSHA256 ${result.validation.sha256}\nRuntime: not-run (use validate-pack.ts --runtime)`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (json) console.log(JSON.stringify({ error: message })); else console.error(message);
+    process.exitCode = 1;
+  }
+}

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ApiFault } from "../src/errors.js";
 import { PackRegistry } from "../src/packs.js";
+import { tempStore } from "./helpers.js";
 
 function crc32(data: Buffer) {
   let crc = 0xffffffff;
@@ -57,6 +57,8 @@ function zip(files: Record<string, string>) {
 }
 
 const manifest = (id: string, requires: string[] = [], runtime?: { backendEntry: string }) => ({
+  schemaVersion: 1,
+  compatibility: { sdk: 1, fleetApi: { min: 1, max: 1 }, piDurable: "^1.0.3" },
   id,
   version: "1.0.0",
   title: id,
@@ -69,11 +71,9 @@ const manifest = (id: string, requires: string[] = [], runtime?: { backendEntry:
 });
 
 async function makeRegistry() {
-  const root = await mkdtemp(join(tmpdir(), "fleet-packs-"));
-  const packsDir = join(root, "packs");
-  const registry = new PackRegistry(packsDir, join(root, "data"), {});
-  await registry.open();
-  return { root, packsDir, registry };
+  const fixture = await tempStore();
+  const store = await fixture.open();
+  return { root: fixture.root, packsDir: join(fixture.options.dataDir, "packs"), registry: store.packs, store };
 }
 
 test("core pack dependencies activate transitively, protect required packs, and restore from explicit roots", async () => {
@@ -91,7 +91,7 @@ test("core pack dependencies activate transitively, protect required packs, and 
     await assert.rejects(() => t.registry.deactivate("shared"), (error) =>
       error instanceof ApiFault && error.code === "conflict" && /proactive/.test(error.message));
 
-    const restored = new PackRegistry(t.packsDir, join(t.root, "data"), {});
+    const restored = new PackRegistry(t.packsDir, t.store.options.dataDir, t.store);
     await restored.open();
     await restored.restore();
     assert.equal(restored.isActive("proactive"), true);
@@ -108,17 +108,17 @@ test("core pack dependencies activate transitively, protect required packs, and 
     assert.equal(restored.isActive("shared"), false);
     await restored.close();
   } finally {
-    await t.registry.close();
+    await t.store.close();
     await rm(t.root, { recursive: true, force: true });
   }
 });
 
-test("failed dependency activation rolls back already-started pack runtimes", async () => {
+test("failed dependency activation retains recovery metadata and closes resources on shutdown", async () => {
   const t = await makeRegistry();
   try {
     await t.registry.install(zip({
       "fleet-pack.json": JSON.stringify(manifest("dependency", [], { backendEntry: "backend/index.mjs" })),
-      "backend/index.mjs": "import { writeFile } from 'node:fs/promises'; export function register({ packDir }) { return () => writeFile(`${packDir}/closed`, 'yes'); }",
+      "backend/index.mjs": "import { writeFile } from 'node:fs/promises'; export function register({ packDir }) { return { session: async () => ({}), quiesce: async () => {}, dispose: () => writeFile(`${packDir}/closed`, 'yes') }; }",
     }));
     await t.registry.install(zip({
       "fleet-pack.json": JSON.stringify(manifest("broken", ["dependency"], { backendEntry: "backend/index.mjs" })),
@@ -126,12 +126,13 @@ test("failed dependency activation rolls back already-started pack runtimes", as
     }));
 
     await assert.rejects(() => t.registry.activate("broken"), /fixture failure/);
-    assert.equal(t.registry.isActive("dependency"), false);
+    assert.equal(t.registry.isActive("dependency"), true);
     assert.equal(t.registry.isActive("broken"), false);
-    await assert.rejects(readFile(join(t.packsDir, "active.json"), "utf8"), { code: "ENOENT" });
+    assert.deepEqual(JSON.parse(await readFile(join(t.packsDir, "active.json"), "utf8")), ["broken"]);
+    await t.registry.close();
     assert.equal(await readFile(join(t.packsDir, "dependency", "closed"), "utf8"), "yes");
   } finally {
-    await t.registry.close();
+    await t.store.close();
     await rm(t.root, { recursive: true, force: true });
   }
 });
@@ -149,11 +150,11 @@ test("core pack activation rejects missing and cyclic dependencies; archive pack
     const agentManifest = { ...manifest("agent-only"), activation: "agent" };
     await assert.rejects(
       () => t.registry.install(zip({ "fleet-pack.json": JSON.stringify(agentManifest) })),
-      /ZIP-installed packs must be core-scoped/,
+      /core-scoped/,
     );
     assert.equal(t.registry.list().some((pack) => pack.id === "agent-only"), false);
   } finally {
-    await t.registry.close();
+    await t.store.close();
     await rm(t.root, { recursive: true, force: true });
   }
 });

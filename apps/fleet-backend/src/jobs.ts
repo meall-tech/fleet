@@ -31,14 +31,8 @@ import {
 } from "../../fleet-sdk/src/jobs.js";
 import type { SharedState } from "./shared-state.js";
 
-export const JobRuns = defineDoc<JobRunsDoc>({
-  kind: JOB_RUNS_DOC,
-  version: 1,
-  scope: "conversation",
-  history: "latest",
-  fork: "initial",
-  initial: () => ({ counts: {}, items: {} }),
-});
+export { JobRuns } from "../../fleet-sdk/src/node/job-runtime.js";
+import { JobRuns, startJobRun } from "../../fleet-sdk/src/node/job-runtime.js";
 
 type Values = Record<string, JobInputValue>;
 type Data = Record<string, JsonValue>;
@@ -50,7 +44,6 @@ type Running = RunningTask<JobInput, Checkpoint, JobResult>;
 
 /** Pause before each phase so a person can follow the run; durable, so a restart keeps the schedule. */
 const PACE_MS = 900;
-const MAX_RUNS = 30;
 const MAX_STEPS = 40;
 const RESULT_ROOT = "jobs";
 
@@ -750,38 +743,10 @@ export function createJobs(deps: JobsDeps) {
     conversationId: ConversationId,
     opts: { def: JobDef; input: Values; startedBy: "agent" | "you"; toolCallId?: string; owner?: TaskId; now: number },
   ) {
-    const background = opts.owner === undefined;
-    const taskId = await tx.createTask(
-      taskOf(opts.def.id),
-      { job: opts.def.id, input: opts.input },
-      { ownership: opts.owner === undefined ? { kind: "conversation" } : { kind: "task", taskId: opts.owner }, background },
-    );
-    const doc = await tx.doc(JobRuns, conversationId);
-    const n = (doc.counts[opts.def.id] ?? 0) + 1;
-    doc.counts[opts.def.id] = n;
-    doc.items[String(taskId)] = {
-      id: taskId as number,
-      job: opts.def.id,
-      version: opts.def.version,
-      title: opts.def.title,
-      run: n,
-      input: opts.input,
-      startedBy: opts.startedBy,
-      ...(opts.toolCallId ? { toolCallId: opts.toolCallId } : {}),
-      background,
-      status: "running",
-      phase: opts.def.phases[0].id,
-      phases: opts.def.phases.map((p) => ({ id: p.id, label: p.label, status: "pending" as const, steps: [] })),
-      resumed: 0,
-      startedAt: opts.now,
-      updatedAt: opts.now,
-    };
-    const terminal = Object.values(doc.items)
-      .filter((run) => run.status !== "running" && run.status !== "waiting")
-      .sort((a, b) => a.id - b.id);
-    for (const old of terminal.slice(0, Math.max(0, Object.keys(doc.items).length - MAX_RUNS)))
-      delete doc.items[String(old.id)];
-    return taskId;
+    return startJobRun(tx, {
+      definition: opts.def, task: taskOf(opts.def.id), conversationId, values: opts.input,
+      startedBy: opts.startedBy, owner: opts.owner, toolCallId: opts.toolCallId, now: opts.now,
+    });
   }
 
   return { defs: JOB_DEFS, tasks: [...tasks, Approval], start };

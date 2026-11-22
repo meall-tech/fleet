@@ -20,7 +20,6 @@ const app = express();
 app.disable("x-powered-by");
 app.get("/healthz", (_req, res) => res.json({ ok: true }));
 const api = v1(store);
-await store.packs.restore();
 app.use("/v1/packs/install", bearerAuth(config.token), express.raw({ type: ["application/zip", "application/octet-stream"], limit: "64mb" }));
 app.use("/v1", bearerAuth(config.token), express.json({ limit: "256kb" }), api);
 app.use((_req, res) => res.status(404).json({ error: { code: "not_found", message: "Route not found" } }));
@@ -43,7 +42,6 @@ const shutdown = async () => {
   closing = true;
   server.close();
   server.closeAllConnections();
-  await store.packs.close();
   await store.close();
   process.exit(0);
 };

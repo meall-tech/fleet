@@ -1,12 +1,13 @@
+import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { EventEmitter } from "node:events";
-import type { Store } from "./store.js";
+import type { PackHost, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
-import type { SessionRow } from "./store.js";
+import { join } from "node:path";
 import { askJev, type JevCredentialResolver } from "./jev.js";
 import { ApiFault, invalid, notFound } from "./errors.js";
+import { migrateLegacyState } from "./migration.js";
 import { IncidentReviewCards, ProactiveHarness, incidentPlaybook, type OpsIncident } from "./proactive-harness.js";
 
 export type LogEntry = {
@@ -71,6 +72,7 @@ export class ProactiveOps extends EventEmitter {
   private readonly inflight = new Set<Promise<void>>();
   private readonly triggering = new Set<string>();
   private closedState = false;
+  private admitting = true;
   private opsHarness?: ProactiveHarness;
   private pollTimer?: NodeJS.Timeout;
   private demoTimer?: NodeJS.Timeout;
@@ -81,7 +83,7 @@ export class ProactiveOps extends EventEmitter {
   private demoSequence = Date.now();
 
   private constructor(
-    private readonly store: Store,
+    private readonly host: PackHost,
     dataDir: string,
     ask: Ask,
     private readonly resolveJevCredential: JevCredentialResolver,
@@ -108,11 +110,12 @@ export class ProactiveOps extends EventEmitter {
     this.ask = ask;
   }
 
-  static async open(store: Store, dataDir: string, ask: Ask = askJev, templateDir = resolve(import.meta.dirname, "../../proactive-dpi-demo/mock-repo-template")) {
-    const service = new ProactiveOps(store, dataDir, ask, (provider) => store.jevCredential(provider));
+  static async open(host: PackHost, ask: Ask = askJev, templateDir = join(host.packDir, "assets/mock-repo-template")) {
+    const migration = await migrateLegacyState(host);
+    const service = new ProactiveOps(host, host.dataDir, ask, (provider) => host.credentials.read(provider, ctx));
     try {
       service.jevAvailable = await service.hasJevCredentials();
-      service.opsHarness = await ProactiveHarness.open(store, dataDir, service, templateDir);
+      service.opsHarness = await ProactiveHarness.open(host, service, templateDir, migration.root);
       if (service.enabled && service.jevAvailable) service.start();
       return service;
     } catch (error) {
@@ -120,6 +123,11 @@ export class ProactiveOps extends EventEmitter {
       throw error;
     }
   }
+  contributions(session: PackSession) {
+    if (!this.opsHarness) throw Error("Proactive harness is not open");
+    return this.opsHarness.sessionContributions(session);
+  }
+  ready(session: PackSession) { return this.opsHarness!.ready(session); }
 
   get enabled() {
     const setting = this.db.prepare("SELECT value FROM settings WHERE key='enabled'").get() as { value: string } | undefined;
@@ -140,6 +148,7 @@ export class ProactiveOps extends EventEmitter {
 
   async activate(value: unknown) {
     if (typeof value !== "boolean") throw invalid("enabled must be a boolean");
+    if (value) this.requireAdmission();
     if (value) {
       this.jevAvailable = await this.hasJevCredentials();
       if (!this.jevAvailable) {
@@ -291,7 +300,14 @@ export class ProactiveOps extends EventEmitter {
     finally { this.triggering.delete(verdict.fingerprint); }
   }
 
+  get acceptingWork() { return this.admitting && !this.closedState; }
+
+  requireAdmission() {
+    if (!this.acceptingWork) throw new ApiFault("conflict", "Proactive Ops is draining; new work is disabled");
+  }
+
   async openIncident(trigger: Trigger) {
+    this.requireAdmission();
     if (this.db.prepare("SELECT 1 FROM incidents WHERE fingerprint=?").get(trigger.fingerprint)) return;
     const logIds = trigger.logIds.slice(-12);
     const rows = this.db.prepare(`SELECT * FROM logs WHERE id IN (${logIds.map(() => "?").join(",")}) ORDER BY id`).all(...logIds) as Record<string, unknown>[];
@@ -325,6 +341,7 @@ export class ProactiveOps extends EventEmitter {
   }
 
   async ingest(entries: unknown) {
+    this.requireAdmission();
     if (!Array.isArray(entries) || entries.length < 1 || entries.length > 100) throw invalid("entries must contain 1 to 100 log entries");
     const insert = this.db.prepare(`
       INSERT OR IGNORE INTO logs(insert_id,ts,severity,service,revision,method,route,status,latency_ms,message,error_type,entry)
@@ -477,6 +494,7 @@ export class ProactiveOps extends EventEmitter {
 
 
   async requestDeploy(incidentId: string, summary: string) {
+    this.requireAdmission();
     const incident = this.incident(incidentId);
     if (!incident.report.commit) throw new ApiFault("conflict", "Incident has no reviewed commit");
     if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
@@ -487,7 +505,7 @@ export class ProactiveOps extends EventEmitter {
     if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
     return this.opsHarness.decide(id, approved, typeof note === "string" ? clipped(note, 2000) : null);
   }
-  async decideManaged(row: SessionRow, incidentId: string, approved: unknown, note?: unknown) {
+  async decideManaged(row: PackSession, incidentId: string, approved: unknown, note?: unknown) {
     if (typeof approved !== "boolean" || (note !== undefined && typeof note !== "string"))
       throw invalid("approved must be a boolean and note must be a string");
     const agentId = this.managedAgentForIncident(row.id, incidentId);
@@ -496,53 +514,57 @@ export class ProactiveOps extends EventEmitter {
     if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
     return this.opsHarness.decideManaged(row, incidentId, approved, typeof note === "string" ? clipped(note, 2000) : null);
   }
-  async ensureAgent(row: SessionRow, request: { kind: "ops-desk" } | { kind: "incident"; incidentId: string }) {
+  async ensureAgent(row: PackSession, request: { kind: "ops-desk" } | { kind: "incident"; incidentId: string }) {
+    this.requireAdmission();
     if (request.kind === "ops-desk") {
-      return this.store.ensureProactiveAgent(row, {
-        role: "ops-desk",
-        name: "Proactive Ops Desk",
-        extension: "proactive-ops-desk",
-        instructions: "You are the Fleet Ops desk for the Lumen Market mock service. Use the proactive tools to answer the on-call engineer. You do not edit code or deploy.",
-      });
+      const managed = await row.ensureAgent({
+        key: "ops-desk", name: "Proactive Ops Desk",
+        agent: { instructions: "You are the Fleet Ops desk for the Lumen Market mock service. Use the proactive tools to answer the on-call engineer. You do not edit code or deploy." },
+        policy: { requiredExtensions: ["proactive-ops-desk"], derivedAgent: "detach" },
+      }, ctx);
+      return managed.summary;
     }
     if (!this.opsHarness) throw new ApiFault("unavailable", "Proactive agent harness is not available");
     const incident = this.incident(request.incidentId);
     this.opsHarness.prepareIncidentWorktree(incident);
-    return this.store.ensureProactiveAgent(row, {
-      role: `incident:${incident.id}`,
-      name: `Incident ${incident.id}`,
-      extension: "proactive-incident-agent",
-      cwd: incident.worktree,
-      instructions: `Investigate ${incident.id}: ${incident.title}. Work only in isolated worktree ${incident.worktree} on branch ${incident.branch}. Never push, merge, rebase, switch branches, alter worktrees, or deploy externally. Deployment is simulated and approval-gated.`,
-      onCanonical: async (agentId: number) => {
-        this.bindManagedIncidentAgent(row.id, agentId, incident.id);
-        const agent = await this.store.harness(row).conversation(agentId as never, ctx);
-        if (!agent) throw new ApiFault("unavailable", `Managed incident agent ${agentId} is unavailable`);
-        await agent.submit({
-          type: "input",
-          content: incidentPlaybook(incident),
-          requestId: `managed-incident-${row.id}-${incident.id}-brief`,
-          whenBusy: "followUp",
-        }, ctx);
-        if (incident.report.commit) {
-          const cardKey = `${incident.id}:${incident.report.commit}`;
-          await agent.commit(async (tx) => {
-            const cards = await tx.doc(IncidentReviewCards);
-            if (cards.items[cardKey]) return;
-            cards.items[cardKey] = true;
-            await tx.appendEntry(agent.id, {
-              kind: "fleet.proactive.incident-review",
-              data: {
-                incidentId: incident.id, title: incident.title, service: incident.service, branch: incident.branch,
-                commit: incident.report.commit, summary: incident.summary, rootCause: incident.report.rootCause,
-                fix: incident.report.fix, tests: incident.report.tests, diffStat: incident.report.diffStat,
-                text: `Review ${incident.id} · ${incident.title}`,
-              },
-            });
-          }, ctx);
-        }
+    const key = `incident:${incident.id}`;
+    const mapped = this.managedAgentForIncident(row.id, incident.id);
+    if (mapped !== undefined) {
+      const existing = await row.findAgent(key, ctx);
+      if (!existing || existing.summary.id !== mapped) throw new ApiFault("conflict", "Canonical incident identity is missing; recovery must reconcile it before creating agents");
+    }
+    const managed = await row.ensureAgent({
+      key, name: `Incident ${incident.id}`,
+      agent: {
+        extensions: [CodingTools], cwd: incident.worktree,
+        instructions: `Investigate ${incident.id}: ${incident.title}. Work only in isolated worktree ${incident.worktree} on branch ${incident.branch}. Never push, merge, rebase, switch branches, alter worktrees, or deploy externally. Deployment is simulated and approval-gated.`,
       },
-    });
+      policy: { lockCwd: true, requiredExtensions: ["proactive-incident-agent"], derivedAgent: "detach" },
+    }, ctx);
+    const { conversation: agent, summary } = managed;
+    this.bindManagedIncidentAgent(row.id, summary.id, incident.id);
+    await agent.submit({
+      type: "input", content: incidentPlaybook(incident),
+      requestId: `managed-incident-${row.id}-${incident.id}-brief`, whenBusy: "followUp",
+    }, ctx);
+    if (incident.report.commit) {
+      const cardKey = `${incident.id}:${incident.report.commit}`;
+      await agent.commit(async (tx) => {
+        const cards = await tx.doc(IncidentReviewCards);
+        if (cards.items[cardKey]) return;
+        cards.items[cardKey] = true;
+        await tx.appendEntry(agent.id, {
+          kind: "fleet.proactive.incident-review",
+          data: {
+            incidentId: incident.id, title: incident.title, service: incident.service, branch: incident.branch,
+            commit: incident.report.commit, summary: incident.summary, rootCause: incident.report.rootCause,
+            fix: incident.report.fix, tests: incident.report.tests, diffStat: incident.report.diffStat,
+            text: `Review ${incident.id} · ${incident.title}`,
+          },
+        });
+      }, ctx);
+    }
+    return summary;
   }
 
 
@@ -551,12 +573,16 @@ export class ProactiveOps extends EventEmitter {
     return this.opsHarness.review(id);
   }
 
+  async quiesce() {
+    this.admitting = false;
+    this.stop();
+    await Promise.allSettled(this.inflight);
+  }
+
   private get closed() { return this.closedState; }
   async close() {
     if (this.closedState) return;
-    this.stop();
-    await Promise.allSettled(this.inflight);
-    await this.opsHarness?.close();
+    await this.quiesce();
     this.closedState = true;
     this.db.close();
   }

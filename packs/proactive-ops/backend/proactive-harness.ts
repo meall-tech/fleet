@@ -1,16 +1,16 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { Type } from "@earendil-works/pi-ai";
-import { configure, createRegistry, defineDoc, defineExtension, defineTask, defineTool, Harness, section, hook, ToolTask, type Conversation, type Extension, type Task, type ToolExecutionApi } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { configure, defineDoc, defineExtension, defineTask, defineTool, Harness, section, hook, ToolTask, type Conversation, type Extension, type Task, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import type { SessionRow, Store } from "./store.js";
-import { lockFile } from "./locks.js";
+import type { PackContributions, PackHost, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
 import type { ProactiveOps } from "./proactive.js";
+import { JobRuns, startJobRun } from "../../../apps/fleet-sdk/src/node/job-runtime.js";
+import type { JobDef } from "../../../apps/fleet-sdk/src/jobs.js";
+import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
 
 export type OpsIncident = {
   id: string; title: string; fingerprint: string; service: string; status: string; summary: string;
@@ -32,7 +32,7 @@ export const Deploys = defineDoc({
   scope: "session",
   initial: () => ({ items: {} as Record<string, DeployRecord> }),
 });
-const IncidentConversations = defineDoc({
+export const IncidentConversations = defineDoc({
   kind: "fleet.proactive.incident-conversations",
   version: 1,
   scope: "session",
@@ -47,6 +47,16 @@ export const IncidentReviewCards = defineDoc({
 
 type IncidentExtensions = { opsDesk: Extension; incidentAgent: Extension };
 const STAGES = ["starting", "investigating", "root_cause_found", "fix_in_progress", "ready_for_review", "deployed"];
+export const DeployJob: JobDef = {
+  id: "ops.deploy", version: 1, packId: "fleet-proactive-ops", title: "Simulated incident deployment",
+  summary: "Approval, simulated rollout, and verification with durable checkpoints.",
+  phases: [
+    { id: "approval", label: "Approval", summary: "Wait for explicit human approval", kind: "approval" },
+    { id: "rollout", label: "Rollout", summary: "Simulate rollout without external deployment" },
+    { id: "verify", label: "Verify", summary: "Verify the simulated health check" },
+  ],
+  inputs: [], approval: true, resultPath: "/proactive/deploy", seconds: 3,
+};
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }).trim();
 function ensureMockRepo(repo: string, template: string) {
   if (existsSync(join(repo, ".git"))) return;
@@ -106,50 +116,71 @@ function runTests(cwd: string, files: string[] = []) {
 }
 
 export class ProactiveHarness {
-  private constructor(readonly harness: Harness, readonly root: Conversation, private readonly store: Store, readonly repo: string, readonly worktrees: string, private readonly ops: ProactiveOps, private readonly unlock: () => void, private readonly extension: IncidentExtensions, private readonly deployTask: DeployTask) {}
-  static async open(store: Store, dataDir: string, ops: ProactiveOps, template = resolve(import.meta.dirname, "../../proactive-dpi-demo/mock-repo-template")) {
-    const rootDir = join(dataDir, "proactive-ops");
+  private readonly pendingBriefs = new Map<string, { incident: OpsIncident; conversation: Conversation }>();
+  private constructor(readonly harness: Harness, readonly root: Conversation, private readonly host: PackHost, readonly repo: string, readonly worktrees: string, private readonly ops: ProactiveOps, private readonly extension: IncidentExtensions, private readonly deployTask: DeployTask) {}
+  static async open(host: PackHost, ops: ProactiveOps, template: string, rootDir: string) {
     mkdirSync(rootDir, { recursive: true, mode: 0o700 });
     const repo = join(rootDir, "repo");
     const worktrees = join(rootDir, "worktrees");
     ensureMockRepo(repo, template);
     mkdirSync(worktrees, { recursive: true });
-    const dbPath = join(dataDir, "proactive-ops-agent.sqlite");
-    const unlock = lockFile(`${dbPath}.lock`);
-    let opened: Harness | undefined;
-    try {
-      const registry = createRegistry();
-      registry.install(CodingTools);
-      const deployTask = createDeployTask(ops);
-      const extensions = createIncidentExtension(ops, deployTask);
-      registry.install(extensions.opsDesk);
-      registry.install(extensions.incidentAgent);
-      const shellEnv = Object.fromEntries(["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG", "TERM"].flatMap((key) => process.env[key] ? [[key, process.env[key]]] : []));
-      opened = await Harness.open(await openNodeSqliteStorage(dbPath), {
-        models: store.models,
-        registry,
-        env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? repo, shellEnv }),
-        settings: { progress: { partialIntervalMs: 100, outputIntervalMs: 100 }, toolExecution: "sequential" },
-        onReport: (error) => console.error("[proactive durable agent]", error),
-      }, ctx);
-      const harness = opened!;
-      const model = store.routedModel();
-      const root = await harness.root(ctx, { agent: { model, cwd: repo, extensions: [extensions.opsDesk] } });
-      const service = new ProactiveHarness(harness, root, store, repo, worktrees, ops, unlock, extensions, deployTask);
-      store.installProactiveExtensions((sessionId) => service.sessionExtensions(sessionId));
-      await service.recover();
-      harness.resume();
-      return service;
-    } catch (error) {
-      await opened?.close(ctx).catch(() => {});
-      unlock();
-      throw error;
-    }
+    const legacyPath = join(host.legacyDataDir, "proactive-ops-agent.sqlite");
+    const deployTask = createDeployTask(ops);
+    const extension = createIncidentExtension(ops, deployTask);
+    const harness = await host.durable.open("proactive-ops-agent", {
+      cwd: repo, extensions: [CodingTools, extension.opsDesk, extension.incidentAgent], tasks: [deployTask],
+      ...(existsSync(legacyPath) ? { legacyPath } : {}),
+    }, ctx);
+    const root = await harness.root(ctx, { agent: { model: host.models.resolve(), cwd: repo, extensions: [extension.opsDesk] } });
+    const service = new ProactiveHarness(harness, root, host, repo, worktrees, ops, extension, deployTask);
+    await service.recover();
+    return service;
   }
-  sessionExtensions(sessionId: string): Record<string, Extension> {
-    const incident = createIncidentExtension(this.ops, this.deployTask, (conversationId) =>
-      this.ops.managedIncidentForAgent(sessionId, conversationId) ?? this.ops.incidentByConversation(conversationId));
-    return { [this.extension.opsDesk.name]: this.extension.opsDesk, [incident.incidentAgent.name]: incident.incidentAgent };
+  sessionContributions(session: PackSession): PackContributions {
+    const extensions = createIncidentExtension(this.ops, this.deployTask, (conversationId) => {
+      const incident = this.ops.managedIncidentForAgent(session.id, conversationId);
+      if (!incident) throw Error("This session agent does not own a managed incident");
+      return incident;
+    });
+    return {
+      readOnlyTools: ["query_logs", "log_summary", "list_incidents"],
+      extensions: [
+        { extension: extensions.opsDesk, selection: "managed", title: "Ops Desk", description: "Reviewed logs and incident summaries." },
+        { extension: extensions.incidentAgent, selection: "managed", title: "Incident agent", description: "Isolated investigation and approval-gated simulated rollout." },
+      ],
+      jobs: [{
+        definition: DeployJob, task: this.deployTask,
+        start: async (tx, input) => {
+          this.ops.requireAdmission();
+          const incident = this.ops.managedIncidentForAgent(session.id, Number(input.conversationId));
+          if (!incident || incident.status !== "ready_for_review" || !incident.report.commit)
+            throw Error("Only the canonical agent's reviewed incident commit can be deployed");
+          return createDeployRun(tx, this.ops, this.deployTask, incident, { ...input, summary: incident.summary });
+        },
+      }],
+      documents: [Deploys, IncidentConversations, IncidentReviewCards].map((token) => ({ token, expose: "none" as const })),
+    };
+  }
+  async ready(session: PackSession) {
+    for (const incident of this.ops.incidentRecords()) {
+      const managed = await session.findAgent(`incident:${incident.id}`, ctx);
+      const mapped = this.ops.managedAgentForIncident(session.id, incident.id);
+      if (mapped !== undefined && (!managed || managed.summary.id !== mapped)) throw Error(`Canonical incident identity missing for ${session.id}/${incident.id}`);
+      if (managed) {
+        this.ops.bindManagedIncidentAgent(session.id, managed.summary.id, incident.id);
+        if ((await managed.conversation.agent(ctx)).cwd !== incident.worktree)
+          await session.configureAgent(`incident:${incident.id}`, { cwd: incident.worktree }, ctx);
+      }
+    }
+    await this.recoverDeploys(session.harness);
+    for (const [id, pending] of this.pendingBriefs) {
+      if (!this.ops.acceptingWork) break;
+      await pending.conversation.submit({
+        type: "input", content: incidentPlaybook(pending.incident),
+        requestId: `incident-${id}-brief`, whenBusy: "followUp",
+      }, ctx);
+      this.pendingBriefs.delete(id);
+    }
   }
 
   private async recover() {
@@ -157,15 +188,15 @@ export class ProactiveHarness {
     const conversations = await this.harness.snapshot(IncidentConversations, ctx);
     for (const incident of this.ops.incidentRecords()) {
       ensureWorktree(this.repo, incident.branch, incident.worktree);
-      if (incident.conversationId || conversations?.items[incident.id]) await this.startIncident(incident);
+      if (incident.conversationId || conversations?.items[incident.id]) await this.restoreIncident(incident);
     }
   }
 
   prepareIncidentWorktree(incident: OpsIncident) {
     ensureWorktree(this.repo, incident.branch, incident.worktree);
   }
-  private async recoverDeploys() {
-    const deploys = await this.harness.snapshot(Deploys, ctx);
+  private async recoverDeploys(harness = this.harness) {
+    const deploys = await harness.snapshot(Deploys, ctx);
     for (const request of Object.values(deploys?.items ?? {})) {
       const incident = this.ops.incidentRecords().find((item) => item.id === request.incidentId);
       if (!incident || incident.deploy.status === request.status) continue;
@@ -186,12 +217,13 @@ export class ProactiveHarness {
       this.ops.saveIncident(incident);
     }
   }
-  async startIncident(incident: OpsIncident) {
+  private async restoreIncident(incident: OpsIncident) {
     ensureWorktree(this.repo, incident.branch, incident.worktree);
     let conversation: Conversation | undefined;
     if (incident.conversationId) conversation = await this.harness.conversation(incident.conversationId as never, ctx);
+    if (incident.conversationId && !conversation) throw Error(`Missing legacy incident conversation ${incident.conversationId}`);
     if (!conversation) {
-      const model = this.store.routedModel();
+      const model = this.host.models.resolve();
       const conversationId = await this.harness.commit(async (tx) => {
         const conversations = await tx.doc(IncidentConversations);
         const existing = conversations.items[incident.id];
@@ -209,16 +241,12 @@ export class ProactiveHarness {
       this.ops.saveIncident(incident);
       conversation = await this.harness.conversation(conversationId as never, ctx);
     }
-    await conversation!.submit({
-      type: "input",
-      content: incidentPlaybook(incident),
-      requestId: `incident-${incident.id}-brief`,
-      whenBusy: "followUp",
-    }, ctx);
-    this.harness.resume();
+    if (!conversation) throw Error(`Missing legacy incident conversation for ${incident.id}`);
+    this.pendingBriefs.set(incident.id, { incident, conversation });
     return incident.conversationId;
   }
   async requestDeploy(incidentId: string, commit: string, summary: string) {
+    this.ops.requireAdmission();
     const incident = this.ops.incident(incidentId);
     if (incident.status !== "ready_for_review" || incident.report.commit !== commit)
       throw new Error("Only the reviewed incident commit can be deployed.");
@@ -226,11 +254,9 @@ export class ProactiveHarness {
       const deploys = await tx.doc(Deploys);
       const existing = Object.values(deploys.items).find((entry) => entry.incidentId === incidentId && entry.status !== "declined");
       if (existing) return existing.id;
-      const id = await tx.createTask(this.deployTask, { incidentId, commit }, { ownership: { kind: "conversation" }, conversationId: this.root.id });
-      deploys.items[String(id)] = {
-        id: Number(id), incidentId, commit, summary, status: "awaiting_approval", revision: null,
-        requestedAt: Date.now(), decidedAt: null, note: null, verification: null,
-      };
+      const id = await createDeployRun(tx, this.ops, this.deployTask, incident, {
+        conversationId: this.root.id, summary, startedBy: "you", now: Date.now(),
+      });
       incident.deploy = { status: "awaiting_approval", updatedAt: Date.now() };
       incident.updatedAt = Date.now();
       this.ops.saveIncident(incident);
@@ -261,29 +287,34 @@ export class ProactiveHarness {
     this.harness.resume();
     return incident;
   }
-  async decideManaged(row: SessionRow, incidentId: string, approved: boolean, note: string | null) {
+  async decideManaged(row: PackSession, incidentId: string, approved: boolean, note: string | null) {
     const incident = this.ops.incident(incidentId);
-    const h = this.store.harness(row);
+    const h = row.harness;
     const deploys = await h.snapshot(Deploys, ctx);
     const request = Object.values(deploys?.items ?? {}).find((item) => item.incidentId === incidentId && item.status === "awaiting_approval");
     if (!request) throw new Error("Incident has no pending deploy approval in this session");
     const currentTask = await h.getTask(request.id as never, ctx);
     const replace = !currentTask || (currentTask.state.status === "terminal" && currentTask.state.outcome.status !== "completed");
-    const agentId = replace ? this.ops.managedAgentForIncident(row.id, incidentId) : undefined;
-    if (replace && agentId === undefined) throw new Error("Incident agent is not mapped in this session");
+    const agentId = this.ops.managedAgentForIncident(row.id, incidentId);
+    if (agentId === undefined) throw new Error("Incident agent is not mapped in this session");
     await h.commit(async (tx) => {
       const doc = await tx.doc(Deploys);
       const pending = doc.items[String(request.id)];
       if (!pending || pending.status !== "awaiting_approval") throw new Error("Deploy is no longer awaiting approval");
       if (approved && replace) {
-        const id = await tx.createTask(this.deployTask, { incidentId, commit: pending.commit }, { ownership: { kind: "conversation" }, conversationId: agentId! as never });
+        const id = await createDeployRun(tx, this.ops, this.deployTask, incident, {
+          conversationId: agentId as ConversationId, summary: pending.summary,
+          startedBy: "you", now: Date.now(), replace: true,
+        });
         pending.status = "failed";
         pending.note = "Previous durable task was orphaned; restarted after approval.";
         doc.items[String(id)] = { ...pending, id: Number(id), status: "deploying", decidedAt: Date.now(), note };
+        await setDeployJobState(tx, agentId as ConversationId, id, "running", "rollout", Date.now());
       } else {
         pending.status = approved ? "deploying" : "declined";
         pending.decidedAt = Date.now();
         pending.note = note;
+        await setDeployJobState(tx, agentId as ConversationId, request.id as TaskId, approved ? "running" : "declined", approved ? "rollout" : "approval", Date.now());
       }
     }, ctx);
     incident.deploy = { status: approved ? "deploying" : "declined", ...(note ? { note } : {}), updatedAt: Date.now() };
@@ -295,7 +326,50 @@ export class ProactiveHarness {
     return incident;
   }
   review(incidentId: string) { const incident = this.ops.incident(incidentId); return { ...incident, ...branchReview(incident.worktree), report: incident.report }; }
-  close() { return this.harness.close(ctx).finally(this.unlock); }
+}
+
+async function createDeployRun(
+  tx: Tx, ops: ProactiveOps, task: DeployTask, incident: OpsIncident,
+  input: { conversationId: ConversationId; summary: string; startedBy: "agent" | "you"; owner?: TaskId; toolCallId?: string; now: number; replace?: boolean },
+): Promise<TaskId<DeployResult>> {
+  const doc = await tx.doc(Deploys);
+  if (!input.replace) {
+    const existing = Object.values(doc.items).find((item) => item.incidentId === incident.id && item.commit === incident.report.commit &&
+      ["awaiting_approval", "deploying", "verifying", "deployed"].includes(item.status));
+    if (existing) return existing.id as TaskId<DeployResult>;
+    ops.requireAdmission();
+    if (incident.status !== "ready_for_review") throw Error("Nothing to deploy yet. Run submit_fix first.");
+  }
+  if (!incident.report.commit) throw Error("Incident has no reviewed commit");
+  const id = await startJobRun(tx, {
+    ...input, definition: DeployJob, task, values: {}, input: { incidentId: incident.id, commit: incident.report.commit },
+  }) as TaskId<DeployResult>;
+  doc.items[String(id)] = {
+    id: Number(id), incidentId: incident.id, commit: incident.report.commit, summary: input.summary,
+    status: "awaiting_approval", revision: null, requestedAt: input.now, decidedAt: null, note: null, verification: null,
+  };
+  await setDeployJobState(tx, input.conversationId, id, "waiting", "approval", input.now);
+  return id;
+}
+
+async function setDeployJobState(
+  tx: Tx, conversationId: ConversationId, id: TaskId,
+  status: "running" | "waiting" | "completed" | "declined" | "aborted", phase: string, now: number,
+) {
+  const run = (await tx.doc(JobRuns, conversationId)).items[String(id)];
+  // Historical ops.deploy tasks predate the standard job document.
+  if (!run) return;
+  run.status = status;
+  run.phase = phase;
+  run.updatedAt = now;
+  run.approval = status === "waiting" ? "pending" : status === "declined" ? "declined" : status === "aborted" ? "cancelled" : "approved";
+  const active = run.phases.findIndex((item) => item.id === phase);
+  run.phases.forEach((item, index) => {
+    item.status = index < active || status === "completed" ? "done" : index > active ? "pending" : status === "waiting" ? "waiting" : status === "aborted" || status === "declined" ? "aborted" : "running";
+    if (index === active && item.startedAt === undefined) item.startedAt = now;
+    if (item.status === "done" || item.status === "aborted") item.endedAt = now;
+  });
+  if (status === "completed" || status === "declined" || status === "aborted") run.endedAt = now;
 }
 
 export function createDeployTask(ops: ProactiveOps) {
@@ -304,15 +378,32 @@ export function createDeployTask(ops: ProactiveOps) {
     phases: {
       approval: async (task, runtime, context) => {
         for (;;) {
-          const request = (await runtime.snapshot(Deploys, context))?.items[String(task.id)];
-          if (request?.status === "declined") {
-            await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: { approved: false, note: request.note, revision: null, checkouts: 0, errors: 0 } } }), context);
+          let request = (await runtime.snapshot(Deploys, context))?.items[String(task.id)];
+          if (!request) throw Error("Durable deploy request is missing");
+          const run = (await runtime.snapshot(JobRuns, runtime.conversationId, context))?.items[String(task.id)];
+          if (request.status === "awaiting_approval" && (run?.approval === "approved" || run?.approval === "declined")) {
+            await runtime.commit(async (tx) => {
+              const pending = (await tx.doc(Deploys)).items[String(task.id)];
+              if (pending.status === "awaiting_approval") {
+                pending.status = run.approval === "approved" ? "deploying" : "declined";
+                pending.decidedAt = runtime.now();
+              }
+              return undefined;
+            }, context);
+            request = (await runtime.snapshot(Deploys, context))!.items[String(task.id)];
+          }
+          if (request.status === "declined") {
+            await runtime.commit(async (tx) => {
+              await setDeployJobState(tx, runtime.conversationId, task.id, "declined", "approval", runtime.now());
+              return { status: "terminal", outcome: { status: "completed", result: { approved: false, note: request.note, revision: null, checkouts: 0, errors: 0 } } };
+            }, context);
             return;
           }
           if (request?.status === "deploying") {
             const revision = `sim-${task.input.incidentId.toLowerCase()}-${task.input.commit.slice(0, 7)}`;
             await runtime.commit(async (tx) => {
               (await tx.doc(Deploys)).items[String(task.id)].revision = revision;
+              await setDeployJobState(tx, runtime.conversationId, task.id, "running", "rollout", runtime.now());
               return { status: "running", checkpoint: { phase: "rollout", revision } };
             }, context);
             return;
@@ -325,6 +416,7 @@ export function createDeployTask(ops: ProactiveOps) {
         await runtime.sleep(runtime.now() + 1000, context);
         await runtime.commit(async (tx) => {
           (await tx.doc(Deploys)).items[String(task.id)].status = "verifying";
+          await setDeployJobState(tx, runtime.conversationId, task.id, "running", "verify", runtime.now());
           return { status: "running", checkpoint: { phase: "verify", revision, liveAt: runtime.now() } };
         }, context);
       },
@@ -338,6 +430,7 @@ export function createDeployTask(ops: ProactiveOps) {
           const request = doc.items[String(task.id)];
           request.status = errors === 0 ? "deployed" : "failed";
           request.verification = { checkouts, errors };
+          await setDeployJobState(tx, runtime.conversationId, task.id, "completed", "verify", runtime.now());
           const incident = ops.incident(request.incidentId);
           incident.status = errors === 0 ? "closed" : "blocked";
           incident.deploy = { status: request.status, updatedAt: runtime.now() };
@@ -354,6 +447,7 @@ export function createDeployTask(ops: ProactiveOps) {
       await runtime.commit(async (tx) => {
         const request = (await tx.doc(Deploys)).items[String(task.id)];
         if (request && ["awaiting_approval", "deploying", "verifying"].includes(request.status)) request.status = "cancelled";
+        await setDeployJobState(tx, runtime.conversationId, task.id, "aborted", "approval", runtime.now());
         return { status: "terminal", outcome: { status: "aborted" } };
       }, context);
     },
@@ -471,20 +565,13 @@ function createIncidentExtension(
     replay: "safe",
     execute: async (args, api, context) => {
       const incident = await ownIncident(api);
-      if (incident.status !== "ready_for_review" || !incident.report.commit)
-        throw Error("Nothing to deploy yet. Run submit_fix first.");
       let taskId = await api.commit(async (tx) => {
-        const doc = await tx.doc(Deploys);
-        const existing = Object.values(doc.items).find((item) =>
-          item.incidentId === incident.id && item.commit === incident.report.commit &&
-          ["awaiting_approval", "deploying", "verifying", "deployed"].includes(item.status));
-        if (existing) return existing.id as never;
-        const id = await tx.createTask(deployTask, { incidentId: incident.id, commit: incident.report.commit! }, { ownership: { kind: "conversation" }, conversationId: api.conversationId });
-        doc.items[String(id)] = {
-          id: Number(id), incidentId: incident.id, commit: incident.report.commit!, summary: args.summary,
-          status: "awaiting_approval", revision: null, requestedAt: Date.now(), decidedAt: null, note: null, verification: null,
-        };
-        incident.deploy = { status: "awaiting_approval", updatedAt: Date.now() };
+        const id = await createDeployRun(tx, ops, deployTask, incident, {
+          conversationId: api.conversationId, summary: args.summary, startedBy: "agent",
+          owner: api.taskId, toolCallId: api.callId, now: Date.now(),
+        });
+        const request = (await tx.doc(Deploys)).items[String(id)];
+        incident.deploy = { status: request.status, ...(request.note ? { note: request.note } : {}), updatedAt: Date.now() };
         incident.updatedAt = Date.now();
         ops.saveIncident(incident);
         return id;
@@ -496,13 +583,17 @@ function createIncidentExtension(
           const previous = doc.items[String(taskId)];
           if (!previous) throw Error("The interrupted deploy request disappeared.");
           const approved = previous.status === "deploying" || previous.status === "verifying";
-          const id = await tx.createTask(deployTask, { incidentId: incident.id, commit: previous.commit }, { ownership: { kind: "conversation" }, conversationId: api.conversationId });
+          const id = await createDeployRun(tx, ops, deployTask, incident, {
+            conversationId: api.conversationId, summary: previous.summary, startedBy: "agent",
+            owner: api.taskId, toolCallId: api.callId, now: Date.now(), replace: true,
+          });
           previous.status = "failed";
           previous.note = "Previous durable task was orphaned; a replacement was created.";
           doc.items[String(id)] = {
             ...previous, id: Number(id), status: approved ? "deploying" : "awaiting_approval",
             decidedAt: approved ? previous.decidedAt : null,
           };
+          await setDeployJobState(tx, api.conversationId, id, approved ? "running" : "waiting", approved ? "rollout" : "approval", Date.now());
           incident.deploy = { status: approved ? "deploying" : "awaiting_approval", updatedAt: Date.now() };
           incident.updatedAt = Date.now();
           ops.saveIncident(incident);
@@ -531,7 +622,6 @@ function createIncidentExtension(
   const incidentAgent = defineExtension({
     name: "proactive-incident-agent",
     tools: [queryLogs, logSummary, updateIncident, submitFix, deploy],
-    tasks: [deployTask],
     sections: [section("incident_playbook", () => "You investigate a mock production incident in an isolated reviewed worktree. Follow the initial playbook; never push, merge, rebase, switch branches, or touch main. Use the Ops tools for logs. Deployment is simulator-only.", { tag: false })],
     hooks: [hook(ToolTask, {
       beforeTool: (call) => {

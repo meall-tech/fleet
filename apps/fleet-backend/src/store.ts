@@ -46,8 +46,14 @@ import { fauxModels, installFaux } from "./faux.js";
 import {
   Harness,
   createRegistry,
+  defineDoc,
+  configure as configureAgent,
   type Registry,
+  type ConversationDocToken,
+  type SessionDocToken,
+  type JsonObject,
   InboxDoc,
+  LiveDoc,
   AgentDoc,
   type Conversation,
   type ConversationId,
@@ -64,12 +70,24 @@ import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCoreTools, Workspace, type SpawnSession } from "./core-tools.js";
-import { createJobs, JobRuns, JOB_DEFS, jobDef, resolveJobInput, type Jobs } from "./jobs.js";
+import { createJobs, JobRuns, JOB_DEFS, resolveJobInput, type Jobs } from "./jobs.js";
+import { observeJobRuns } from "./job-reconciliation.js";
 import { ADDON_INFO, createAddons, PROMPTS, PromptChecklist } from "./addons.js";
 import type { JevCredentialProvider } from "./jev.js";
 import { JOB_RUNS_DOC } from "../../fleet-sdk/src/jobs.js";
-import { PACKS, packById } from "./packs.js";
+import { PACKS } from "./packs.js";
 import { PackRegistry } from "./packs.js";
+import type { Context } from "@earendil-works/chord";
+import { Router } from "express";
+import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
+import type { ManagedAgent, ManagedAgentSpec, PackHost, PackRuntime, PackSession } from "../../fleet-sdk/src/node/pack-host.js";
+import { ManagedAgents, PackDrain, PackMembers, SessionPacks, validateContributionOwnership, type ContributionBundle, type PackOwnership } from "./pack-contributions.js";
+import { AgentPolicy, reconcileAgentTools } from "./agent-policy.js";
+import { Artifacts, ArtifactStore } from "./artifacts.js";
+import { createArtifactTools } from "./artifact-tools.js";
+import { PackWorkflow } from "./pack-workflow.js";
+import { createPackAuthoringTools } from "./pack-authoring-tools.js";
+import { PackReviewReceipts, appendPackReview } from "./pack-review.js";
 
 
 export const DURABLE_VERSION = "1.0.3";
@@ -83,6 +101,9 @@ export const WRITE_TOOLS = new Set([
   "run_durable_job",
   "subagent",
   "start_session",
+  "publish_artifact",
+  "validate_pack",
+  "request_pack_install",
 ]);
 
 /** Upgrade saved selections before recovery, and historical selections whenever a conversation is forked. */
@@ -137,19 +158,23 @@ export interface StoreOptions {
 /** apps/fleet-backend/src → the checkout root. */
 const CODE_DIR = resolve(import.meta.dirname, "../../..");
 const DEFAULT_CODEX_MODEL_ID = "gpt-5.5";
-const AGENT_DOCS = { [JOB_RUNS_DOC]: JobRuns, "demo.workspace": Workspace } as const;
+const AGENT_DOCS = { [JOB_RUNS_DOC]: JobRuns, "demo.workspace": Workspace, "fleet.artifacts": Artifacts } as const;
 export const AGENT_DOC_KINDS = Object.keys(AGENT_DOCS);
 export const DEVICE_DOC_KINDS = ["app.shared-state"];
+const PackSelections = defineDoc<{ receipts: Record<string, boolean> }>({
+  kind: "fleet.pack-selections", version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ receipts: {} }),
+});
 
 
 type Opened = {
+  row: SessionRow;
   harness: Harness;
   unlock: () => void;
   unsubscribe: () => void;
   jobs: Jobs;
   registry: Registry;
   extensions: Record<string, Extension>;
-  proactiveExtensions: Set<string>;
+  packs: SessionPacks;
 };
 type Resolved = { row: SessionRow; h: Harness; c: Conversation };
 
@@ -169,13 +194,23 @@ export class Store {
   readonly opened = new Map<string, Opened>();
   readonly errors = new Map<string, string>();
   readonly packs: PackRegistry;
+  readonly packWorkflow: PackWorkflow;
+  private artifactStores = new Map<string, ArtifactStore>();
   readonly catalog: DatabaseSync;
   readonly startedAt = Date.now();
   shared!: SharedState;
   uid!: string;
   modelList: ModelInfo[] = [];
-  private proactiveExtensions?: (sessionId: string) => Record<string, Extension>;
-  private proactiveAgentLoads = new Map<string, Promise<AgentSummary>>();
+  private runtimes = new Map<string, PackRuntime>();
+  private sessionOperation = Promise.resolve();
+  private services = new Map<string, Map<string, { harness: Harness; unlock: () => void; unsubscribe: () => void }>>();
+  private serviceLoads = new Map<string, Promise<Harness>>();
+  private drainingWork = new Map<string, WeakMap<Harness, { tasks: Set<TaskId>; submissions: Set<SubmissionId> }>>();
+  private conversationHomes = new WeakMap<Conversation, Harness>();
+  private running = false;
+  private recoveryHeld = false;
+  private closing = false;
+  private drainScheduled = false;
   private unlockCatalog: () => void;
   private unlockShared?: () => void;
   private readonly credentials: SqliteCredentialStore;
@@ -232,18 +267,50 @@ export class Store {
     this.uid = uid?.value ?? randomUUID();
     if (!uid) this.catalog.prepare("INSERT INTO meta(key,value) VALUES('device_uid',?)").run(this.uid);
     this.catalog.prepare("DELETE FROM requests WHERE createdAt < ?").run(Date.now() - 24 * 3600_000);
+    this.packWorkflow = new PackWorkflow({
+      dataDir: options.dataDir,
+      codeDir: resolve(import.meta.dirname, ".."),
+      versions: { sdk: 1, fleetApi: 1, piDurable: DURABLE_VERSION },
+      validationImage: process.env.FLEET_PACK_VALIDATOR_IMAGE,
+      packs: {
+        list: () => this.packs.list(),
+        install: (archive) => this.packs.install(archive),
+        activate: (id) => this.packs.activate(id),
+      },
+      resolveAgent: async (target) => {
+        const { row, c } = await this.resolveAgent(target.sessionId, target.agentId);
+        return { cwd: (await c.agent(ctx)).cwd ?? row.cwd };
+      },
+      setAgentPack: async (target, id, extensions, receiptKey) => {
+        const { row, c } = await this.resolveAgent(target.sessionId, target.agentId);
+        await this.selectPackExtensions(row, c, id, extensions, receiptKey);
+      },
+      appendReview: async (target, id, receiptKey) => {
+        const { h, c } = await this.resolveAgent(target.sessionId, target.agentId);
+        await appendPackReview(h, c.id, id, receiptKey, ctx);
+      },
+      notify: this.notify,
+    });
   }
 
   static async open(options: StoreOptions) {
     const store = new Store({ ...options, dataDir: resolve(options.dataDir) });
     // Start dirs are where new sessions begin; create any that do not exist yet.
     await Promise.all(options.startDirs.map((dir) => mkdir(dir, { recursive: true }).catch(() => {})));
-      await store.packs.open();
+    await store.packs.open();
     try {
       store.unlockShared = lockFile(`${store.sharedStatePath}.lock`);
       store.shared = await SharedState.open(store.sharedStatePath);
       store.shared.harness.subscribeCommits(() => store.notify());
+      store.modelList = await store.loadModels();
+      await store.packs.restore();
+      const recovery = store.packs.recoveryProblems();
+      store.recoveryHeld = recovery.length > 0;
       for (const row of store.list()) {
+        if (store.recoveryHeld) {
+          store.errors.set(row.id, `Recovery paused: ${recovery.join("; ")}`);
+          continue;
+        }
         try {
           await store.openAgent(row);
         } catch (e) {
@@ -252,8 +319,16 @@ export class Store {
       }
       if (!(await store.shared.initialized()))
         await store.shared.initialize({ goal: "Explore durable agents", counter: 0, notes: [] });
-      store.modelList = await store.loadModels();
-      for (const { harness } of store.opened.values()) harness.resume();
+      for (const { row } of store.opened.values()) {
+        for (const [id, runtime] of store.runtimes) await runtime.ready?.(store.packSession(id, row), ctx);
+      }
+      await store.packWorkflow.open();
+      store.running = true;
+      if (!store.recoveryHeld) {
+        for (const { harness } of store.opened.values()) harness.resume();
+        for (const services of store.services.values()) for (const { harness } of services.values()) harness.resume();
+      }
+      await store.packs.finishDraining();
       return store;
     } catch (e) {
       await store.close().catch(() => {});
@@ -269,6 +344,13 @@ export class Store {
   }
   notify = () => {
     for (const fn of this.listeners) fn();
+    if (this.running && !this.closing && !this.drainScheduled) {
+      this.drainScheduled = true;
+      queueMicrotask(() => {
+        this.drainScheduled = false;
+        if (!this.closing) void this.packs.finishDraining().catch((error) => console.error("[pack drain]", String(error)));
+      });
+    }
   };
 
   // ------------------------------------------------------------ device
@@ -281,14 +363,15 @@ export class Store {
       platform: `${platform()}-${process.arch} node ${process.version}`,
       apiVersion: 1,
       durableVersion: DURABLE_VERSION,
+      packSdkVersion: 1,
       startedAt: this.startedAt,
       startDirs: this.startDirs,
       models: this.modelList,
       defaultModel: this.defaultModel(),
       storage: { dataDir: this.options.dataDir, catalogPath: this.catalogPath, appStatePath: this.sharedStatePath },
       codeDir: CODE_DIR,
-      capabilities: ["events", "docs", "jobs", "packs"],
-      jobs: JOB_DEFS,
+      capabilities: ["events", "docs", "jobs", "packs", "artifacts", "pack-authoring"],
+      jobs: [...new Map([...JOB_DEFS, ...[...this.opened.values()].flatMap(({ jobs }) => jobs.defs)].map((def) => [def.id, def])).values()],
       packs: [
         ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
         ...this.packs.list(),
@@ -422,85 +505,405 @@ export class Store {
     throw notFound(`No session "${ref}" on ${this.name}`);
   }
 
+  /** An explicit activation releases a persisted recovery hold only after every definition is available. */
+  async recoverPackSessions() {
+    if (!this.running || !this.recoveryHeld) return;
+    const problems = this.packs.recoveryProblems();
+    if (problems.length) {
+      for (const row of this.list()) this.errors.set(row.id, `Recovery paused: ${problems.join("; ")}`);
+      this.notify();
+      return;
+    }
+    try {
+      for (const row of this.list()) await this.openAgent(row);
+      for (const { row } of this.opened.values())
+        for (const [id, runtime] of this.runtimes) await runtime.ready?.(this.packSession(id, row), ctx);
+    } catch (error) {
+      for (const row of this.list()) this.errors.set(row.id, `Recovery paused: ${error instanceof Error ? error.message : String(error)}`);
+      this.notify();
+      throw error;
+    }
+    this.recoveryHeld = false;
+    for (const { row, harness } of this.opened.values()) {
+      this.errors.delete(row.id);
+      harness.resume();
+    }
+    for (const services of this.services.values()) for (const { harness } of services.values()) harness.resume();
+    this.notify();
+  }
+
   harness(row: SessionRow) {
+    if (this.recoveryHeld) throw new ApiFault("unavailable", this.errors.get(row.id) ?? "Session recovery is paused pending explicit pack activation");
     const h = this.opened.get(row.id)?.harness;
     if (!h) throw new ApiFault("unavailable", this.errors.get(row.id) ?? `Session ${row.name} is unavailable`);
     return h;
   }
-  installProactiveExtensions(factory: (sessionId: string) => Record<string, Extension>) {
-    this.proactiveExtensions = factory;
-    for (const [sessionId, opened] of this.opened) this.installProactiveExtensionsFor(sessionId, opened);
+  createPackHost(manifest: FleetPackManifest, packDir: string, router = Router(), recoveryRouter = Router()): PackHost {
+    const id = manifest.id;
+    const dataDir = join(this.options.dataDir, "pack-data", id);
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    return {
+      sdkVersion: 1, manifest, packDir, dataDir, legacyDataDir: this.options.dataDir, router, recoveryRouter,
+      sessions: {
+        list: () => Promise.all(this.list().map((row) => this.sessionSummary(row))),
+        resolve: async (ref) => this.packSession(id, this.resolveSession(ref)),
+      },
+      models: { catalog: this.models, resolve: (preferred) => this.routedModel(preferred) },
+      credentials: { read: async (provider, context) => {
+        context.abortSignal?.throwIfAborted();
+        const declared = manifest.access?.some((access) => access.kind === "credentials" && (!access.targets?.length || access.targets.includes(provider)));
+        if (!declared) throw invalid(`Pack ${id} did not declare credential access for ${provider}`);
+        const credential = await this.credentials.read(provider);
+        const value = credential?.type === "oauth" ? credential.access : credential?.key;
+        return typeof value === "string" && value ? value : undefined;
+      } },
+      durable: { open: (key, options, context) => this.openPackService(id, key, dataDir, options, context) },
+      events: { notify: this.notify, subscribe: (listener) => this.subscribe(listener) },
+      artifacts: { publish: (input, context) => this.publishArtifact(input, context) },
+    };
   }
-  removeProactiveExtensions() {
-    this.proactiveExtensions = undefined;
-    for (const opened of this.opened.values()) {
-      for (const name of opened.proactiveExtensions) {
-        const extension = opened.extensions[name];
-        if (extension) opened.registry.uninstall(extension);
-        delete opened.extensions[name];
+
+  private packSession(packId: string, row: SessionRow): PackSession {
+    const store = this;
+    return {
+      id: row.id, cwd: row.cwd,
+      get harness() {
+        const harness = store.opened.get(row.id)?.harness;
+        if (!harness) throw new ApiFault("unavailable", `Session ${row.name} is not constructed`);
+        return harness;
+      },
+      findAgent: (key, context) => store.findManagedAgent(packId, row, key, context),
+      ensureAgent: (spec, context) => store.ensureManagedAgent(packId, row, spec, context),
+      configureAgent: async (key, change, context) => {
+        const managed = await store.findManagedAgent(packId, row, key, context);
+        if (!managed) throw notFound(`Managed agent ${key} not found`);
+        await managed.conversation.commit(async (tx) => {
+          await configureAgent(tx, managed.conversation.id, change);
+          await ensureCoreAgent(tx, managed.conversation.id);
+          await reconcileAgentTools(tx, managed.conversation.id, store.writerNames(store.opened.get(row.id)!.packs));
+        }, context);
+        store.notify();
+      },
+      renameAgent: async (key, name) => {
+        const managed = await store.findManagedAgent(packId, row, key, ctx);
+        if (!managed) throw notFound(`Managed agent ${key} not found`);
+        store.setAgentName(row, managed.conversation.id as number, name);
+        store.notify();
+      },
+    };
+  }
+
+  private async findManagedAgent(packId: string, row: SessionRow, key: string, context: Context): Promise<ManagedAgent | undefined> {
+    const harness = this.opened.get(row.id)?.harness;
+    if (!harness) throw new ApiFault("unavailable", `Session ${row.name} is unavailable`);
+    const item = (await harness.snapshot(ManagedAgents, context))?.items[JSON.stringify([packId, key])];
+    if (!item) return undefined;
+    const conversation = await harness.conversation(item.agentId as ConversationId, context);
+    if (!conversation) throw new ApiFault("unavailable", `Managed agent ${key} is missing; preserving its identity`);
+    this.conversationHomes.set(conversation, harness);
+    return { conversation, summary: await this.agentSummary(row, conversation) };
+  }
+
+  private async ensureManagedAgent(packId: string, row: SessionRow, spec: ManagedAgentSpec, context: Context): Promise<ManagedAgent> {
+    if (!spec.key || spec.policy.derivedAgent !== "detach") throw invalid("Invalid managed agent identity or policy");
+    const opened = this.opened.get(row.id);
+    if (!opened) throw new ApiFault("unavailable", `Session ${row.name} is unavailable`);
+    const required = spec.policy.requiredExtensions ?? [];
+    for (const name of required) {
+      if (!opened.packs.bundles.get(packId)?.extensions.some((member) => member.extension.name === name))
+        throw invalid(`Managed extension ${name} is not owned by ${packId}`);
+    }
+    const id = await opened.harness.commit(async (tx) => {
+      const doc = await tx.doc(ManagedAgents);
+      const key = JSON.stringify([packId, spec.key]);
+      const previous = doc.items[key];
+      if (previous) {
+        const state = await tx.doc(AgentDoc, previous.agentId as ConversationId);
+        const formerlyRequired = new Set(previous.policy.requiredExtensions ?? []);
+        if (Array.isArray(state.extensions)) state.extensions = [...state.extensions.filter((name) => !formerlyRequired.has(name)), ...required];
+        else state.extensions = {
+          add: [...(state.extensions?.add ?? []).filter((name) => !formerlyRequired.has(name)), ...required],
+          remove: (state.extensions?.remove ?? []).filter((name) => !required.includes(name)),
+        };
+        previous.policy = spec.policy;
+        await reconcileAgentTools(tx, previous.agentId as ConversationId, this.writerNames(opened.packs));
+        return previous.agentId as ConversationId;
       }
-      opened.proactiveExtensions.clear();
-    }
+      if (this.packs.list().find((pack) => pack.id === packId)?.lifecycle === "draining")
+        throw invalid(`Pack ${packId} is not accepting new managed agents`);
+      const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
+      await configureAgent(tx, conversation.id, {
+        model: this.routedModel({ provider: row.provider, modelId: row.model }), cwd: row.cwd,
+        ...spec.agent,
+      });
+      await ensureCoreAgent(tx, conversation.id);
+      const state = await tx.doc(AgentDoc, conversation.id);
+      const selected = Array.isArray(state.extensions) ? state.extensions : [CodingTools.name, ...(state.extensions?.add ?? [])];
+      state.extensions = [...new Set([...selected, ...required])];
+      await reconcileAgentTools(tx, conversation.id, this.writerNames(opened.packs));
+      doc.items[key] = { packId, key: spec.key, agentId: conversation.id as number, policy: spec.policy };
+      return conversation.id;
+    }, context);
+    const conversation = await opened.harness.conversation(id, context);
+    if (!conversation) throw new ApiFault("unavailable", `Managed agent ${spec.key} is missing; preserving its identity`);
+    this.conversationHomes.set(conversation, opened.harness);
+    if (!this.names(row.id).has(id as number)) this.setAgentName(row, id as number, spec.name);
+    this.notify();
+    return { conversation, summary: await this.agentSummary(row, conversation) };
   }
 
-  private installProactiveExtensionsFor(sessionId: string, opened: Opened) {
-    const extensions = this.proactiveExtensions?.(sessionId) ?? {};
-    for (const [name, extension] of Object.entries(extensions)) {
-      opened.registry.install(extension);
-      opened.extensions[name] = extension;
-      opened.proactiveExtensions.add(name);
-    }
+  private async managedPolicy(harness: Harness, id: ConversationId) {
+    return Object.values((await harness.snapshot(ManagedAgents, ctx))?.items ?? {}).find((item) => item.agentId === (id as number));
   }
 
-  async ensureProactiveAgent(
-    row: SessionRow,
-    input: { role: string; name: string; extension: string; cwd?: string; instructions: string; onCanonical?: (agentId: number) => void | Promise<void> },
-  ) {
-    const key = `${row.id}:${input.role}`;
-    const pending = this.proactiveAgentLoads.get(key);
+  private serializeSessions<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.sessionOperation.then(work, work);
+    this.sessionOperation = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  installPackRuntime(id: string, runtime: PackRuntime) {
+    return this.serializeSessions(() => this.installPackRuntimeNow(id, runtime));
+  }
+
+  private async installPackRuntimeNow(id: string, runtime: PackRuntime) {
+    if (this.runtimes.has(id)) throw invalid(`Pack ${id} is already loaded`);
+    const prepared: { opened: Opened; row: SessionRow; bundle: ContributionBundle }[] = [];
+    for (const opened of this.opened.values()) {
+      const row = opened.row;
+      prepared.push({ opened, row, bundle: opened.packs.prepare(id, await runtime.session(this.packSession(id, row), ctx)) });
+    }
+    await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat(prepared.map(({ bundle }) => bundle)));
+    for (const { opened, bundle } of prepared) {
+      const writers = this.writerNames(opened.packs, bundle);
+      for (const record of await this.scanAll(opened.harness))
+        await opened.harness.commit((tx) => reconcileAgentTools(tx, record.id, writers), ctx);
+      await this.rememberPackMembers(opened.harness, bundle);
+    }
+    for (const { opened, bundle } of prepared) {
+      opened.packs.publish(bundle);
+      for (const { extension } of bundle.extensions) opened.extensions[extension.name] = extension;
+    }
+    this.runtimes.set(id, runtime);
+    if (!this.packs.isActive(id)) await this.capturePackDrain(id);
+    else for (const { opened } of prepared) await this.clearPackDrain(id, opened.harness);
+    if (!this.recoveryHeld) for (const { row } of prepared) await runtime.ready?.(this.packSession(id, row), ctx);
+  }
+
+  removePackRuntime(id: string) {
+    return this.serializeSessions(async () => {
+      for (const opened of this.opened.values()) {
+        const bundle = opened.packs.bundles.get(id);
+        if (!bundle) continue;
+        for (const { extension } of bundle.extensions) delete opened.extensions[extension.name];
+        opened.packs.remove(id);
+      }
+      this.runtimes.delete(id);
+      this.drainingWork.delete(id);
+    });
+  }
+
+  private openPackService(id: string, key: string, dataDir: string, options: Parameters<PackHost["durable"]["open"]>[1], context: Context): Promise<Harness> {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(key)) throw invalid("Invalid durable service key");
+    const existing = this.services.get(id)?.get(key);
+    if (existing) return Promise.resolve(existing.harness);
+    if (this.closing) throw new ApiFault("unavailable", "Fleet is shutting down");
+    const loadKey = JSON.stringify([id, key]);
+    const pending = this.serviceLoads.get(loadKey);
     if (pending) return pending;
-    const load = this.createProactiveAgent(row, input).finally(() => this.proactiveAgentLoads.delete(key));
-    this.proactiveAgentLoads.set(key, load);
+    const load = (async () => {
+      context.abortSignal?.throwIfAborted();
+      const path = options.legacyPath ? resolve(options.legacyPath) : join(dataDir, "durable", `${key}.sqlite`);
+      if (options.legacyPath && !path.startsWith(`${resolve(this.options.dataDir)}/`)) throw invalid("Legacy service path is outside Fleet data");
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      const unlock = lockFile(`${path}.lock`);
+      let harness: Harness | undefined;
+      try {
+        const registry = createRegistry();
+        const catalog = new SessionPacks(registry, { tasks: [], defs: [], start: async () => { throw invalid("No core jobs in a private service"); } }, () => true, () => true);
+        catalog.publish(catalog.prepare(id, { extensions: options.extensions.map((extension) => ({ extension, selection: "managed", title: extension.name, description: "" })), tasks: options.tasks }));
+        harness = await Harness.open(await openNodeSqliteStorage(path), {
+          models: this.models, registry,
+          env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? options.cwd, shellEnv: this.shellEnv() }),
+          conversationCreated: async (tx, conversation) => {
+            if (!conversation.parent && !conversation.owner) await configureAgent(tx, conversation.id, { cwd: options.cwd, model: this.routedModel(options.model) });
+          },
+          settings: { extensions: options.extensions },
+          onReport: (error) => console.error(`[pack ${id}]`, String(error)),
+        }, context);
+        for (const record of await this.scanAll(harness)) {
+          const conversation = (await harness.conversation(record.id, context))!;
+          const previous = (await conversation.agent(context)).model;
+          const model = this.routedModel(previous);
+          if (previous?.provider !== model.provider || previous.modelId !== model.modelId) await conversation.configure({ model }, context);
+        }
+        const unsubscribe = harness.subscribeCommits(() => this.notify());
+        let services = this.services.get(id);
+        if (!services) this.services.set(id, services = new Map());
+        services.set(key, { harness, unlock, unsubscribe });
+        if (this.running && !this.recoveryHeld && this.runtimes.has(id)) harness.resume();
+        return harness;
+      } catch (error) {
+        try { await harness?.close(ctx); } finally { unlock(); }
+        throw error;
+      }
+    })().finally(() => this.serviceLoads.delete(loadKey));
+    this.serviceLoads.set(loadKey, load);
     return load;
   }
 
-  private async createProactiveAgent(
-    row: SessionRow,
-    input: { role: string; name: string; extension: string; cwd?: string; instructions: string; onCanonical?: (agentId: number) => void | Promise<void> },
-  ) {
-    const existing = this.catalog.prepare("SELECT agentId FROM proactive_agents WHERE sessionId=? AND role=?").get(row.id, input.role) as { agentId: number } | undefined;
-    const opened = this.opened.get(row.id);
-    if (!opened) throw new ApiFault("unavailable", `Session ${row.name} is unavailable`);
-    if (existing) {
-      const conversation = await opened.harness.conversation(existing.agentId as ConversationId, ctx);
-      if (!conversation) throw new ApiFault("unavailable", `Mapped proactive agent ${input.role} is missing; preserving its mapping`);
-      await input.onCanonical?.(existing.agentId);
-      return this.agentSummary(row, conversation);
+  resumePackServices(id: string) {
+    if (this.running && !this.recoveryHeld) for (const { harness } of this.services.get(id)?.values() ?? []) harness.resume();
+  }
+
+  async closePackServices(id: string) {
+    const services = this.services.get(id);
+    if (!services) return;
+    const errors: unknown[] = [];
+    for (const { harness, unlock, unsubscribe } of services.values()) {
+      unsubscribe();
+      try { await harness.close(ctx); } catch (error) { errors.push(error); } finally { unlock(); }
     }
-    const extension = opened.extensions[input.extension];
-    if (!extension || !opened.proactiveExtensions.has(input.extension))
-      throw new ApiFault("unavailable", `Proactive extension ${input.extension} is unavailable`);
-    const agent = await opened.harness.createConversation({
-      ownership: { kind: "ownerless" },
-      agent: {
-        model: this.routedModel({ provider: row.provider, modelId: row.model }),
-        cwd: input.cwd ?? row.cwd,
-        thinkingLevel: "low",
-        instructions: input.instructions,
-        extensions: [CodingTools, extension],
-      },
+    this.services.delete(id);
+    if (errors.length) throw new AggregateError(errors, `Could not close pack ${id} services`);
+  }
+
+  private shellEnv() {
+    return Object.fromEntries(["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG", "TERM"].flatMap((key) => process.env[key] ? [[key, process.env[key]!]] : []));
+  }
+
+  private async validatePackOwners(bundles: Iterable<ContributionBundle>, extraHarness?: Harness) {
+    const installed = new Set(this.packs.list().map((pack) => pack.id));
+    const retained: { id: string; members: PackOwnership }[] = [];
+    const harnesses = new Set([...this.opened.values()].map(({ harness }) => harness));
+    if (extraHarness) harnesses.add(extraHarness);
+    for (const harness of harnesses)
+      for (const [id, members] of Object.entries((await harness.snapshot(PackMembers, ctx))?.items ?? {}))
+        if (installed.has(id)) retained.push({ id, members });
+    validateContributionOwnership(bundles, retained);
+  }
+
+  async forgetPackMembers(id: string) {
+    for (const { harness } of this.opened.values()) await harness.commit(async (tx) => {
+      delete (await tx.doc(PackMembers)).items[id];
+      delete (await tx.doc(PackDrain)).items[id];
     }, ctx);
-    this.catalog.prepare("INSERT INTO proactive_agents(sessionId,role,agentId) VALUES(?,?,?)").run(row.id, input.role, agent.id as number);
-    this.setAgentName(row, agent.id as number, input.name);
-    await input.onCanonical?.(agent.id as number);
-    this.notify();
-    return this.agentSummary(row, agent);
+    this.drainingWork.delete(id);
+  }
+
+  private async rememberPackMembers(harness: Harness, bundle: ContributionBundle) {
+    const members: PackOwnership = {
+      extensions: bundle.extensions.map(({ extension }) => extension.name),
+      optional: bundle.extensions.filter((member) => member.selection === "optional").map(({ extension }) => extension.name),
+      tools: bundle.extensions.flatMap(({ extension }) => (extension.tools ?? []).map((tool) => tool.name)),
+      tasks: [...bundle.taskNames], documents: bundle.documents.map(({ token }) => token.definition.kind), jobs: bundle.jobs.map((job) => job.definition.id),
+    };
+    await harness.commit(async (tx) => {
+      const doc = await tx.doc(PackMembers), previous = doc.items[bundle.id];
+      for (const kind of Object.keys(members) as (keyof PackOwnership)[]) members[kind] = [...new Set([...(previous?.[kind] ?? []), ...members[kind]])];
+      doc.items[bundle.id] = members;
+    }, ctx);
+  }
+
+  private async clearPackDrain(id: string, harness: Harness) {
+    this.drainingWork.get(id)?.delete(harness);
+    if ((await harness.snapshot(PackDrain, ctx))?.items[id]) await harness.commit(async (tx) => {
+      delete (await tx.doc(PackDrain)).items[id];
+    }, ctx);
+  }
+
+  async capturePackDrain(id: string) {
+    let harnesses = this.drainingWork.get(id);
+    if (!harnesses) this.drainingWork.set(id, harnesses = new WeakMap());
+    for (const opened of this.opened.values()) {
+      if (harnesses.has(opened.harness)) continue;
+      let saved = (await opened.harness.snapshot(PackDrain, ctx))?.items[id];
+      if (!saved) {
+        const bundle = opened.packs.bundles.get(id);
+        if (!bundle) continue;
+        const names = new Set(bundle.extensions.map(({ extension }) => extension.name));
+        const managed = new Set(Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}).filter((item) => item.packId === id).map((item) => item.agentId));
+        const inspection = await opened.harness.inspect(ctx);
+        const conversations = new Set([...inspection.tasks.map(({ record }) => record.conversationId), ...inspection.submissions.map((submission) => submission.conversationId)]);
+        const selected = new Set<number>(managed);
+        for (const conversationId of conversations) {
+          const conversation = await opened.harness.conversation(conversationId, ctx);
+          if (conversation && (await conversation.agent(ctx)).extensions.some((extension) => names.has(extension.name))) selected.add(conversationId as number);
+        }
+        saved = {
+          tasks: inspection.tasks.filter(({ record }) => bundle.taskNames.has(record.kind) || selected.has(record.conversationId as number)).map(({ record }) => record.id as number),
+          submissions: inspection.submissions.filter((submission) => selected.has(submission.conversationId as number)).map((submission) => submission.id as number),
+        };
+        const boundary = { tasks: new Set(saved.tasks.map((task) => task as TaskId)), submissions: new Set(saved.submissions.map((submission) => submission as SubmissionId)) };
+        // The in-memory gate closes before the durable boundary write; no new call can pass while it is published.
+        harnesses.set(opened.harness, boundary);
+        await opened.harness.commit(async (tx) => { (await tx.doc(PackDrain)).items[id] = saved!; }, ctx);
+      } else harnesses.set(opened.harness, { tasks: new Set(saved.tasks.map((task) => task as TaskId)), submissions: new Set(saved.submissions.map((submission) => submission as SubmissionId)) });
+    }
+  }
+
+  private async admitPackTask(id: string, harness: Harness, taskId: TaskId): Promise<boolean> {
+    const boundary = this.drainingWork.get(id)?.get(harness);
+    if (!boundary) return this.packs.isActive(id);
+    const first = await harness.getTask(taskId, ctx);
+    let task = first;
+    while (task) {
+      if (boundary.tasks.has(task.id)) return true;
+      task = task.owner === undefined ? undefined : await harness.getTask(task.owner, ctx);
+    }
+    const run = first ? (await harness.snapshot(LiveDoc, first.conversationId, ctx))?.run : undefined;
+    return run?.inputs.some((submission) => boundary.submissions.has(submission)) ?? false;
+  }
+
+  async packHasLiveWork(id: string) {
+    for (const [sessionId, opened] of this.opened) {
+      const bundle = opened.packs.bundles.get(id);
+      if (!bundle) continue;
+      const ownedTools = new Set(bundle.extensions.flatMap(({ extension }) => (extension.tools ?? []).map((tool) => tool.name)));
+      const managed = new Set(Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}).filter((item) => item.packId === id).map((item) => item.agentId));
+      const inspection = await opened.harness.inspect(ctx);
+      const boundary = this.drainingWork.get(id)?.get(opened.harness);
+      if (inspection.submissions.some((submission) => boundary?.submissions.has(submission.id))) return true;
+      if (inspection.submissions.some((item) => managed.has(item.conversationId as number))) return true;
+      for (const { record } of inspection.tasks) {
+        if (boundary && await this.admitPackTask(id, opened.harness, record.id)) return true;
+        if (bundle.taskNames.has(record.kind) || managed.has(record.conversationId as number)) return true;
+        if (record.kind === "pi.tool") {
+          const label = await this.taskLabel(opened.harness, this.taskNode(record));
+          if (label?.label && ownedTools.has(label.label)) return true;
+        }
+      }
+      if (this.errors.has(sessionId)) return true;
+    }
+    for (const { harness } of this.services.get(id)?.values() ?? []) {
+      const inspection = await harness.inspect(ctx);
+      if (inspection.tasks.length || inspection.submissions.length) return true;
+    }
+    // Unavailable sessions cannot prove that uninstalling recovery code is safe.
+    return this.errors.size > 0;
+  }
+
+  async packHasReferences(id: string) {
+    if (await this.packHasLiveWork(id)) return true;
+    for (const opened of this.opened.values()) {
+      if (Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}).some((item) => item.packId === id)) return true;
+      const names = new Set([...(opened.packs.bundles.get(id)?.extensions.map(({ extension }) => extension.name) ?? []),
+        ...((await opened.harness.snapshot(PackMembers, ctx))?.items[id]?.extensions ?? []),
+        ...(this.packs.list().find((pack) => pack.id === id)?.components.extensions.map((member) => member.id) ?? []), `${id}.tools`]);
+      for (const record of await this.scanAll(opened.harness)) {
+        const state = await opened.harness.snapshot(AgentDoc, record.id, ctx);
+        const selected = Array.isArray(state?.extensions) ? state.extensions : state?.extensions?.add ?? [];
+        if (selected.some((name) => names.has(name))) return true;
+      }
+    }
+    return false;
   }
 
 
 
   /** `spawnKey` records which tool call created the session, in the same transaction as the session row. */
   async create(body: CreateSessionBody, spawnKey?: string): Promise<SessionSummary> {
+    if (this.recoveryHeld) throw new ApiFault("unavailable", `Session recovery is paused: ${this.packs.recoveryProblems().join("; ")}`);
     if (typeof body?.name !== "string") throw invalid("name is required");
     if (typeof body.cwd !== "string" || !body.cwd.trim()) throw invalid("cwd is required");
     const path = body.cwd.trim();
@@ -585,6 +988,7 @@ export class Store {
       }
       this.opened.delete(row.id);
     }
+    this.artifactStores.delete(row.id);
     await mkdir(this.archiveDir, { recursive: true });
     const target = join(this.archiveDir, `${row.id}-${Date.now()}`);
     try {
@@ -599,22 +1003,35 @@ export class Store {
     return { archived: target };
   }
 
-  async openAgent(row: SessionRow, create = false, thinkingLevel: ThinkingLevel = "low") {
+  openAgent(row: SessionRow, create = false, thinkingLevel: ThinkingLevel = "low") {
+    return this.serializeSessions(() => this.openAgentNow(row, create, thinkingLevel));
+  }
+
+  private async openAgentNow(row: SessionRow, create: boolean, thinkingLevel: ThinkingLevel) {
     const current = this.opened.get(row.id);
     if (current) return current.harness;
     if (!create) await stat(row.dbPath);
     await mkdir(dirname(row.dbPath), { recursive: true });
     const unlock = lockFile(`${row.dbPath}.lock`);
+    let harness: Harness | undefined;
     try {
-      const shellEnv = Object.fromEntries(
-        ["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG", "TERM"].flatMap((k) =>
-          process.env[k] ? [[k, process.env[k]]] : [],
-        ),
-      );
+      const shellEnv = this.shellEnv();
       const registry = createRegistry();
-      const jobs = createJobs({ shared: this.shared, sessionId: row.id });
+      const coreJobs = createJobs({ shared: this.shared, sessionId: row.id });
+      const packs = new SessionPacks(registry, coreJobs, (id) => this.packs.isActive(id) && !(harness && this.drainingWork.get(id)?.has(harness)),
+        (id, taskId) => harness ? this.admitPackTask(id, harness, taskId) : false);
+      const jobs = packs.jobs();
       const compaction = () => this.compactionOf(row.id);
-      const coreTools = createCoreTools(this.shared, row.id, this.spawnSession, jobs);
+      const coreTools = createCoreTools(this.shared, row.id, this.spawnSession, jobs, [
+        ...createArtifactTools(
+          (input, context) => this.publishArtifact({ ...input, sessionId: row.id, agentId: String(input.agentId) }, context),
+          async (input, context) => {
+            const { h, c } = await this.resolveAgent(row.id, String(input.agentId));
+            return this.artifactsFor(row).readText(h, row.id, c.id as number, input.uri.slice("fleet-artifact:".length), context, input.offset, input.maxBytes);
+          },
+        ),
+        ...createPackAuthoringTools(this.packWorkflow, row.id),
+      ]);
       registry.install(coreTools);
       // Optional add-ons are installed but not selected by default.
       const addons = createAddons({
@@ -622,11 +1039,14 @@ export class Store {
         resolveJevCredential: (provider) => this.jevCredential(provider),
       });
       for (const extension of addons.list) registry.install(extension);
-      const proactiveExtensions = this.proactiveExtensions?.(row.id) ?? {};
-      for (const extension of Object.values(proactiveExtensions)) registry.install(extension);
-      const extensions: Record<string, Extension> = { ...addons.all, ...proactiveExtensions };
-      const proactiveNames = new Set(Object.keys(proactiveExtensions));
-      const harness = await Harness.open(
+      const extensions: Record<string, Extension> = { ...addons.all };
+      for (const [id, runtime] of this.runtimes) {
+        const bundle = packs.prepare(id, await runtime.session(this.packSession(id, row), ctx));
+        await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat([...packs.bundles.values(), bundle]));
+        packs.publish(bundle);
+        for (const { extension } of bundle.extensions) extensions[extension.name] = extension;
+      }
+      harness = await Harness.open(
         await openNodeSqliteStorage(row.dbPath),
         {
           models: this.models,
@@ -635,7 +1055,10 @@ export class Store {
           conversationCreated: async (tx, c) => {
             await tx.doc(Workspace, c.id);
             await tx.doc(JobRuns, c.id);
+            await tx.doc(Artifacts, c.id);
+            await tx.doc(PackReviewReceipts, c.id);
             await ensureCoreAgent(tx, c.id);
+            await reconcileAgentTools(tx, c.id, this.writerNames(packs));
           },
           settings: {
             extensions: [coreTools],
@@ -657,10 +1080,30 @@ export class Store {
           extensions: [coreTools],
         },
       });
+      await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat([...packs.bundles.values()]), harness);
+      for (const bundle of packs.bundles.values()) await this.rememberPackMembers(harness, bundle);
+      // One-time migration: the session document becomes the sole managed identity authority.
+      const legacy = this.catalog.prepare("SELECT role,agentId FROM proactive_agents WHERE sessionId=?").all(row.id) as { role: string; agentId: number }[];
+      if (legacy.length) {
+        await harness.commit(async (tx) => {
+          const doc = await tx.doc(ManagedAgents);
+          for (const { role, agentId } of legacy) {
+            const key = JSON.stringify(["fleet-proactive-ops", role]);
+            if (!doc.items[key]) doc.items[key] = {
+              packId: "fleet-proactive-ops", key: role, agentId,
+              policy: { derivedAgent: "detach", lockCwd: role.startsWith("incident:"), requiredExtensions: [role === "ops-desk" ? "proactive-ops-desk" : "proactive-incident-agent"] },
+            };
+          }
+        }, ctx);
+        this.catalog.prepare("DELETE FROM proactive_agents WHERE sessionId=?").run(row.id);
+      }
       // Upgrade every saved selection and route models before recovery issues any request.
       for (const record of await this.scanAll(harness)) {
         const conversation = (await harness.conversation(record.id, ctx))!;
-        await conversation.commit((tx) => ensureCoreAgent(tx, record.id), ctx);
+        await conversation.commit(async (tx) => {
+          await ensureCoreAgent(tx, record.id);
+          await reconcileAgentTools(tx, record.id, this.writerNames(packs));
+        }, ctx);
         const previous = (await conversation.agent(ctx)).model;
         const routed = this.routedModel(previous);
         if (previous?.provider !== routed.provider || previous.modelId !== routed.modelId)
@@ -670,12 +1113,22 @@ export class Store {
       row.provider = rootModel.provider;
       row.model = rootModel.modelId;
       this.catalog.prepare("UPDATE sessions SET provider=?,model=? WHERE id=?").run(row.provider, row.model, row.id);
-      const unsubscribe = harness.subscribeCommits(() => this.notify());
-      this.opened.set(row.id, { harness, unlock, unsubscribe, jobs, extensions, registry, proactiveExtensions: proactiveNames });
+      const stopJobRuns = await observeJobRuns(harness, ctx);
+      const stopNotifications = harness.subscribeCommits(() => this.notify());
+      const unsubscribe = () => { stopJobRuns(); stopNotifications(); };
+      this.opened.set(row.id, { row, harness, unlock, unsubscribe, jobs, extensions, registry, packs });
       this.errors.delete(row.id);
-      if (create) harness.resume();
+      for (const id of packs.bundles.keys()) {
+        if (!this.packs.isActive(id)) await this.capturePackDrain(id);
+        else await this.clearPackDrain(id, harness);
+      }
+      if (this.running && !this.recoveryHeld) for (const [id, runtime] of this.runtimes) await runtime.ready?.(this.packSession(id, row), ctx);
+      if (create && this.running && !this.recoveryHeld) harness.resume();
       return harness;
     } catch (e) {
+      this.opened.get(row.id)?.unsubscribe();
+      this.opened.delete(row.id);
+      await harness?.close(ctx).catch(() => {});
       unlock();
       throw e;
     }
@@ -724,7 +1177,8 @@ export class Store {
   }
 
   async agents(row: SessionRow, tasks?: TaskNode[]): Promise<AgentSummary[]> {
-    const h = this.harness(row);
+    const h = this.opened.get(row.id)?.harness;
+    if (!h) throw new ApiFault("unavailable", this.errors.get(row.id) ?? `Session ${row.name} is unavailable`);
     const names = this.names(row.id);
     const records = await this.scanAll(h);
     const live = tasks ?? (await this.liveTasks(h));
@@ -793,7 +1247,25 @@ export class Store {
     }
     const c = id === undefined ? undefined : await h.conversation(id as ConversationId, ctx);
     if (!c) throw notFound(`No agent "${agentRef}" in session ${row.name}`);
+    this.conversationHomes.set(c, h);
     return { row, h, c };
+  }
+
+  artifactsFor(row: SessionRow) {
+    let artifacts = this.artifactStores.get(row.id);
+    if (!artifacts) {
+      artifacts = new ArtifactStore(dirname(row.dbPath), { deniedRoots: [this.options.dataDir] });
+      this.artifactStores.set(row.id, artifacts);
+    }
+    return artifacts;
+  }
+
+  async publishArtifact(input: Parameters<PackHost["artifacts"]["publish"]>[0], context: Context) {
+    const { row, h, c } = await this.resolveAgent(input.sessionId, input.agentId);
+    return this.artifactsFor(row).publish(h, {
+      ...input, sessionId: row.id, agentId: c.id as number,
+      cwd: (await c.agent(context)).cwd ?? row.cwd,
+    }, context);
   }
 
   async agentSummary(row: SessionRow, c: Conversation): Promise<AgentSummary> {
@@ -810,9 +1282,18 @@ export class Store {
     return { agent, all: [...all.values()], offered: new Set(agent.tools.map((t) => t.name)) };
   }
 
+  private writerNames(packs: SessionPacks, extra?: ContributionBundle) {
+    const names = new Set(WRITE_TOOLS);
+    for (const bundle of [...packs.bundles.values(), ...(extra ? [extra] : [])])
+      for (const { extension } of bundle.extensions)
+        for (const tool of extension.tools ?? []) if (!bundle.readOnlyTools.has(tool.name)) names.add(tool.name);
+    return names;
+  }
+
   async agentDetail(row: SessionRow, c: Conversation): Promise<AgentDetail> {
     const { agent, all, offered } = await this.toolsOf(c);
-    const writers = all.filter((t) => WRITE_TOOLS.has(t.name));
+    const writers = this.writerNames(this.opened.get(row.id)!.packs);
+    const readOnly = (await this.harness(row).snapshot(AgentPolicy, c.id, ctx))?.readOnly;
     return {
       ...(await this.agentSummary(row, c)),
       sessionId: row.id,
@@ -821,14 +1302,14 @@ export class Store {
         thinkingLevel: agent.thinkingLevel as ThinkingLevel | undefined,
         instructions: agent.instructions,
         cwd: agent.cwd,
-        readOnly: writers.length > 0 && writers.every((t) => !offered.has(t.name)),
+        readOnly: readOnly ?? (all.some((tool) => writers.has(tool.name)) && all.filter((tool) => writers.has(tool.name)).every((tool) => !offered.has(tool.name))),
       },
       tools: all.map((t) => ({
         name: t.name,
         description: t.description,
         replay: (t.replay ?? "unsafe") as "safe" | "unsafe",
         parameters: JSON.parse(JSON.stringify(t.parameters ?? {})),
-        writes: WRITE_TOOLS.has(t.name),
+        writes: writers.has(t.name),
         offered: offered.has(t.name),
       })),
       extensions: agent.extensions.map((e) => e.name),
@@ -852,14 +1333,13 @@ export class Store {
     const h = this.harness(row);
     const source = await this.resolveAgent(row.id, String(body.from ?? 1));
     const agent = await source.c.agent(ctx);
-    const managedRole = this.catalog.prepare("SELECT role FROM proactive_agents WHERE sessionId=? AND agentId=?")
-      .get(row.id, source.c.id as number) as { role: string } | undefined;
+    const managed = await this.managedPolicy(h, source.c.id);
     const other = await h.createConversation(
       {
         ownership: { kind: "ownerless" },
         agent: {
           model: agent.model,
-          cwd: managedRole ? row.cwd : agent.cwd,
+          cwd: managed ? row.cwd : agent.cwd,
           thinkingLevel: agent.thinkingLevel,
           instructions: agent.instructions,
           extensions: [CodingTools],
@@ -878,14 +1358,14 @@ export class Store {
     if (body.name !== undefined && typeof body.name !== "string") throw invalid("Invalid fork name");
     const fork = await c.fork(at as EntryId, { ownership: { kind: "ownerless" } }, ctx);
     const agent = await fork.agent(ctx);
-    const managedRole = this.catalog.prepare("SELECT role FROM proactive_agents WHERE sessionId=? AND agentId=?")
-      .get(row.id, c.id as number) as { role: string } | undefined;
-    const opened = this.opened.get(row.id);
+    const managed = await this.managedPolicy(this.harness(row), c.id);
+    const required = new Set([...(managed?.policy.requiredExtensions ?? []),
+      ...[...(this.opened.get(row.id)?.packs.bundles.values() ?? [])].flatMap((bundle) => bundle.extensions.filter((member) => member.selection === "managed").map(({ extension }) => extension.name))]);
     await fork.configure({
       model: this.routedModel(agent.model),
-      ...(managedRole ? {
+      ...(managed ? {
         cwd: row.cwd,
-        extensions: agent.extensions.filter((extension) => !opened?.proactiveExtensions.has(extension.name)),
+        extensions: agent.extensions.filter((extension) => !required.has(extension.name)),
       } : {}),
     }, ctx);
     if (typeof body.name === "string" && body.name.trim()) this.setAgentName(row, fork.id as number, body.name);
@@ -901,29 +1381,23 @@ export class Store {
       throw invalid("instructions must be a string");
     let cwd: string | undefined;
     if (body.cwd !== undefined) {
-      if (this.catalog.prepare("SELECT 1 FROM proactive_agents WHERE sessionId=? AND agentId=? AND role LIKE 'incident:%'").get(row.id, c.id as number))
-        throw invalid("Incident agents must remain in their isolated worktree");
+      if ((await this.managedPolicy(this.harness(row), c.id))?.policy.lockCwd)
+        throw invalid("This managed agent must remain in its assigned working directory");
       if (typeof body.cwd !== "string") throw invalid("cwd must be a string");
       cwd = (await this.browse(body.cwd)).path;
     }
     if (body.readOnly !== undefined && typeof body.readOnly !== "boolean") throw invalid("readOnly must be a boolean");
-    // Read only filters the agent's tools: the model is never offered the ones that create, update or delete.
-    const tools =
-      body.readOnly === true
-        ? { tools: { remove: (await this.toolsOf(c)).all.filter((t) => WRITE_TOOLS.has(t.name)) } }
-        : body.readOnly === false
-          ? { tools: null }
-          : {};
-    await c.configure(
-      {
-        ...tools,
+    const writers = this.writerNames(this.opened.get(row.id)!.packs);
+    await c.commit(async (tx) => {
+      await configureAgent(tx, c.id, {
+        ...(body.readOnly === false ? { tools: null } : {}),
         ...(model ? { model } : {}),
         ...(body.thinkingLevel ? { thinkingLevel: body.thinkingLevel as ThinkingLevel } : {}),
         ...(typeof body.instructions === "string" ? { instructions: body.instructions.slice(0, 12000) } : {}),
         ...(cwd ? { cwd } : {}),
-      },
-      ctx,
-    );
+      });
+      await reconcileAgentTools(tx, c.id, writers, body.readOnly as boolean | undefined);
+    }, ctx);
     if (model && (c.id as number) === 1)
       this.catalog.prepare("UPDATE sessions SET model=?,provider=? WHERE id=?").run(model.modelId, model.provider, row.id);
     // Thresholds are shared by the session's agents; refit them when this model's window is too small for them.
@@ -943,6 +1417,16 @@ export class Store {
     if (!["steer", "followUp", "reject"].includes(whenBusy)) throw invalid("whenBusy must be followUp, steer or reject");
     if (typeof body.requestId !== "string" || !body.requestId || body.requestId.length > 128)
       throw invalid("requestId is required (≤128 chars) so retries never submit twice");
+    const harness = this.conversationHomes.get(c);
+    const managed = harness ? await this.managedPolicy(harness, c.id) : undefined;
+    if (managed && !this.packs.isActive(managed.packId)) {
+      const existing = await harness!.commit((tx) => tx.submissionByRequest(c.id, body.requestId as string), ctx);
+      if (existing) {
+        const submission = await harness!.submission(existing.id, ctx);
+        if (submission) return submission;
+      }
+      throw invalid(`Pack ${managed.packId} is not accepting new managed-agent work`);
+    }
     return c.submit({ type: "input", content: body.content, requestId: body.requestId, whenBusy }, ctx);
   }
 
@@ -1058,10 +1542,17 @@ export class Store {
     });
   }
 
+  agentDocKinds(h: Harness) {
+    const opened = [...this.opened.values()].find((item) => item.harness === h);
+    return [...AGENT_DOC_KINDS, ...[...(opened?.packs.bundles.values() ?? [])].flatMap((bundle) => bundle.documents.filter((doc) => doc.expose === "agent").map(({ token }) => token.definition.kind))];
+  }
+
   async agentDoc(h: Harness, c: Conversation, kind: string) {
-    const token = AGENT_DOCS[kind as keyof typeof AGENT_DOCS];
-    if (!token) throw notFound(`Unknown agent document ${kind}. Known: ${AGENT_DOC_KINDS.join(", ")}`);
-    const value = await h.snapshot(token as typeof JobRuns, c.id, ctx);
+    const opened = [...this.opened.values()].find((item) => item.harness === h);
+    const member = [...(opened?.packs.bundles.values() ?? [])].flatMap((bundle) => bundle.documents).find((doc) => doc.expose === "agent" && doc.token.definition.kind === kind);
+    const token = (Object.hasOwn(AGENT_DOCS, kind) ? AGENT_DOCS[kind as keyof typeof AGENT_DOCS] : undefined) ?? member?.token;
+    if (!token) throw notFound(`Unknown agent document ${kind}. Known: ${this.agentDocKinds(h).join(", ")}`);
+    const value = token.definition.scope === "session" ? await h.snapshot(token as SessionDocToken<JsonObject>, ctx) : await h.snapshot(token as ConversationDocToken<JsonObject>, c.id, ctx);
     return JSON.parse(JSON.stringify(value ?? (kind === JOB_RUNS_DOC ? { counts: {}, items: {} } : {}))) as unknown;
   }
 
@@ -1081,6 +1572,10 @@ export class Store {
     const active = new Set((await c.agent(ctx)).extensions.map((e) => e.name));
     const checked = (await this.harness(row).snapshot(PromptChecklist, c.id, ctx))?.enabled ?? [PROMPTS[0].id];
     const infos = ADDON_INFO.map((info) => ({ ...info, packId: "fleet-agent-safety" }));
+    const opened = this.opened.get(row.id);
+    for (const bundle of opened?.packs.bundles.values() ?? []) {
+      for (const member of bundle.extensions) infos.push({ name: member.extension.name, title: member.title, description: member.description, packId: bundle.id });
+    }
     return {
       builtIn: [...active].filter((name) => !infos.some((info) => info.name === name)),
       extensions: infos.map((info) => ({
@@ -1090,8 +1585,8 @@ export class Store {
           ? { prompts: PROMPTS.map(({ id, title, description, text }) => ({ id, title, description, text, enabled: checked.includes(id) })) }
           : {}),
       })),
-      packs: PACKS.map((pack) => {
-        const names = pack.components.extensions.map((extension) => extension.id);
+      packs: [...PACKS, ...this.packs.list()].map((pack) => {
+        const names = opened?.packs.bundles.get(pack.id)?.extensions.filter((member) => member.selection === "optional").map(({ extension }) => extension.name) ?? pack.components.extensions.map((extension) => extension.id);
         const enabled = names.filter((name) => active.has(name)).length;
         return {
           id: pack.id,
@@ -1105,23 +1600,45 @@ export class Store {
 
   async setPack(row: SessionRow, c: Conversation, id: string, enabled: unknown) {
     if (typeof enabled !== "boolean") throw invalid("enabled must be a boolean");
-    const pack = packById(id);
-    if (!pack) throw invalid(`Unknown pack ${id}. Known: ${PACKS.map((item) => item.id).join(", ")}`);
-    const opened = this.opened.get(row.id);
-    if (!opened) throw new ApiFault("unavailable", "Session is not open");
-    const definitions = pack.components.extensions.map(({ id: extensionId }) => {
-      const extension = opened.extensions[extensionId];
-      if (!extension) throw new ApiFault("unavailable", `${pack.title} is installed but ${extensionId} is unavailable`);
-      return extension;
-    });
-    const names = new Set(pack.components.extensions.map((extension) => extension.id));
-    const current = (await c.agent(ctx)).extensions;
-    const next = current.filter((extension) => !names.has(extension.name));
-    if (enabled) next.push(...definitions);
-    await c.configure({ extensions: next }, ctx);
+    const names = !enabled ? [] : id === "fleet-agent-safety" ? ADDON_INFO.map((info) => info.name) :
+      this.opened.get(row.id)?.packs.bundles.get(id)?.extensions.filter((member) => member.selection === "optional").map(({ extension }) => extension.name);
+    if (!names) throw invalid(`Unknown or unloaded pack ${id}`);
+    await this.selectPackExtensions(row, c, id, enabled ? names : []);
     this.notify();
     return this.extensionsOf(row, c);
   }
+  /** Replace only this pack's optional selection, atomically; every other ownership boundary is preserved. */
+  async selectPackExtensions(row: SessionRow, c: Conversation, id: string, names: readonly string[], receiptKey?: string) {
+    const opened = this.opened.get(row.id);
+    if (!opened) throw new ApiFault("unavailable", "Session is not open");
+    const members = id === "fleet-agent-safety" ? ADDON_INFO.map((info) => ({ extension: opened.extensions[info.name], selection: "optional" as const })) : opened.packs.bundles.get(id)?.extensions;
+    const installed = this.packs.list().find((pack) => pack.id === id);
+    if (!members && (!installed || names.length)) throw invalid(`Unknown or unloaded pack ${id}`);
+    if (names.length && id !== "fleet-agent-safety" && !this.packs.isActive(id)) throw invalid(`Pack ${id} is not accepting new selections`);
+    const saved = (await opened.harness.snapshot(PackMembers, ctx))?.items[id];
+    const available = new Set(members ? members.filter((member) => member.selection === "optional").map((member) => member.extension.name) : []);
+    if (new Set(names).size !== names.length || names.some((name) => !available.has(name))) throw invalid("Selection must name only this pack's optional extensions");
+    const optional = new Set([...available, ...(saved?.optional ?? (members ? [] : [...installed!.components.extensions.map((member) => member.id), `${id}.tools`]))]);
+    const required = new Set((await this.managedPolicy(this.harness(row), c.id))?.policy.requiredExtensions ?? []);
+    for (const name of required) optional.delete(name);
+    names = names.filter((name) => !required.has(name));
+    await c.commit(async (tx) => {
+      const receipts = receiptKey ? await tx.doc(PackSelections, c.id) : undefined;
+      if (receiptKey && receipts?.receipts[receiptKey]) return;
+      const state = await tx.doc(AgentDoc, c.id);
+      if (Array.isArray(state.extensions)) state.extensions = [...state.extensions.filter((name) => !optional.has(name)), ...names];
+      else {
+        const add = state.extensions?.add ?? [], remove = state.extensions?.remove ?? [];
+        state.extensions = {
+          add: [...add.filter((name) => !optional.has(name)), ...names],
+          remove: [...remove.filter((name) => !optional.has(name)), ...[...optional.keys()].filter((name) => !names.includes(name))],
+        };
+      }
+      if (receiptKey && receipts) receipts.receipts[receiptKey] = true;
+    }, ctx);
+    this.notify();
+  }
+
 
   /** `{name, enabled}` edits the agent's extension selection; `{prompt, enabled}` edits its prompt checklist. */
   async setExtension(row: SessionRow, c: Conversation, body: Record<string, unknown>) {
@@ -1129,17 +1646,14 @@ export class Store {
     const enabled = body.enabled;
     if (typeof body.name === "string") {
       const extension = this.opened.get(row.id)?.extensions[body.name];
-      if (this.opened.get(row.id)?.proactiveExtensions.has(body.name)) {
-        const managedRole = this.catalog.prepare("SELECT role FROM proactive_agents WHERE sessionId=? AND agentId=?")
-          .get(row.id, c.id as number) as { role: string } | undefined;
-        const expected = managedRole?.role === "ops-desk"
-          ? "proactive-ops-desk"
-          : managedRole?.role.startsWith("incident:")
-            ? "proactive-incident-agent"
-            : undefined;
-        if (!enabled || expected !== body.name)
-          throw invalid("Proactive extensions are assigned only to their managed agent");
-      }
+      const opened = this.opened.get(row.id);
+      const owner = [...(opened?.packs.bundles.values() ?? [])].find((bundle) => bundle.extensions.some((member) => member.extension.name === body.name));
+      const member = owner?.extensions.find((member) => member.extension.name === body.name);
+      const managed = await this.managedPolicy(this.harness(row), c.id);
+      if (member?.selection === "managed" && (!enabled || !managed?.policy.requiredExtensions?.includes(body.name)))
+        throw invalid("This extension is assigned only by its managing pack");
+      if (!enabled && managed?.policy.requiredExtensions?.includes(body.name)) throw invalid("A managed agent requires this extension");
+      if (enabled && owner && !this.packs.isActive(owner.id)) throw invalid(`Pack ${owner.id} is not accepting new selections`);
       if (!extension)
         throw invalid(`Unknown extension ${body.name}. Known: ${Object.keys(this.opened.get(row.id)?.extensions ?? {}).join(", ")}`);
       const others = (await c.agent(ctx)).extensions.filter((e) => e.name !== extension.name);
@@ -1228,11 +1742,8 @@ export class Store {
   }
 
   private async taskLabel(h: Harness, node: TaskNode): Promise<{ label?: string; callId?: string } | undefined> {
-    if (node.kind.startsWith("demo.job.")) {
-      const run = (await h.snapshot(JobRuns, node.conversationId as ConversationId, ctx))?.items[String(node.id)];
-      const def = jobDef(node.kind.slice("demo.job.".length));
-      return def ? { label: run ? `${def.title} #${run.run}` : def.title } : undefined;
-    }
+    const run = (await h.snapshot(JobRuns, node.conversationId as ConversationId, ctx))?.items[String(node.id)];
+    if (run) return { label: `${run.title} #${run.run}` };
     if (node.kind !== "pi.tool") return undefined;
     const task = await h.getTask(node.id as TaskId, ctx);
     const input = task?.input as { assistant?: number; callId?: string } | undefined;
@@ -1262,7 +1773,7 @@ export class Store {
     if (!this.opened.has(row.id))
       return { ...this.sessionSummaryBase(row), busy: false, agents: [], error: this.errors.get(row.id) ?? "Session unavailable" };
     const agents = await this.agents(row);
-    return { ...this.sessionSummaryBase(row), busy: agents.some((a) => a.busy), agents };
+    return { ...this.sessionSummaryBase(row), busy: agents.some((a) => a.busy), agents, ...(this.recoveryHeld ? { error: this.errors.get(row.id) ?? "Session recovery is paused" } : {}) };
   }
 
   async tree(): Promise<DeviceTree> {
@@ -1303,16 +1814,16 @@ export class Store {
 
   /** Start a durable job from a client: the conversation owns the run, and a transcript entry anchors its card. */
   async startJob(row: SessionRow, h: Harness, c: Conversation, body: Record<string, unknown>) {
-    const def = typeof body.job === "string" ? jobDef(body.job) : undefined;
-    if (!def) throw invalid(`job must be one of ${JOB_DEFS.map((d) => d.id).join(", ")}`);
+    const jobs = this.opened.get(row.id)?.jobs;
+    if (!jobs) throw new ApiFault("unavailable", "Session is not open");
+    const def = typeof body.job === "string" ? jobs.defs.find((item) => item.id === body.job) : undefined;
+    if (!def) throw invalid(`job must be one of ${jobs.defs.map((d) => d.id).join(", ")}`);
     let input;
     try {
       input = resolveJobInput(def, body.input ?? {});
     } catch (e) {
       throw invalid((e as Error).message);
     }
-    const jobs = this.opened.get(row.id)?.jobs;
-    if (!jobs) throw new ApiFault("unavailable", "Session is not open");
     const taskId = await c.commit(async (tx) => {
       const id = await jobs.start(tx, c.id, { def, input, startedBy: "you", now: Date.now() });
       await tx.appendEntry(c.id, { kind: "demo.job", data: { taskId: id as number, job: def.id, text: `Started ${def.title}` } });
@@ -1352,20 +1863,29 @@ export class Store {
   // ------------------------------------------------------------ lifecycle
 
   async close() {
+    if (this.closing) return;
+    this.closing = true;
+    await this.sessionOperation;
+    await Promise.allSettled(this.serviceLoads.values());
+    const errors: unknown[] = [];
+    try { await this.packWorkflow.close(); } catch (error) { errors.push(error); }
+    try { await this.packs.quiesce(); } catch (error) { errors.push(error); }
     for (const { harness, unlock, unsubscribe } of this.opened.values()) {
       unsubscribe();
-      try {
-        await harness.close(ctx);
-      } finally {
-        unlock();
-      }
+      try { await harness.close(ctx); } catch (error) { errors.push(error); } finally { unlock(); }
     }
     this.opened.clear();
-    await this.shared?.close();
+    this.artifactStores.clear();
+    for (const id of this.services.keys()) {
+      try { await this.closePackServices(id); } catch (error) { errors.push(error); }
+    }
+    try { await this.packs.close(); } catch (error) { errors.push(error); }
+    try { await this.shared?.close(); } catch (error) { errors.push(error); }
     this.unlockShared?.();
     this.catalog.close();
     this.unlockCatalog();
     this.credentials.close();
+    if (errors.length) throw new AggregateError(errors, "Fleet shutdown failed");
   }
 }
 

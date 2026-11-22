@@ -5,8 +5,18 @@ import type { TranscriptItem, ToolCallView } from "@sdk/transcript";
 import { markdown } from "../client/markdown";
 import { detail, device, selected, json } from "../client/store";
 import { runByCall, runById } from "../client/jobs";
-import { devicePacks, loadPackUi } from "../client/packRuntime";
+import { devicePacks, loadPackUi, packUiAvailable } from "../client/packRuntime";
 import JobCard from "./JobCard.vue";
+import ArtifactCard from "./ArtifactCard.vue";
+import PackReviewCard from "./PackReviewCard.vue";
+import ImageBlocks from "./ImageBlocks.vue";
+
+const artifactContext = computed(() => selected.value ? { ...selected.value } : undefined);
+const proposalId = computed(() => {
+  if (props.item.kind !== "event" || props.item.entryKind !== "fleet.pack-review") return;
+  const id = (props.item.data as { proposalId?: unknown } | undefined)?.proposalId;
+  return typeof id === "string" ? id : undefined;
+});
 
 const props = defineProps<{ item: TranscriptItem }>();
 const emit = defineEmits<{ fork: [entryId: number] }>();
@@ -25,13 +35,10 @@ watch(
     const sequence = ++rendererSequence;
     customTag.value = undefined;
     customContext.value = undefined;
-    if (item.kind !== "event" || !deviceId || !sessionId || agentId === undefined) return;
+    if (item.kind !== "event" || item.entryKind === "fleet.pack-review" || !deviceId || !sessionId || agentId === undefined) return;
     const extensions = new Set(detail.value?.extensions ?? []);
     const packs = devicePacks(deviceId).filter((pack) =>
-      (pack.activation === "core"
-        ? pack.active === true
-        : pack.components.extensions.length > 0 &&
-          pack.components.extensions.every((extension) => extensions.has(extension.id))) &&
+      packUiAvailable(pack, extensions) &&
       pack.runtime?.uiEntry &&
       pack.components.ui.some((component) => component.entryKinds?.includes(item.entryKind)),
     );
@@ -65,7 +72,9 @@ const entryClass = (item: TranscriptItem) =>
         ? "pi-tool-result"
         : item.kind === "tool"
           ? "live-tool-entry"
-          : item.entryKind.replaceAll(".", "-");
+          : item.kind === "artifact"
+            ? "fleet-artifact"
+            : item.entryKind.replaceAll(".", "-");
 </script>
 
 <template>
@@ -74,7 +83,8 @@ const entryClass = (item: TranscriptItem) =>
       ><div class="message-label">
         YOU <span>#{{ item.id }}</span>
       </div>
-      <div class="user-message">{{ item.text }}</div></template
+      <div class="user-message">{{ item.text }}</div>
+      <ImageBlocks :images="item.images" label="User image" /></template
     >
     <template v-else-if="item.kind === 'assistant'"
       ><div class="message-label">
@@ -92,7 +102,7 @@ const entryClass = (item: TranscriptItem) =>
         </button>
       </div>
       <template v-for="(b, j) in item.blocks" :key="j"
-        ><div v-if="b.type === 'text'" class="markdown" v-html="markdown(b.text)" />
+        ><div v-if="b.type === 'text'" class="markdown" v-html="markdown(b.text, artifactContext)" />
         <details v-else-if="b.type === 'thinking'" class="thinking">
           <summary>Thinking</summary>
           <div>{{ b.text }}</div>
@@ -133,6 +143,7 @@ const entryClass = (item: TranscriptItem) =>
             <pre>{{ b.call.output }}</pre>
           </template>
         </details>
+        <ImageBlocks v-if="b.type === 'tool'" :images="b.call.images" :label="`${b.call.name} result image`" />
         <JobCard
           v-if="b.type === 'tool' && b.call.name === 'run_durable_job' && runByCall(b.call.callId)"
           :run="runByCall(b.call.callId)!"
@@ -157,7 +168,7 @@ const entryClass = (item: TranscriptItem) =>
           </button>
         </summary>
         <pre>{{ item.text }}</pre>
-      </details></template
+      </details><ImageBlocks :images="item.images" :label="`${item.name} result image`" /></template
     >
     <div v-else-if="item.kind === 'tool'" class="live-tool">
       <div>
@@ -167,6 +178,11 @@ const entryClass = (item: TranscriptItem) =>
       <pre v-if="item.call.output">{{ item.call.output }}</pre>
       <JobCard v-if="item.call.name === 'run_durable_job' && runByCall(item.call.callId)" :run="runByCall(item.call.callId)!" />
     </div>
+    <template v-else-if="item.kind === 'artifact'">
+      <ArtifactCard v-if="artifactContext" :artifact="item.artifact" :text="item.text" :context="artifactContext" />
+      <p v-else class="event-line">{{ item.artifact.name }} · Select its conversation to open this file.</p>
+    </template>
+    <PackReviewCard v-else-if="proposalId && artifactContext" :proposal-id="proposalId" :device-id="artifactContext.deviceId" />
     <component
       v-else-if="customTag && customContext"
       :is="customTag"

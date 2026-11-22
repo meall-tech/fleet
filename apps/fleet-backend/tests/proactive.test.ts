@@ -1,250 +1,387 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { defineExtension } from "@earendil-works/pi-durable";
+import { build } from "esbuild";
+import express from "express";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import type { JevAnswer } from "../src/jev.js";
+import { configure } from "@earendil-works/pi-durable";
+import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
+import type { PackHost, PackRuntime } from "../../fleet-sdk/src/node/pack-host.js";
+import type { Store } from "../src/store.js";
+import type { JevAnswer } from "../../../packs/proactive-ops/backend/jev.js";
+import { register } from "../../../packs/proactive-ops/backend/index.js";
+import { ProactiveOps } from "../../../packs/proactive-ops/backend/proactive.js";
+import { Deploys, IncidentConversations } from "../../../packs/proactive-ops/backend/proactive-harness.js";
+import { migrateLegacyState } from "../../../packs/proactive-ops/backend/migration.js";
 import { SqliteCredentialStore } from "../src/credential-store.js";
-import { ProactiveOps } from "../src/proactive.js";
-import { createDeployTask, Deploys } from "../src/proactive-harness.js";
 import { faux, tempStore, until } from "./helpers.js";
 
+const packDir = resolve(import.meta.dirname, "../../../packs/proactive-ops");
+const manifest = JSON.parse(readFileSync(join(packDir, "fleet-pack.json"), "utf8")) as FleetPackManifest;
 const answer = async (): Promise<Record<string, JevAnswer>> => ({
   verdict: { type: "choice", choice: "normal", confidence: 1, probabilities: { normal: 1, suspicious: 0, incident: 0 } },
   impact: { type: "noul", noul: 0 },
 });
-
 const logEntry = {
-  insertId: "incident-test-1",
-  timestamp: new Date().toISOString(),
-  severity: "ERROR",
+  insertId: "incident-test-1", timestamp: new Date().toISOString(), severity: "ERROR",
   resource: { type: "cloud_run_revision", labels: { service_name: "lumen-checkout", revision_name: "demo-r1" } },
   httpRequest: { requestMethod: "POST", requestUrl: "/checkout", status: 500 },
   jsonPayload: { message: "checkout database exception", errorType: "DatabaseUnavailable" },
 };
 
-test("proactive pack reactivates cleanly and resumes an approval-waiting deploy after restart", async () => {
+async function installStandaloneArchive(store: Store, root: string) {
+  const staging = join(root, "archive-source");
+  mkdirSync(join(staging, "backend"), { recursive: true });
+  writeFileSync(join(staging, "fleet-pack.json"), JSON.stringify(manifest));
+  cpSync(join(packDir, "ui"), join(staging, "ui"), { recursive: true });
+  cpSync(join(packDir, "assets"), join(staging, "assets"), { recursive: true });
+  await build({
+    entryPoints: [join(packDir, "backend/index.ts")], bundle: true, packages: "bundle",
+    platform: "node", format: "esm", target: "node22", external: ["node:*"],
+    banner: { js: 'import { createRequire as __fleetCreateRequire } from "node:module"; const require = __fleetCreateRequire(import.meta.url);' },
+    outfile: join(staging, "backend/index.mjs"), sourcemap: false, legalComments: "none",
+  });
+  const archive = join(root, "fleet-proactive-ops.zip");
+  execFileSync("zip", ["-q", "-r", archive, "fleet-pack.json", "backend", "ui", "assets"], { cwd: staging });
+  await store.packs.install(readFileSync(archive));
+  await store.packs.activate(manifest.id);
+}
+
+interface OpenOps {
+  host: PackHost;
+  ops: ProactiveOps;
+  close(): Promise<void>;
+}
+
+// Use the actual core adapter and contribution registry; only external Jev inference is injected.
+async function openOps(store: Store): Promise<OpenOps> {
+  const host = store.createPackHost(manifest, packDir);
+  const ops = await ProactiveOps.open(host, answer);
+  const runtime: PackRuntime = {
+    session: async (session) => ops.contributions(session),
+    ready: async (session) => ops.ready(session),
+    quiesce: async () => ops.quiesce(),
+    dispose: async () => ops.close(),
+  };
+  await store.installPackRuntime(manifest.id, runtime);
+  let closed = false;
+  return {
+    host, ops,
+    async close() {
+      if (closed) return;
+      closed = true;
+      await runtime.quiesce(ctx);
+      await until(async () => (await host.sessions.list()).every((session) => session.agents.every((agent) => !agent.busy)), 5000, "session agents idle before removing pack resources");
+      await store.closePackServices(manifest.id);
+      await store.removePackRuntime(manifest.id);
+      await runtime.dispose(ctx);
+    },
+  };
+}
+
+test("public host preserves canonical incident agents, review cards and approval checkpoints", async () => {
   const t = await tempStore();
-  const previousKey = process.env.TYPESAFE_API_KEY;
-  const previousOpenRouterKey = process.env.OPENROUTER_API_KEY;
-  let store = await t.open();
-  let ops: ProactiveOps | undefined;
+  const previous = { typesafe: process.env.TYPESAFE_API_KEY, openrouter: process.env.OPENROUTER_API_KEY };
+  const store = await t.open();
+  let pack: OpenOps | undefined;
   try {
     delete process.env.TYPESAFE_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
-    ops = await ProactiveOps.open(store, t.options.dataDir, answer);
-    await assert.rejects(() => ops!.activate(true), /Typesafe or OpenRouter API key\/provider credential/);
-    assert.equal(ops.snapshot().status, "missing_jev_credentials");
-
+    pack = await openOps(store);
+    await assert.rejects(() => pack!.ops.activate(true), /Typesafe or OpenRouter API key\/provider credential/);
+    assert.equal(pack.ops.snapshot().status, "missing_jev_credentials");
     process.env.TYPESAFE_API_KEY = "test-only-jevauth";
-    assert.equal((await ops.activate(true)).status, "active");
-    assert.equal((await ops.activate(false)).status, "inactive");
-    assert.equal((await ops.activate(true)).status, "active");
-    assert.equal((await ops.activate(false)).status, "inactive");
-    await ops.close();
-    ops = await ProactiveOps.open(store, t.options.dataDir, answer);
-    assert.equal(ops.snapshot().enabled, false, "inactive setting survives restart after reactivation");
-
-    await ops.ingest([logEntry]);
-    await ops.openIncident({ fingerprint: "test fingerprint", decision: "incident", logIds: [1] });
-    const incident = ops.incidentRecords()[0];
-    assert.equal(incident.conversationId, null, "new incidents wait for a selected session instead of spawning a hidden agent");
+    assert.equal((await pack.ops.activate(true)).status, "active");
+    assert.equal((await pack.ops.activate(false)).status, "inactive");
+    assert.equal((await pack.ops.activate(true)).status, "active");
+    await pack.ops.activate(false);
+    await pack.close();
+    pack = await openOps(store);
+    assert.equal(pack.ops.snapshot().enabled, false);
+    await pack.ops.ingest([logEntry]);
+    await pack.ops.openIncident({ fingerprint: "test fingerprint", decision: "incident", logIds: [1] });
+    const incident = pack.ops.incidentRecords()[0];
+    assert.equal(incident.conversationId, null, "new incidents wait for an explicit session");
     const session = await store.create({ name: "incident session", cwd: t.work, model: faux });
-    const row = store.resolveSession(session.id);
+    const row = await pack.host.sessions.resolve(session.id, ctx);
     const [agent, retry] = await Promise.all([
-      ops.ensureAgent(row, { kind: "incident", incidentId: incident.id }),
-      ops.ensureAgent(row, { kind: "incident", incidentId: incident.id }),
+      pack.ops.ensureAgent(row, { kind: "incident", incidentId: incident.id }),
+      pack.ops.ensureAgent(row, { kind: "incident", incidentId: incident.id }),
     ]);
-    assert.equal(retry.id, agent.id, "concurrent ensure calls return the same standard agent");
-    assert.equal(ops.managedIncidentForAgent(row.id, agent.id)?.id, incident.id);
-    assert.ok((await store.agents(row)).some((item) => item.id === agent.id && item.name === `Incident ${incident.id}`));
+    assert.equal(retry.id, agent.id);
+    assert.equal(pack.ops.managedIncidentForAgent(row.id, agent.id)?.id, incident.id);
+    assert.equal((await row.findAgent(`incident:${incident.id}`, ctx))?.summary.id, agent.id);
     incident.conversationId = 9001;
-    ops.saveIncident(incident);
-    assert.equal(ops.incidentByConversation(9001).id, incident.id, "legacy hidden conversation ownership remains readable");
+    pack.ops.saveIncident(incident);
+    assert.equal(pack.ops.incidentByConversation(9001).id, incident.id);
     incident.conversationId = null;
-    ops.saveIncident(incident);
-
-    await ops.ingest([{ ...logEntry, insertId: "incident-test-2", resource: { ...logEntry.resource, labels: { service_name: "lumen-catalog", revision_name: "demo-r2" } }, jsonPayload: { message: "catalog exception", errorType: "CatalogUnavailable" } }]);
-    await ops.openIncident({ fingerprint: "second test fingerprint", decision: "incident", logIds: [2] });
-    const otherIncident = ops.incidentRecords().find((item) => item.id !== incident.id)!;
-    const otherSession = await store.create({ name: "second incident session", cwd: t.work, model: faux });
-    const otherRow = store.resolveSession(otherSession.id);
-    const otherAgent = await ops.ensureAgent(otherRow, { kind: "incident", incidentId: otherIncident.id });
-    assert.equal(otherAgent.id, agent.id, "different session trees may reuse the same local conversation ID");
-    assert.equal(ops.managedIncidentForAgent(otherRow.id, otherAgent.id)?.id, otherIncident.id);
-    assert.equal(ops.managedIncidentForAgent(row.id, agent.id)?.id, incident.id);
-    await ops.close();
-    ops = await ProactiveOps.open(store, t.options.dataDir, answer);
-    assert.equal(ops.managedIncidentForAgent(row.id, agent.id)?.id, incident.id, "session-scoped ownership survives restart");
+    pack.ops.saveIncident(incident);
+    await pack.ops.ingest([{ ...logEntry, insertId: "incident-test-2" }]);
+    await pack.ops.openIncident({ fingerprint: "second test fingerprint", decision: "incident", logIds: [2] });
+    const otherIncident = pack.ops.incidentRecords().find((item) => item.id !== incident.id)!;
+    const second = await store.create({ name: "second incident session", cwd: t.work, model: faux });
+    const otherRow = await pack.host.sessions.resolve(second.id, ctx);
+    const otherAgent = await pack.ops.ensureAgent(otherRow, { kind: "incident", incidentId: otherIncident.id });
+    assert.equal(otherAgent.id, agent.id, "session trees may reuse local conversation IDs");
+    assert.equal(pack.ops.managedIncidentForAgent(otherRow.id, otherAgent.id)?.id, otherIncident.id);
+    assert.equal(pack.ops.managedIncidentForAgent(row.id, agent.id)?.id, incident.id);
+    await pack.close();
+    pack = await openOps(store);
+    assert.equal(pack.ops.managedIncidentForAgent(row.id, agent.id)?.id, incident.id);
     incident.status = "ready_for_review";
     incident.report.commit = "deadbeef";
-    ops.saveIncident(incident);
-    await ops.ensureAgent(row, { kind: "incident", incidentId: incident.id });
-    const { c: incidentConversation } = await store.resolveAgent(row.id, String(agent.id));
-    const reviewEntries = await store.entries(incidentConversation, undefined, 2000);
-    assert.equal(
-      reviewEntries.items.filter((entry) => entry.kind === "fleet.proactive.incident-review").length,
-      1,
-      "an existing reviewed incident gets one durable in-chat review entry when its agent opens",
-    );
-    await ops.requestDeploy(incident.id, "Test simulated deployment");
-    await until(async () => ops!.incident(incident.id).deploy.status === "awaiting_approval", 5000, "pending approval");
-    await ops.close();
-
-    ops = await ProactiveOps.open(store, t.options.dataDir, answer);
-    assert.equal(ops.incident(incident.id).deploy.status, "awaiting_approval", "approval checkpoint recovers across restart");
-    await ops.decide(incident.id, true, "approved for simulation");
-    await until(async () => ops!.incident(incident.id).deploy.status === "deployed", 10000, "simulated verification");
-    assert.equal(ops.incident(incident.id).status, "closed", "successful simulated verification closes the incident");
-    assert.equal(ops.review(incident.id).report.deployedRevision, `sim-${incident.id.toLowerCase()}-deadbee`);
-    assert.match(ops.review(incident.id).branch, /^incident\//);
+    pack.ops.saveIncident(incident);
+    await pack.ops.ensureAgent(row, { kind: "incident", incidentId: incident.id });
+    await pack.ops.ensureAgent(row, { kind: "incident", incidentId: incident.id });
+    const managed = await row.findAgent(`incident:${incident.id}`, ctx);
+    assert.ok(managed);
+    const entries = await store.entries(managed.conversation, undefined, 2000);
+    assert.equal(entries.items.filter((entry) => entry.kind === "fleet.proactive.incident-review").length, 1);
+    await pack.ops.requestDeploy(incident.id, "Test simulated deployment");
+    await pack.close();
+    pack = await openOps(store);
+    assert.equal(pack.ops.incident(incident.id).deploy.status, "awaiting_approval");
+    await pack.ops.quiesce();
+    await assert.rejects(() => pack!.ops.ingest([logEntry]), /draining/);
+    await assert.rejects(() => pack!.ops.ensureAgent(row, { kind: "ops-desk" }), /draining/);
+    await pack.ops.decide(incident.id, true, "approved while draining");
+    await until(async () => pack!.ops.incident(incident.id).deploy.status === "deployed", 10000, "simulated verification");
+    assert.equal(pack.ops.incident(incident.id).status, "closed");
+    assert.equal(pack.ops.review(incident.id).report.deployedRevision, `sim-${incident.id.toLowerCase()}-deadbee`);
   } finally {
-    await ops?.close();
+    await pack?.close();
     await store.close();
-    if (previousKey === undefined) delete process.env.TYPESAFE_API_KEY;
-    else process.env.TYPESAFE_API_KEY = previousKey;
-    if (previousOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = previousOpenRouterKey;
+    if (previous.typesafe === undefined) delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY = previous.typesafe;
+    if (previous.openrouter === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previous.openrouter;
     await t.cleanup();
   }
 });
-test("session incident approval resumes the deploy task owned by its sidebar agent", async () => {
+
+test("session approval replaces a missing durable task through public host contributions", async () => {
   const t = await tempStore();
   const store = await t.open();
-  const ops = await ProactiveOps.open(store, t.options.dataDir, answer);
+  const pack = await openOps(store);
   try {
     const session = await store.create({ name: "approval session", cwd: t.work, model: faux });
-    const row = store.resolveSession(session.id);
-    await ops.ingest([logEntry]);
-    await ops.openIncident({ fingerprint: "approval fingerprint", decision: "incident", logIds: [1] });
-    const incident = ops.incidentRecords()[0];
+    const row = await pack.host.sessions.resolve(session.id, ctx);
+    await pack.ops.ingest([logEntry]);
+    await pack.ops.openIncident({ fingerprint: "approval fingerprint", decision: "incident", logIds: [1] });
+    const incident = pack.ops.incidentRecords()[0];
     incident.status = "ready_for_review";
     incident.report.commit = "deadbeef";
     incident.deploy = { status: "awaiting_approval", updatedAt: Date.now() };
-    ops.saveIncident(incident);
-    const agent = await ops.ensureAgent(row, { kind: "incident", incidentId: incident.id });
-    const { c } = await store.resolveAgent(row.id, String(agent.id));
-    const task = createDeployTask(ops);
-    const taskId = await c.commit(async (tx) => {
-      const id = await tx.createTask(task, { incidentId: incident.id, commit: "deadbeef" }, { ownership: { kind: "conversation" }, conversationId: c.id });
-      (await tx.doc(Deploys)).items[String(id)] = {
-        id: Number(id), incidentId: incident.id, commit: "deadbeef", summary: "test",
+    pack.ops.saveIncident(incident);
+    await pack.ops.ensureAgent(row, { kind: "incident", incidentId: incident.id });
+    const managed = await row.findAgent(`incident:${incident.id}`, ctx);
+    assert.ok(managed);
+    await managed.conversation.commit(async (tx) => {
+      (await tx.doc(Deploys)).items["999999"] = {
+        id: 999999, incidentId: incident.id, commit: "deadbeef", summary: "interrupted task",
         status: "awaiting_approval", revision: null, requestedAt: Date.now(), decidedAt: null,
         note: null, verification: null,
       };
-      return id;
     }, ctx);
-    const harness = store.harness(row);
-    const opened = store.opened.get(row.id)!;
-    opened.registry.uninstall({ name: "proactive-incident-agent" } as never);
-    await harness.abortTask(taskId as never, ctx);
-    await until(async () => {
-      const record = await harness.getTask(taskId as never, ctx);
-      return record?.state.status === "terminal" && record.state.outcome.status === "orphaned";
-    }, 5000, "interrupted deploy task orphaning");
-    opened.registry.install(defineExtension({ name: "test-deploy-recovery", tasks: [createDeployTask(ops)] }));
-    await ops.decideManaged(row, incident.id, true, "approved");
-    await until(async () => ops.incident(incident.id).deploy.status === "deployed", 10000, "recovered session task rollout");
-    assert.equal(ops.incident(incident.id).status, "closed", "recovered verification closes the incident");
-    assert.ok(Number(taskId) > 0);
-    assert.equal(ops.incident(incident.id).report.deployedRevision, `sim-${incident.id.toLowerCase()}-deadbee`);
+    await pack.ops.quiesce();
+    await pack.ops.decideManaged(row, incident.id, true, "approved");
+    await until(async () => pack.ops.incident(incident.id).deploy.status === "deployed", 10000, "recovered session rollout");
+    assert.equal(pack.ops.incident(incident.id).status, "closed");
+    assert.equal(pack.ops.incident(incident.id).report.deployedRevision, `sim-${incident.id.toLowerCase()}-deadbee`);
   } finally {
-    await ops.close();
+    await pack.close();
     await store.close();
     await t.cleanup();
   }
 });
-test("Proactive Ops accepts an OpenRouter OAuth credential saved by provider login", async () => {
+
+test("Ops Desk uses provider OAuth credentials and preserves normal model configuration", async () => {
   const t = await tempStore();
-  const previousTypesafeKey = process.env.TYPESAFE_API_KEY;
-  const previousOpenRouterKey = process.env.OPENROUTER_API_KEY;
-  let store: Awaited<ReturnType<typeof t.open>> | undefined;
-  let credentials: SqliteCredentialStore | undefined;
-  let ops: ProactiveOps | undefined;
+  const previous = { typesafe: process.env.TYPESAFE_API_KEY, openrouter: process.env.OPENROUTER_API_KEY };
+  let store: Store | undefined;
+  let pack: OpenOps | undefined;
   try {
     delete process.env.TYPESAFE_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
+    const credentials = new SqliteCredentialStore(join(t.options.dataDir, "auth", "credentials.sqlite"));
+    try {
+      await credentials.modify("openrouter", async () => ({ type: "oauth", access: "test-openrouter-model-key", refresh: "", expires: Number.MAX_SAFE_INTEGER }));
+    } finally { credentials.close(); }
     store = await t.open();
-    credentials = new SqliteCredentialStore(join(t.options.dataDir, "auth", "credentials.sqlite"));
-    await credentials.modify("openrouter", async () => ({
-      type: "oauth",
-      access: "test-openrouter-oauth-key",
-      refresh: "",
-      expires: Number.MAX_SAFE_INTEGER,
-    }));
-    credentials.close();
-    credentials = undefined;
-
-    assert.equal(await store.jevCredential("openrouter"), "test-openrouter-oauth-key");
-    ops = await ProactiveOps.open(store, t.options.dataDir, answer);
-    assert.equal((await ops.activate(true)).status, "active");
-    assert.equal((await ops.activate(false)).status, "inactive");
-  } finally {
-    credentials?.close();
-    await ops?.close();
-    await store?.close();
-    if (previousTypesafeKey === undefined) delete process.env.TYPESAFE_API_KEY;
-    else process.env.TYPESAFE_API_KEY = previousTypesafeKey;
-    if (previousOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = previousOpenRouterKey;
-    await t.cleanup();
-  }
-});
-test("Ops Desk uses a persistent standard agent with normal model configuration", async () => {
-  const t = await tempStore();
-  const previousTypesafeKey = process.env.TYPESAFE_API_KEY;
-  const previousOpenRouterKey = process.env.OPENROUTER_API_KEY;
-  let store: Awaited<ReturnType<typeof t.open>> | undefined;
-  let credentials: SqliteCredentialStore | undefined;
-  let ops: ProactiveOps | undefined;
-  try {
-    delete process.env.TYPESAFE_API_KEY;
-    delete process.env.OPENROUTER_API_KEY;
-    credentials = new SqliteCredentialStore(join(t.options.dataDir, "auth", "credentials.sqlite"));
-    await credentials.modify("openrouter", async () => ({
-      type: "oauth",
-      access: "test-openrouter-model-key",
-      refresh: "",
-      expires: Number.MAX_SAFE_INTEGER,
-    }));
-    credentials.close();
-    credentials = undefined;
-
-    store = await t.open();
-    const openRouterModel = store.modelList.find((model) => model.provider === "openrouter");
-    assert.ok(openRouterModel, "credentialed OpenRouter model is available for selection");
-    ops = await ProactiveOps.open(store, t.options.dataDir, answer);
+    const model = store.modelList.find((item) => item.provider === "openrouter");
+    assert.ok(model);
+    pack = await openOps(store);
+    assert.equal(await pack.host.credentials.read("openrouter", ctx), "test-openrouter-model-key");
+    assert.equal((await pack.ops.activate(true)).status, "active");
+    await pack.ops.activate(false);
     const session = await store.create({ name: "ops desk model", cwd: t.work, model: faux });
-    const row = store.resolveSession(session.id);
-    const agent = await ops.ensureAgent(row, { kind: "ops-desk" });
-    const resolved = await store.resolveAgent(row.id, String(agent.id));
-    await store.configure(row, resolved.c, { model: { provider: openRouterModel.provider, modelId: openRouterModel.id } });
-    assert.deepEqual((await store.agentDetail(row, resolved.c)).config.model, {
-      provider: openRouterModel.provider,
-      modelId: openRouterModel.id,
-    });
-    assert.deepEqual(store.routedModel(), { provider: "faux", modelId: "echo" }, "agent model selection does not change the core default");
-
-    await ops.close();
-    ops = undefined;
+    const row = await pack.host.sessions.resolve(session.id, ctx);
+    const agent = await pack.ops.ensureAgent(row, { kind: "ops-desk" });
+    await row.configureAgent("ops-desk", { model: { provider: model.provider, modelId: model.id } }, ctx);
+    const managed = await row.findAgent("ops-desk", ctx);
+    assert.ok(managed);
+    assert.deepEqual((await managed.conversation.agent(ctx)).model, { provider: model.provider, modelId: model.id });
+    assert.deepEqual(store.routedModel(), faux);
+    await pack.close();
+    pack = undefined;
+    await installStandaloneArchive(store, t.root);
     await store.close();
     store = await t.open();
-    ops = await ProactiveOps.open(store, t.options.dataDir, answer);
-    const recoveredRow = store.resolveSession(session.id);
-    const recoveredAgent = await store.resolveAgent(recoveredRow.id, String(agent.id));
-    assert.deepEqual((await store.agentDetail(recoveredRow, recoveredAgent.c)).config.model, {
-      provider: openRouterModel.provider,
-      modelId: openRouterModel.id,
-    }, "standard agent model selection survives restart");
-    assert.deepEqual(await ops.ensureAgent(recoveredRow, { kind: "ops-desk" }).then((value) => value.id), agent.id);
+    const restoredHost = store.createPackHost(manifest, packDir);
+    const recovered = await restoredHost.sessions.resolve(session.id, ctx);
+    const recoveredAgent = await recovered.findAgent("ops-desk", ctx);
+    assert.equal(recoveredAgent?.summary.id, agent.id);
+    assert.deepEqual((await recoveredAgent!.conversation.agent(ctx)).model, { provider: model.provider, modelId: model.id });
   } finally {
-    credentials?.close();
-    await ops?.close();
+    await pack?.close();
     await store?.close();
-    if (previousTypesafeKey === undefined) delete process.env.TYPESAFE_API_KEY;
-    else process.env.TYPESAFE_API_KEY = previousTypesafeKey;
-    if (previousOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = previousOpenRouterKey;
+    if (previous.typesafe === undefined) delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY = previous.typesafe;
+    if (previous.openrouter === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previous.openrouter;
+    await t.cleanup();
+  }
+});
+
+test("migration snapshots legacy WAL state without changing repository or worktree identity", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const host = store.createPackHost(manifest, packDir);
+    const root = join(host.legacyDataDir, "proactive-ops");
+    const repo = join(root, "repo");
+    const worktree = join(root, "worktrees", "inc-0001");
+    mkdirSync(repo, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "baseline"], { cwd: repo });
+    mkdirSync(join(root, "worktrees"), { recursive: true });
+    execFileSync("git", ["worktree", "add", "-qb", "incident/inc-0001", worktree], { cwd: repo });
+    const before = execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, encoding: "utf8" });
+    const source = new DatabaseSync(join(host.legacyDataDir, "proactive-ops.sqlite"));
+    try {
+      source.exec("PRAGMA journal_mode=WAL; CREATE TABLE identity(id TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      source.prepare("INSERT INTO identity VALUES (?,?)").run("INC-0001", JSON.stringify({ conversationId: 42, worktree }));
+      assert.equal((await migrateLegacyState(host)).root, root);
+    } finally { source.close(); }
+    const target = new DatabaseSync(join(host.dataDir, "proactive-ops.sqlite"));
+    try {
+      const record = target.prepare("SELECT value FROM identity WHERE id='INC-0001'").get() as { value: string };
+      assert.deepEqual(JSON.parse(record.value), { conversationId: 42, worktree });
+      target.prepare("UPDATE identity SET value='preserved'").run();
+    } finally { target.close(); }
+    assert.equal((await migrateLegacyState(host)).root, root);
+    const reopened = new DatabaseSync(join(host.dataDir, "proactive-ops.sqlite"));
+    try {
+      const record = reopened.prepare("SELECT value FROM identity").get();
+      assert.equal(record?.value, "preserved");
+    }
+    finally { reopened.close(); }
+    assert.ok(existsSync(worktree));
+    assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, encoding: "utf8" }), before);
+    assert.equal(execFileSync("git", ["branch", "--show-current"], { cwd: worktree, encoding: "utf8" }).trim(), "incident/inc-0001");
+    renameSync(join(host.dataDir, "proactive-ops.sqlite"), join(host.dataDir, "proactive-ops.saved.sqlite"));
+    await assert.rejects(() => migrateLegacyState(host), /refusing to reimport stale legacy state/);
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+test("legacy service conversation IDs and absolute cwd survive the actual pack cutover", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  const host = store.createPackHost(manifest, packDir);
+  const legacyHost: PackHost = {
+    ...host,
+    dataDir: host.legacyDataDir,
+    durable: { open: (key, options, context) => host.durable.open(key, {
+      ...options, legacyPath: join(host.legacyDataDir, `${key}.sqlite`),
+    }, context) },
+  };
+  let legacy: ProactiveOps | undefined;
+  let migrated: OpenOps | undefined;
+  try {
+    legacy = await ProactiveOps.open(legacyHost, answer);
+    await legacy.ingest([logEntry]);
+    await legacy.openIncident({ fingerprint: "legacy incident", decision: "incident", logIds: [1] });
+    const incident = legacy.incidentRecords()[0];
+    const repo = join(host.legacyDataDir, "proactive-ops", "repo");
+    execFileSync("git", ["worktree", "add", "-qb", incident.branch, incident.worktree], { cwd: repo });
+    const oldHarness = await legacyHost.durable.open("proactive-ops-agent", { cwd: repo, extensions: [] }, ctx);
+    const oldRoot = await oldHarness.root(ctx);
+    const conversationId = await oldHarness.commit(async (tx) => {
+      const created = await tx.createConversation({ ownership: { kind: "ownerless" } });
+      await configure(tx, created.id, { model: faux, cwd: incident.worktree, extensions: [] });
+      (await tx.doc(IncidentConversations)).items[incident.id] = Number(created.id);
+      return created.id;
+    }, ctx);
+    incident.conversationId = Number(conversationId);
+    legacy.saveIncident(incident);
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: incident.worktree, encoding: "utf8" });
+    await legacy.quiesce();
+    await store.closePackServices(manifest.id);
+    await legacy.close();
+    legacy = undefined;
+    migrated = await openOps(store);
+    const restored = migrated.ops.incident(incident.id);
+    assert.equal(restored.conversationId, Number(conversationId));
+    assert.equal(restored.worktree, incident.worktree);
+    const harness = await host.durable.open("proactive-ops-agent", { cwd: repo, extensions: [] }, ctx);
+    assert.equal((await harness.root(ctx)).id, oldRoot.id);
+    assert.equal((await harness.snapshot(IncidentConversations, ctx))?.items[incident.id], Number(conversationId));
+    const conversation = await harness.conversation(conversationId, ctx);
+    assert.ok(conversation);
+    assert.equal((await conversation.agent(ctx)).cwd, incident.worktree);
+    assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: incident.worktree, encoding: "utf8" }), head);
+    assert.ok(existsSync(join(host.legacyDataDir, "proactive-ops.sqlite")), "legacy source remains a backup");
+    const provenance = JSON.parse(readFileSync(join(host.dataDir, "legacy-migration.json"), "utf8"));
+    assert.equal(provenance.phase, "complete");
+  } finally {
+    await migrated?.close();
+    await store.closePackServices(manifest.id);
+    await legacy?.close();
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("pack entry mounts reads and decisions on recovery router and quiesces new ingress", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  const host = store.createPackHost(manifest, packDir);
+  const runtime = await register(host, ctx);
+  await store.installPackRuntime(manifest.id, runtime);
+  const app = express();
+  app.use(express.json(), host.router, host.recoveryRouter);
+  app.use((error: { status?: number; message: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error.status ?? 500).json({ error: error.message });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
+  try {
+    assert.equal((await fetch(`${base}/proactive/state`)).status, 200);
+    const session = await store.create({ name: "route session", cwd: t.work, model: faux });
+    const created = await fetch(`${base}/sessions/${session.id}/proactive/agents`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "ops-desk" }) });
+    assert.equal(created.status, 200);
+    await runtime.quiesce(ctx);
+    assert.equal((await fetch(`${base}/proactive/state`)).status, 200);
+    const rejected = await fetch(`${base}/proactive/logs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entries: [logEntry] }) });
+    assert.equal(rejected.status, 409);
+    const decision = await fetch(`${base}/proactive/incidents/unknown/decision`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved: "invalid" }) });
+    assert.equal(decision.status, 400, "decision route remains available while draining");
+  } finally {
+    await runtime.quiesce(ctx);
+    await store.closePackServices(manifest.id);
+    await store.removePackRuntime(manifest.id);
+    await runtime.dispose(ctx);
+    const closed = once(server, "close");
+    server.close();
+    await closed;
+    await store.close();
     await t.cleanup();
   }
 });

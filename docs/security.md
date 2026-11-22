@@ -64,7 +64,21 @@ The root `.dockerignore` limits sandbox builds to the required application and v
 
 ## Review executable packs
 
-Only activate a reviewed, trusted pack. Backend code runs with core privileges; UI code runs in the Fleet Web origin. Deactivation stops future use but cannot revoke JavaScript already loaded in a browser tab—refresh tabs afterward. See [packs](packs.md).
+Only activate reviewed, trusted packs. Backend code has core privileges; UI code has the Fleet Web origin's privileges. The authoring workflow stages immutable bytes and requires an operator decision bound to their full SHA-256. It exposes no approval tool to agents. See [Agent-authored packs](agent-authored-packs.md).
+
+This is a workflow boundary, **not protection against an agent that already has an unrestricted same-user shell or core bearer token**. Such an actor can bypass the review API through existing host/API privileges. Access declarations document intended capabilities; they do not sandbox installed code.
+
+Static validation does not import candidate code. Optional runtime validation uses a disposable constrained Docker core; its report covers the probes actually performed, not a proof of safety or correctness for every tool. `not-run` never means passed.
+
+Deactivation stops new work and drains admitted work before unloading definitions. Recovery UI may remain available until draining completes. JavaScript already loaded in an open browser cannot be revoked; refresh after a replacement. See [Packs](packs.md).
+
+## Published files and browser access
+
+An artifact is an immutable snapshot explicitly published from a session workspace. Core authorization and conversation/fork visibility apply to metadata and every byte request; an opaque artifact ID is not a sharing token. Known credential roots and dangerous file paths are rejected. Secret detection remains heuristic, so inspect files before publishing them.
+
+HTML and SVG are escaped or shown in a separate non-scripted sandbox, not injected into Fleet's DOM. Raster previews and transfers have size limits. Remote clients download through the authenticated core/hub, not `file://` paths. See [Files and media](artifacts.md).
+
+The optional browser pack controls a private Chromium profile or one explicitly authorized through its authenticated companion. It does not silently attach to a personal browser. A paired profile grants broad browser control; only pair profiles and networks you trust. See [Browser pack](browser-pack.md).
 
 ## Back up the right state
 
