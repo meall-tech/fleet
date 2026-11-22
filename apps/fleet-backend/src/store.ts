@@ -1023,7 +1023,13 @@ export class Store {
       const jobs = packs.jobs();
       const compaction = () => this.compactionOf(row.id);
       const coreTools = createCoreTools(this.shared, row.id, this.spawnSession, jobs, [
-        ...createArtifactTools((input, context) => this.publishArtifact({ ...input, sessionId: row.id, agentId: String(input.agentId) }, context)),
+        ...createArtifactTools(
+          (input, context) => this.publishArtifact({ ...input, sessionId: row.id, agentId: String(input.agentId) }, context),
+          async (input, context) => {
+            const { h, c } = await this.resolveAgent(row.id, String(input.agentId));
+            return this.artifactsFor(row).readText(h, row.id, c.id as number, input.uri.slice("fleet-artifact:".length), context, input.offset, input.maxBytes);
+          },
+        ),
         ...createPackAuthoringTools(this.packWorkflow, row.id),
       ]);
       registry.install(coreTools);

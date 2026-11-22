@@ -31,6 +31,18 @@ The tool returns a reference such as `fleet-artifact:0123456789abcdef0123456789a
 
 A bare `/workspace/output/chart.png` or `file:///workspace/output/chart.png` is not a remote attachment. Fleet does not turn arbitrary paths into public URLs.
 
+## Ask an agent to read a report
+
+Agents can call `read_artifact` with the published reference, including a reference returned by a durable job:
+
+```json
+{"uri": "fleet-artifact:0123456789abcdef0123456789abcdef"}
+```
+
+It reads the immutable copy on the core, not the original workspace file. Text, JSON, CSV and code are supported. The default page is 32 KiB; `maxBytes` can be 4–65,536 bytes. If `nextOffset` is not null, pass it as `offset` to read the next page without splitting UTF-8 characters. Agents should read enough pages to support their summary rather than treating the first page as the whole report.
+
+The tool is read-only and uses the same conversation and fork visibility checks as downloads. A reference alone grants no access. Binary images, video, audio and PDFs remain viewable/downloadable through clients; this tool does not extract their contents or execute documents.
+
 ## What each client can display
 
 | File | Web UI | TUI |

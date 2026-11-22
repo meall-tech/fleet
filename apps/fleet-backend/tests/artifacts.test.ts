@@ -256,3 +256,32 @@ test("only inline byte-detected PDFs permit native renderer scripts without gran
     await f.harness.close(ctx); await rm(f.root, { recursive: true, force: true });
   }
 });
+
+test("agent text reads preserve immutable UTF-8 pages and enforce conversation visibility and bounds", async () => {
+  const f = await fixture();
+  try {
+    const original = "abc😀résumé\n" + JSON.stringify({ files: 529, repository: "example/project" });
+    await writeFile(join(f.cwd, "report.json"), original);
+    const artifact = await f.store.publish(f.harness, { ...f.input, path: "report.json" }, ctx);
+    await writeFile(join(f.cwd, "report.json"), "changed");
+    let offset = 0, text = "";
+    do {
+      const page = await f.store.readText(f.harness, "session", f.conversation.id, artifact.id, ctx, offset, 4);
+      text += page.text;
+      if (page.nextOffset === null) break;
+      assert.ok(page.nextOffset > offset, "each page makes progress, including four-byte characters");
+      offset = page.nextOffset;
+    } while (true);
+    assert.equal(text, original);
+    const end = await f.store.readText(f.harness, "session", f.conversation.id, artifact.id, ctx, artifact.size);
+    assert.deepEqual({ text: end.text, next: end.nextOffset, truncated: end.truncated }, { text: "", next: null, truncated: false });
+    const sibling = await f.harness.createConversation({ ownership: { kind: "ownerless" } }, ctx);
+    await assert.rejects(() => f.store.readText(f.harness, "session", sibling.id, artifact.id, ctx), /not found/);
+    await assert.rejects(() => f.store.readText(f.harness, "other", f.conversation.id, artifact.id, ctx), /not found/);
+    await assert.rejects(() => f.store.readText(f.harness, "session", f.conversation.id, artifact.id, ctx, 4), /UTF-8/);
+    await assert.rejects(() => f.store.readText(f.harness, "session", f.conversation.id, artifact.id, ctx, artifact.size + 1), /Offset/);
+    await assert.rejects(() => f.store.readText(f.harness, "session", f.conversation.id, artifact.id, ctx, 0, 65537), /maxBytes/);
+    const binary = await f.store.publish(f.harness, { ...f.input, receiptKey: "binary", bytes: Buffer.from([0, 255, 0]), name: "data.bin" }, ctx);
+    await assert.rejects(() => f.store.readText(f.harness, "session", f.conversation.id, binary.id, ctx), /not UTF-8 text/);
+  } finally { await f.harness.close(ctx); await rm(f.root, { recursive: true, force: true }); }
+});

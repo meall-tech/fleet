@@ -384,6 +384,25 @@ export class ArtifactStore {
     if (!artifact || artifact.sessionId !== sessionId || !isArtifactMetadata(artifact)) throw notFound("Artifact not found in this agent context");
     return artifact;
   }
+  /** Read only a context-authorized immutable snapshot, never a workspace path. */
+  async readText(harness: Harness, sessionId: string, agentId: number, id: string, context: Context, offset = 0, maxBytes = 32768) {
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(maxBytes) || maxBytes < 4 || maxBytes > 65536)
+      throw invalid("offset must be nonnegative and maxBytes must be between 4 and 65536");
+    const artifact = await this.metadata(harness, sessionId, agentId, id, context);
+    if (artifact.presentation !== "text") throw invalid("Artifact is not UTF-8 text; binary media extraction is not supported");
+    if (offset > artifact.size) throw invalid("Offset exceeds artifact size");
+    const end = Math.min(artifact.size, offset + maxBytes);
+    const chunks: Buffer[] = [];
+    if (offset < end) {
+      for await (const chunk of await this.open(artifact, { start: offset, end: end - 1 })) chunks.push(Buffer.from(chunk));
+    }
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks), { stream: end < artifact.size });
+    } catch { throw invalid("Artifact is not valid UTF-8 at this offset; use nextOffset from the previous page"); }
+    const next = offset + Buffer.byteLength(text, "utf8");
+    return { artifact, offset, text, truncated: next < artifact.size, nextOffset: next < artifact.size ? next : null };
+  }
   private async blob(metadata: ArtifactMetadata): Promise<FileHandle> {
     if (!isArtifactId(metadata.id)) throw notFound("Artifact not found");
     const directory = await openDirectory(join(this.root, "blobs"));
