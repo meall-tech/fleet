@@ -209,6 +209,19 @@ export function v1(store: Store) {
     }),
   );
   r.post(`${a}/state`, route(async (req, res) => res.json(await store.updateState(L(res).c, req.body ?? {}))));
+  r.post(`${a}/artifacts`, create, route(async (req, res) => {
+    const body = req.body ?? {};
+    const key = req.get("idempotency-key");
+    if (!key) throw invalid("Idempotency-Key is required for artifact publication");
+    if (typeof body.path !== "string" || !body.path.trim()) throw invalid("path is required");
+    if (body.name !== undefined && typeof body.name !== "string") throw invalid("name must be a string");
+    if (body.caption !== undefined && typeof body.caption !== "string") throw invalid("caption must be a string");
+    const { row, c } = L(res);
+    res.status(201).json(await store.publishArtifact({
+      sessionId: row.id, agentId: String(c.id), path: body.path, name: body.name, caption: body.caption,
+      receiptKey: `http-artifact:${key}`,
+    }, context));
+  }));
 
   // --------------------------------------------------------------- durable jobs
   r.get(`${a}/jobs`, (_req, res) => res.json(store.deviceInfo().jobs ?? []));

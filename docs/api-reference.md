@@ -178,11 +178,14 @@ Let `A` be `/v1/sessions/:s/agents/:a`.
 
 | Route | Query/headers | Response |
 |---|---|---|
+| `POST A/artifacts` | `Idempotency-Key`; JSON `{path,name?,caption?}` | Publish an immutable workspace-file snapshot without a model turn; returns `ArtifactMetadata` |
 | `GET A/artifacts/:id` | — | `ArtifactMetadata`; context visibility checked |
 | `GET A/artifacts/:id/content` | `Range`, `If-Range`; optional `download=1` | Authenticated complete/partial byte stream |
 | `HEAD A/artifacts/:id/content` | Same content/range query | Identical content headers, no body |
 
 IDs are opaque references, not paths or bearer capabilities. Metadata includes original publishing context, safe filename, detected MIME, size, SHA-256, timestamp and presentation kind. A fork sees only inherited references at its boundary. Cross-session and unrelated sibling references return `404`.
+
+Publication uses the agent's effective workspace and the same private-path, symlink, secret-content and size checks as `publish_artifact`. Supply a fresh idempotency key for new bytes; retries return the original snapshot. This operator endpoint does not run an agent, approve a pack or install code.
 
 Content supports single ranges (`206`), unsatisfiable/unsupported ranges (`416` with `Content-Range: bytes */SIZE`), immutable ETags and `If-Range`. Responses preserve exact length, safe disposition, private caching, CSP and `nosniff` through the hub. There is no arbitrary filesystem-serving route. See [Files and media](artifacts.md).
 

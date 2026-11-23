@@ -15,6 +15,10 @@ Read this guide before writing or modifying a pack. The guide tool supplies the 
 
 Core authoring tools are exactly `pack_authoring_guide`, `validate_pack`, `request_pack_install`, and `pack_status`. User-facing decisions include the archive SHA256. A declined/cancelled proposal cannot be silently reused for changed bytes. Any code change needs a fresh build and review. Concurrent baseline changes are refused rather than applying stale approval. Review/application does not kill pending live jobs.
 
+**Testing is not production installation.** Before review you may install/activate the candidate in an isolated disposable test core, with fresh test state/workspaces and fixture credentials—not the user's active core. Prefer the trusted validator or an equivalently isolated container for candidate runtime execution. A temporary `FLEET_HOME` alone is not an OS sandbox. Never approve your own production proposal, access live credentials for fixture tests, or modify an installed live pack to test changes.
+
+Complete the requested, locally possible verification before proposing the live upgrade. Creating a pending review card does not make unfinished tests complete. Runtime registration/catalog checks are not job-body or browser tests. If a check cannot run, try the available tooling and report its concrete failure and limits; do not substitute a generic “not verified” disclaimer for attempting it.
+
 ## Agent and session orchestration
 
 **Packs can launch real agents today.** `PackHost` is Fleet's service adapter, not a list of everything the engine can do. `PackSession.harness` exposes the **public** pi-durable `Harness`; its `Conversation`, `TaskRuntime`, transaction, submission and document APIs are supported pack dependencies. Importing them from `@earendil-works/pi-durable` is not importing private Fleet internals. Finding a private helper in Fleet's `jobs.ts` does not establish that delegation is unavailable.

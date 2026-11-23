@@ -348,4 +348,6 @@ Packs can still supply durable jobs, optional tools, extensions, meaningful text
 ./fleet pack validate ./dist/my-pack.zip --runtime --json
 ```
 
+Candidate installation in an isolated disposable test core is allowed before review; it is not approval to change a live/user core. Use fresh test state/workspaces and fixture credentials, preferably the trusted validator or an equivalently isolated container. A temporary `FLEET_HOME` alone is not an operating-system sandbox. Never approve your own production proposal or test by replacing the user's installed live pack.
+
 Then test the behavior on a disposable core: tool results, selected scope, real UI, restart recovery, pending decisions, draining and uninstall. Runtime validator registration and job-catalog checks do **not** execute job bodies. For every contributed job, require an actual job smoke run and inspect its effective agent cwd, terminal card and phases, downloadable artifact, uncaught-failure and abort behavior, and restart recovery. Record this evidence separately from validator success; a static manifest check or runtime catalog result does not prove functionality. See [the review workflow](agent-authored-packs.md) before proposing installation on a daily-use core.
