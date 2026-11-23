@@ -32,6 +32,7 @@ export interface PackJob {
   task: AnyTask;
   start(tx: Tx, input: { conversationId: ConversationId; values: Record<string, JobInputValue>; startedBy: "agent" | "you"; owner?: TaskId; toolCallId?: string; now: number }): Promise<TaskId>;
 }
+/** Backend contributions only. Browser panels use manifest.components.ui and PackUiModule from ../packs.js. */
 export interface PackContributions {
   extensions?: readonly PackExtension[];
   tools?: readonly ToolRegistration[];
@@ -47,6 +48,7 @@ export interface PackRuntime {
   quiesce(context: Context): Promise<void>;
   dispose(context: Context): Promise<void>;
 }
+/** Node runtime host. No panel registration method: runtime.uiEntry registers browser custom elements. */
 export interface PackHost {
   readonly sdkVersion: 1;
   readonly manifest: FleetPackManifest;

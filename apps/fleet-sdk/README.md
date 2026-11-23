@@ -8,6 +8,15 @@ Run `./fleet setup network` once to install the network command dependencies. Fr
 
 The wire API remains `/v1`, with the existing Durable Pi event and configuration contracts retained for compatibility.
 
+## Pack authoring contracts
+
+- `src/node/pack-host.ts`: backend lifecycle, documents, jobs, tools and host services.
+- `src/packs.ts`: manifest components and the browser-safe `PackUiModule` contract.
+- A custom Web UI panel is declared in `runtime.uiEntry`/`components.ui`, defines a custom element, and exports a `panels` map. It is not a `PackHost` method. The client loads the module from the core after activation; no Web UI rebuild is needed.
+- Custom conversation elements use `transcriptRenderers`. The TUI does not execute browser code; provide standard jobs/tools, text and artifacts there.
+
+The shipped `pack_authoring_guide` includes a complete browser module and durable-document read example.
+
 ## Managing devices
 
 Install the SDK command dependencies once with `npm --prefix apps/fleet-sdk ci`. From the repository root:

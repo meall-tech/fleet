@@ -1,5 +1,5 @@
 import { shallowRef } from "vue";
-import type { InstalledPack } from "@sdk/packs";
+import type { InstalledPack, PackUiModule } from "@sdk/packs";
 
 export type RuntimePack = InstalledPack;
 
@@ -69,11 +69,6 @@ export function loadDevicePacks(deviceId: string): Promise<RuntimePack[]> {
     packLoads.set(deviceId, loading);
   }
   return loading;
-}
-
-export interface PackUiModule {
-  panels?: Record<string, string>;
-  transcriptRenderers?: Record<string, string>;
 }
 
 const modules = new Map<string, Promise<PackUiModule>>();

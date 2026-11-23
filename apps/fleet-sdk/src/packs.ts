@@ -3,6 +3,7 @@ export interface PackComponent {
   id: string;
   title: string;
   description: string;
+  /** Custom-element tag registered by runtime.uiEntry; optional when its panels export maps this ID. */
   element?: string;
   entryKinds?: string[];
   transcriptOnly?: boolean;
@@ -13,6 +14,19 @@ export interface PackJobComponent extends PackComponent {
   phases: JobPhaseSpec[];
   inputs: JobInputSpec[];
   approval: boolean;
+}
+
+/**
+ * Browser-side exports of runtime.uiEntry (normally ui/index.js).
+ * The module defines its custom elements with customElements.define().
+ * These exports are loaded from the core by the Web UI, not returned from backend register(host).
+ * Fleet TUI does not execute browser modules or custom elements.
+ */
+export interface PackUiModule {
+  /** components.ui IDs mapped to registered custom-element tags. */
+  panels?: Record<string, string>;
+  /** Conversation entry kinds mapped to registered custom-element tags. */
+  transcriptRenderers?: Record<string, string>;
 }
 
 export interface FleetPackManifest {

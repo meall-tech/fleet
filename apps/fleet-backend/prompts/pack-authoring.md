@@ -15,6 +15,119 @@ Read this guide before writing or modifying a pack. The guide tool supplies the 
 
 Core authoring tools are exactly `pack_authoring_guide`, `validate_pack`, `request_pack_install`, and `pack_status`. User-facing decisions include the archive SHA256. A declined/cancelled proposal cannot be silently reused for changed bytes. Any code change needs a fresh build and review. Concurrent baseline changes are refused rather than applying stale approval. Review/application does not kill pending live jobs.
 
+## Web UI panels and TUI support
+
+**Fleet already supports custom Web UI panels from installed packs, without rebuilding the Web UI.** There is no `host.registerPanel()` or `PackContributions.ui` method: browser registration is a separate contract. Not finding a panel method in `PackHost` does **not** mean panels are unsupported.
+
+| Layer | Public contract |
+| --- | --- |
+| Backend | `register(host, context)` returns `PackRuntime`; `session()` supplies documents, jobs, tools and extensions |
+| Panel discovery | Manifest `runtime.uiEntry` plus `components.ui` |
+| Browser module | Defines custom elements and exports `panels` and/or `transcriptRenderers`; see `PackUiModule` in `fleet-sdk/src/packs.ts` |
+| TUI | Standard jobs, tools, extensions, pack reviews, textual results and artifact downloads; no browser modules or custom HTML panels |
+
+### Declare the panel
+
+Add these fields to the pack manifest alongside its other contributions:
+
+```json
+{
+  "runtime": { "backendEntry": "backend/index.mjs", "uiEntry": "ui/index.js" },
+  "components": {
+    "extensions": [], "tools": [], "jobs": [], "triggers": [],
+    "ui": [{
+      "id": "board",
+      "title": "Board",
+      "description": "Live view of the last durable job snapshot",
+      "element": "fleet-example-board"
+    }]
+  }
+}
+```
+
+The IDs have different roles: `board` identifies the manifest component; `fleet-example-board` is the registered custom-element tag. After activation the client imports `ui/index.js` from the selected core and adds the inspector tab. `element` can provide the tag directly; exporting `panels` makes the module-to-component mapping explicit. Use pack-specific tag names. Reload open pages after replacing a module whose tag was already registered.
+
+### Expose durable board state
+
+Define a session or conversation document in the backend, register it in `session()` with `documents: [{ token: Board, expose: "agent" }]`, and update it in a job transaction. Use a stable kind such as `example.board`, `version: 1`, an honest empty initial state, and `checkpointWhen: () => false`. A session-scoped document shares the board between agents; a conversation-scoped document keeps each agent's board separate. Record the tracked repository/cwd in the snapshot when scope could otherwise be ambiguous.
+
+The standard read endpoint is:
+
+```text
+GET /api/devices/DEVICE/v1/sessions/SESSION/agents/AGENT/docs/example.board
+response: {"kind":"example.board","value":{...}}
+```
+
+No custom backend route is needed for exposed documents. The example below re-reads that snapshot every three seconds while the panel is mounted; it does **not** poll GitHub or schedule jobs. The Web hub rejects streaming through `/api/devices/.../events`: browser streams use its separate `/api/stream` multiplexing protocol (`MuxFrame` in `fleet-sdk/src/api.ts`). Do not copy a core's direct SSE URL into the browser proxy or import private Web client internals. Plain authenticated document reads are sufficient for a simple board.
+
+### Complete browser module
+
+Save this as `ui/index.js`. It displays the persisted document as JSON; replace only the rendering with the desired cards, lists or links. Fetching/displaying state must not secretly run the refresh job.
+
+```js
+class FleetExampleBoard extends HTMLElement {
+  static observedAttributes = ["device-id", "session-id", "agent-id"];
+  #controller;
+  #timer;
+  #output;
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = ":host{display:block;min-width:0;color:inherit;font:inherit}pre{margin:0;padding:1rem;border:1px solid var(--border);border-radius:.5rem;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}";
+    this.#output = document.createElement("pre");
+    root.append(style, this.#output);
+  }
+  connectedCallback() { this.#connect(); }
+  attributeChangedCallback() { if (this.isConnected) this.#connect(); }
+  disconnectedCallback() {
+    this.#controller?.abort();
+    clearTimeout(this.#timer);
+  }
+  #connect() {
+    this.#controller?.abort();
+    clearTimeout(this.#timer);
+    const ids = ["device-id", "session-id", "agent-id"].map(name => this.getAttribute(name));
+    if (ids.some(id => !id)) {
+      this.#output.textContent = "Select an agent to view the board.";
+      return;
+    }
+    const [device, session, agent] = ids.map(encodeURIComponent);
+    const controller = new AbortController();
+    this.#controller = controller;
+    this.#output.textContent = "Loading saved board…";
+    const refresh = async () => {
+      try {
+        const response = await fetch(`/api/devices/${device}/v1/sessions/${session}/agents/${agent}/docs/example.board`, {
+          credentials: "same-origin", signal: controller.signal
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error?.message ?? `HTTP ${response.status}`);
+        if (result.kind !== "example.board" || !Object.hasOwn(result, "value")) throw new Error("Invalid board response");
+        if (!controller.signal.aborted) this.#output.textContent = JSON.stringify(result.value, null, 2);
+      } catch (error) {
+        if (!controller.signal.aborted) this.#output.textContent = `Cannot load board: ${error.message ?? error}`;
+      } finally {
+        if (this.isConnected && !controller.signal.aborted) this.#timer = setTimeout(refresh, 3000);
+      }
+    };
+    void refresh();
+  }
+}
+if (!customElements.get("fleet-example-board")) customElements.define("fleet-example-board", FleetExampleBoard);
+export const panels = { board: "fleet-example-board" };
+```
+
+Fleet supplies `device-id`, `session-id`, `agent-id`, `pack-id` and `pack-version` attributes. Handle selection changes and use the same-origin `/api/devices/...` proxy; never embed a core token or hardcode localhost. Custom backend routes on `host.router`/`recoveryRouter` are also reachable through this proxy. Browser code cannot import Node modules or run `gh`; the durable job does that on the core.
+
+For a custom **conversation** renderer, declare `entryKinds` in the UI component, set `transcriptOnly: true` if it should not create a tab, and export `transcriptRenderers = { "your-pack.event": "your-custom-element" }`. Fleet sets the element's `entry` and `data` properties as well as the context attributes. Render untrusted data with text nodes or equivalent escaping. For external GitHub links allow only expected HTTPS GitHub URLs and use `rel="noopener noreferrer"` when opening a new tab.
+
+### TUI behavior and acceptance
+
+The TUI does not load `runtime.uiEntry`, custom elements or `transcriptRenderers`; there is no `tuiEntry` or pack-defined slash-command API today. Do not promise a custom terminal panel. Provide useful textual job results, an optional read-only status tool, and/or a published JSON/text artifact so the same capability remains usable there. Available commands include `/jobs`, `/jobs run JOB`, `/tasks`, `/packs`, `/extend`, `/tools`, `/readonly`, `/pack-review` and `/artifact save|open ID`. There is no general `/state` command today.
+
+Verify the **actual Web UI** against a disposable core: install and activate the ZIP, find its tab, run the real job, observe the board update, change agent/session selection and check that pending reads/data switch correctly. Check empty/error states and narrow/mobile widths. Docker registration checks do not execute browser modules or prove a panel is visible. An on-demand job is not a schedule: recurring work needs an explicitly implemented durable producer and lifecycle/recovery tests, not an ordinary `setInterval` pretending to survive restarts.
+
 ## Source layout and build
 
 A source pack directory contains:

@@ -7,7 +7,7 @@ export function createPackAuthoringTools(workflow: PackWorkflow, sessionId: stri
   return [
     defineTool({
       name: "pack_authoring_guide",
-      description: "Read Fleet's shipped pack authoring guide, including installed-pack inventory and source paths, public SDK examples, build/validation commands and reviewed upgrade process. Read before implementing or changing a capability pack.",
+      description: "Read Fleet's pack authoring guide: backend jobs/tools, custom Web UI panels via manifest uiEntry/components.ui and browser custom-element exports, actual TUI support/limits, installed sources, building and reviewed upgrades. Panels are not registered through PackHost. Read before implementing or changing a pack.",
       parameters: obj({}),
       replay: "safe",
       execute: async () => ({ output: [{ type: "text", text: await workflow.guide() }] }),

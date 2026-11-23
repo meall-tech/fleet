@@ -195,6 +195,14 @@ Clean up partially initialized resources inside `register()` if initialization f
 
 ## Browser entry contract
 
+Web UI panels are supported without rebuilding the client. Their registration belongs to the **manifest and browser module**, not `PackHost` or `PackContributions`. A Node-only SDK search cannot establish whether a browser feature exists. The browser-safe `PackUiModule` type lives in `apps/fleet-sdk/src/packs.ts`.
+
+1. Declare `runtime.uiEntry: "ui/index.js"`.
+2. Add a `components.ui` record with a stable component ID and title.
+3. Define a pack-specific custom element in `ui/index.js`.
+4. Export a `panels` mapping from component ID to that element's tag, or declare the tag with the component's `element` field.
+5. Install and activate the pack, then find its new inspector tab.
+
 Declare `runtime.uiEntry: "ui/index.js"`. The module registers custom elements and exports mappings:
 
 ```js
@@ -205,6 +213,8 @@ export const transcriptRenderers = { "example.event": "fleet-example-event" };
 A panel needs a `components.ui` record with `id`, `title`, `description` and optionally `element`. A conversation renderer also declares `entryKinds`; set `transcriptOnly: true` if it should not add a tab.
 
 Fleet supplies `device-id`, `session-id`, `agent-id`, `pack-id` and `pack-version` attributes. Conversation renderers additionally receive `entry` and `data` properties. Watch attributes/properties when selection changes. Use `textContent` or equivalent escaping for untrusted content.
+
+For a persisted board, contribute a document with `expose: "agent"`. The UI can read it through `/api/devices/DEVICE/v1/sessions/SESSION/agents/AGENT/docs/KIND`. A small mounted-only polling loop can refresh that persisted snapshot without calling GitHub or starting jobs. Abort pending reads and cancel timers on context changes/disconnection. Direct core SSE endpoints cannot be streamed through this proxy: browser streaming uses `/api/stream` and the `MuxFrame` protocol in `apps/fleet-sdk/src/api.ts`. A job updates the document through a durable transaction; viewing a panel should not silently start the job.
 
 Browser code uses the authenticated hub proxy, not a hardcoded core address or embedded token:
 
@@ -230,6 +240,13 @@ this.dispatchEvent(new CustomEvent("fleet-navigate-agent", {
 The Inspector handles panel navigation. Transcript renderers must not assume the same listener is attached to their element.
 
 Modules are loaded from the core without rebuilding the Web UI. Custom-element definitions remain browser-global, so reload open pages after replacing a package version. Do not reuse another pack's tag names.
+
+## TUI support
+
+The TUI does not execute browser modules, custom elements or `transcriptRenderers`. There is no `tuiEntry` or pack-defined slash-command registration API today. A Web UI panel is not automatically a terminal panel.
+
+Packs can still supply durable jobs, optional tools, extensions, meaningful text results and downloadable artifacts. Operators use `/jobs`, `/jobs run JOB`, `/tasks`, `/packs`, `/extend`, `/tools`, `/readonly`, `/pack-review` and `/artifact save|open ID`. There is no general `/state` command. For a board-style pack, provide a textual job summary or read-only status tool as its terminal interface.
+
 
 ## Prove the result
 
