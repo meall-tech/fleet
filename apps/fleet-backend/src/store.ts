@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { SharedState } from "./shared-state.js";
 import type { StateChange } from "../../fleet-sdk/src/app-state.js";
 import type {
@@ -80,7 +81,7 @@ import { PackRegistry } from "./packs.js";
 import type { Context } from "@earendil-works/chord/context";
 import { Router } from "express";
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
-import type { ManagedAgent, ManagedAgentSpec, PackHost, PackRuntime, PackSession } from "../../fleet-sdk/src/node/pack-host.js";
+import type { ManagedAgent, ManagedAgentSpec, PackHost, PackRuntime, PackSession, PackSessionStartOptions, PackSessionStartResult } from "../../fleet-sdk/src/node/pack-host.js";
 import { ManagedAgents, PackDrain, PackMembers, SessionPacks, validateContributionOwnership, type ContributionBundle, type PackOwnership } from "./pack-contributions.js";
 import { AgentPolicy, reconcileAgentTools } from "./agent-policy.js";
 import { Artifacts, ArtifactStore } from "./artifacts.js";
@@ -147,6 +148,7 @@ export type SessionRow = {
   provider: string;
 };
 
+type PreparedSessionCreate = { name: string; cwd: string; model: ModelRef; thinkingLevel: ThinkingLevel };
 export interface StoreOptions {
   dataDir: string;
   startDirs: string[];
@@ -206,6 +208,9 @@ export class Store {
   private serviceLoads = new Map<string, Promise<Harness>>();
   private drainingWork = new Map<string, WeakMap<Harness, { tasks: Set<TaskId>; submissions: Set<SubmissionId> }>>();
   private conversationHomes = new WeakMap<Conversation, Harness>();
+  private packConstruction = new AsyncLocalStorage<string>();
+  private packStartRequests = new Map<string, { spec: string; promise: Promise<PackSessionStartResult> }>();
+  private packStarts = new Map<string, number>();
   private running = false;
   private recoveryHeld = false;
   private closing = false;
@@ -257,9 +262,19 @@ export class Store {
       CREATE TABLE IF NOT EXISTS conversation_names(sessionId TEXT NOT NULL,conversationId INTEGER NOT NULL,name TEXT NOT NULL,PRIMARY KEY(sessionId,conversationId));
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS requests(key TEXT PRIMARY KEY,route TEXT NOT NULL,status INTEGER NOT NULL,body TEXT NOT NULL,createdAt INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS session_spawns(key TEXT PRIMARY KEY,sessionId TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS session_spawns(namespace TEXT NOT NULL,key TEXT NOT NULL,sessionId TEXT NOT NULL,PRIMARY KEY(namespace,key));
+      CREATE TABLE IF NOT EXISTS pack_session_starts(packId TEXT NOT NULL,key TEXT NOT NULL,spec TEXT NOT NULL,sessionId TEXT,submissionId INTEGER,PRIMARY KEY(packId,key));
       CREATE TABLE IF NOT EXISTS session_compaction(sessionId TEXT PRIMARY KEY,settings TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS proactive_agents(sessionId TEXT NOT NULL,role TEXT NOT NULL,agentId INTEGER NOT NULL,PRIMARY KEY(sessionId,role));`);
+    const spawnColumns = this.catalog.prepare("PRAGMA table_info(session_spawns)").all() as { name: string }[];
+    if (!spawnColumns.some(({ name }) => name === "namespace")) {
+      this.catalog.exec(`BEGIN;
+        ALTER TABLE session_spawns RENAME TO session_spawns_legacy;
+        CREATE TABLE session_spawns(namespace TEXT NOT NULL,key TEXT NOT NULL,sessionId TEXT NOT NULL,PRIMARY KEY(namespace,key));
+        INSERT INTO session_spawns(namespace,key,sessionId) SELECT 'core',key,sessionId FROM session_spawns_legacy;
+        DROP TABLE session_spawns_legacy;
+        COMMIT;`);
+    }
     const uid = this.catalog.prepare("SELECT value FROM meta WHERE key='device_uid'").get() as
       | { value: string }
       | undefined;
@@ -323,7 +338,8 @@ export class Store {
       if (!(await store.shared.initialized()))
         await store.shared.initialize({ goal: "Explore durable agents", counter: 0, notes: [] });
       for (const { row } of store.opened.values()) {
-        for (const [id, runtime] of store.runtimes) await runtime.ready?.(store.packSession(id, row), ctx);
+        for (const [id, runtime] of store.runtimes)
+          await store.packInitialization(id, async () => { await runtime.ready?.(store.packSession(id, row), ctx); });
       }
       await store.packWorkflow.open();
       store.running = true;
@@ -519,7 +535,8 @@ export class Store {
     try {
       for (const row of this.list()) await this.openAgent(row);
       for (const { row } of this.opened.values())
-        for (const [id, runtime] of this.runtimes) await runtime.ready?.(this.packSession(id, row), ctx);
+        for (const [id, runtime] of this.runtimes)
+          await this.packInitialization(id, async () => { await runtime.ready?.(this.packSession(id, row), ctx); });
     } catch (error) {
       for (const row of this.list()) this.errors.set(row.id, `Recovery paused: ${error instanceof Error ? error.message : String(error)}`);
       this.notify();
@@ -549,6 +566,7 @@ export class Store {
       sessions: {
         list: () => Promise.all(this.list().map((row) => this.sessionSummary(row))),
         resolve: async (ref) => this.packSession(id, this.resolveSession(ref)),
+        start: (input, context) => this.startPackSession(id, input, context),
       },
       models: { catalog: this.models, resolve: (preferred) => this.routedModel(preferred) },
       credentials: { read: async (provider, context) => {
@@ -563,6 +581,169 @@ export class Store {
       events: { notify: this.notify, subscribe: (listener) => this.subscribe(listener) },
       artifacts: { publish: (input, context) => this.publishArtifact(input, context) },
     };
+  }
+  private async prepareSessionCreate(body: CreateSessionBody): Promise<PreparedSessionCreate> {
+    if (typeof body?.name !== "string") throw invalid("name is required");
+    if (typeof body.cwd !== "string" || !body.cwd.trim()) throw invalid("cwd is required");
+    const path = body.cwd.trim();
+    const expanded = path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+    let cwd: string;
+    try {
+      cwd = await realpath(resolve(this.startDirs[0] ?? homedir(), expanded));
+      if (!(await stat(cwd)).isDirectory()) throw Error();
+    } catch {
+      throw invalid(`cwd must be an existing folder on ${this.name}`);
+    }
+    const model = this.validateModel(body.model);
+    if (body.thinkingLevel !== undefined && !THINKING_LEVELS.includes(body.thinkingLevel))
+      throw invalid("Invalid thinking level");
+    return {
+      name: body.name.trim().slice(0, 100) || "Untitled session",
+      cwd,
+      model,
+      thinkingLevel: body.thinkingLevel ?? "low",
+    };
+  }
+
+  private async startPackSession(packId: string, input: PackSessionStartOptions, context: Context): Promise<PackSessionStartResult> {
+    context.abortSignal?.throwIfAborted();
+    if (!input || typeof input.key !== "string" || !input.key || input.key.length > 96 || input.key.includes("\0"))
+      throw invalid("key must contain 1–96 characters without NUL");
+    if (input.prompt !== undefined &&
+      (typeof input.prompt !== "string" || input.prompt.length > 100_000 || !input.prompt.trim()))
+      throw invalid("prompt must be a non-empty message under 100,000 characters");
+    if (this.closing) throw new ApiFault("unavailable", "Fleet is shutting down");
+    const spec = JSON.stringify({
+      name: input.name,
+      cwd: input.cwd,
+      model: input.model ?? null,
+      thinkingLevel: input.thinkingLevel ?? null,
+      prompt: input.prompt,
+    });
+    const requestKey = JSON.stringify([packId, input.key]);
+    const pending = this.packStartRequests.get(requestKey);
+    if (pending) {
+      if (pending.spec !== spec) throw new ApiFault("conflict", `Pack session key ${input.key} was already used with a different request`);
+      return pending.promise;
+    }
+    const promise = this.startPackSessionNow(packId, input, spec, context).finally(() => {
+      if (this.packStartRequests.get(requestKey)?.promise === promise) this.packStartRequests.delete(requestKey);
+    });
+    this.packStartRequests.set(requestKey, { spec, promise });
+    return promise;
+  }
+
+  private async startPackSessionNow(
+    packId: string,
+    input: PackSessionStartOptions,
+    spec: string,
+    context: Context,
+  ): Promise<PackSessionStartResult> {
+    context.abortSignal?.throwIfAborted();
+    if (this.recoveryHeld) throw new ApiFault("unavailable", "Session recovery is paused pending explicit pack activation");
+    const namespace = `pack:${packId}`;
+    const saved = this.catalog.prepare("SELECT spec,sessionId,submissionId FROM pack_session_starts WHERE packId=? AND key=?")
+      .get(packId, input.key) as { spec: string; sessionId: string | null; submissionId: number | null } | undefined;
+    if (saved && saved.spec !== spec)
+      throw new ApiFault("conflict", `Pack session key ${input.key} was already used with a different request`);
+    const spawned = this.catalog.prepare("SELECT sessionId FROM session_spawns WHERE namespace=? AND key=?")
+      .get(namespace, input.key) as { sessionId: string } | undefined;
+    if (!saved && spawned)
+      throw new ApiFault("unavailable", `Pack session ${input.key} has an incomplete start record`);
+    if (saved?.sessionId && spawned && saved.sessionId !== spawned.sessionId)
+      throw new ApiFault("unavailable", `Pack session ${input.key} has inconsistent persisted identity`);
+    const sessionId = saved?.sessionId ?? spawned?.sessionId;
+    if (sessionId) {
+      const row = this.catalog.prepare("SELECT * FROM sessions WHERE id=?").get(sessionId) as SessionRow | undefined;
+      if (!row) throw new ApiFault("unavailable", `Pack session ${input.key} was archived; refusing to recreate it`);
+      if (saved && !saved.sessionId)
+        this.catalog.prepare("UPDATE pack_session_starts SET sessionId=? WHERE packId=? AND key=?").run(sessionId, packId, input.key);
+      const session = await this.sessionSummary(row);
+      if (!input.prompt) return { session, ...(saved?.submissionId !== null && saved?.submissionId !== undefined ? { submissionId: saved.submissionId } : {}) };
+
+      const requestId = `${input.key}:prompt`;
+      const { h, c } = await this.resolveAgent(row.id, "main");
+      context.abortSignal?.throwIfAborted();
+      const prior = await h.commit((tx) => tx.submissionByRequest(c.id, requestId), ctx);
+      if (prior) {
+        const submissionId = prior.id as number;
+        this.savePackStartResult(packId, input.key, sessionId, submissionId);
+        return { session, submissionId };
+      }
+      const release = this.admitPackStart(packId);
+      try {
+        context.abortSignal?.throwIfAborted();
+        const submission = await this.send(c, { content: input.prompt, requestId });
+        const submissionId = submission.id as number;
+        this.savePackStartResult(packId, input.key, sessionId, submissionId);
+        return { session, submissionId };
+      } finally {
+        release();
+      }
+    }
+
+    const release = this.admitPackStart(packId);
+    try {
+      context.abortSignal?.throwIfAborted();
+      const prepared = await this.prepareSessionCreate({
+        name: input.name, cwd: input.cwd, model: input.model ?? this.routedModel(), thinkingLevel: input.thinkingLevel,
+      });
+      context.abortSignal?.throwIfAborted();
+      if (!saved) {
+        this.catalog.prepare("INSERT INTO pack_session_starts(packId,key,spec,sessionId,submissionId) VALUES(?,?,?,NULL,NULL)")
+          .run(packId, input.key, spec);
+      }
+      const current = this.catalog.prepare("SELECT spec FROM pack_session_starts WHERE packId=? AND key=?")
+        .get(packId, input.key) as { spec: string } | undefined;
+      if (!current || current.spec !== spec)
+        throw new ApiFault("conflict", `Pack session key ${input.key} was already used with a different request`);
+      const result = await this.spawnSessionInNamespace({
+        key: input.key,
+        name: prepared.name,
+        cwd: prepared.cwd,
+        model: prepared.model,
+        thinkingLevel: prepared.thinkingLevel,
+        prompt: input.prompt,
+      }, namespace, prepared);
+      this.savePackStartResult(packId, input.key, result.session.id, result.submissionId);
+      return result;
+    } finally {
+      release();
+    }
+  }
+
+  private savePackStartResult(packId: string, key: string, sessionId: string, submissionId?: number) {
+    this.catalog.prepare(
+      "UPDATE pack_session_starts SET sessionId=COALESCE(sessionId,?),submissionId=COALESCE(submissionId,?) WHERE packId=? AND key=?",
+    ).run(sessionId, submissionId ?? null, packId, key);
+  }
+
+  private admitPackStart(packId: string) {
+    if (this.closing) throw new ApiFault("unavailable", "Fleet is shutting down");
+    if (this.recoveryHeld) throw new ApiFault("unavailable", "Session recovery is paused pending explicit pack activation");
+    if (this.packConstruction.getStore() !== undefined)
+      throw invalid(`Pack ${packId} cannot start sessions while its runtime is being initialized`);
+    if (this.drainingWork.has(packId))
+      throw new ApiFault("conflict", `Pack ${packId} is draining and cannot start sessions`);
+    const pack = this.packs.list().find((item) => item.id === packId);
+    if (!pack) throw notFound(`Pack ${packId} is not installed`);
+    if (pack.lifecycle === "draining") throw new ApiFault("conflict", `Pack ${packId} is draining and cannot start sessions`);
+    if (pack.lifecycle !== "active") throw invalid(`Pack ${packId} is not accepting new sessions`);
+    this.packStarts.set(packId, (this.packStarts.get(packId) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const count = (this.packStarts.get(packId) ?? 1) - 1;
+      if (count > 0) this.packStarts.set(packId, count);
+      else this.packStarts.delete(packId);
+      this.notify();
+    };
+  }
+
+  /** Block recursive host session starts while pack contributions or ready hooks are initializing. */
+  private async packInitialization<T>(packId: string, work: () => Promise<T>): Promise<T> {
+    return this.packConstruction.run(packId, work);
   }
 
   private packSession(packId: string, row: SessionRow): PackSession {
@@ -673,7 +854,7 @@ export class Store {
     const prepared: { opened: Opened; row: SessionRow; bundle: ContributionBundle }[] = [];
     for (const opened of this.opened.values()) {
       const row = opened.row;
-      prepared.push({ opened, row, bundle: opened.packs.prepare(id, await runtime.session(this.packSession(id, row), ctx)) });
+      prepared.push({ opened, row, bundle: opened.packs.prepare(id, await this.packInitialization(id, () => runtime.session(this.packSession(id, row), ctx))) });
     }
     await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat(prepared.map(({ bundle }) => bundle)));
     for (const { opened, bundle } of prepared) {
@@ -689,7 +870,8 @@ export class Store {
     this.runtimes.set(id, runtime);
     if (!this.packs.isActive(id)) await this.capturePackDrain(id);
     else for (const { opened } of prepared) await this.clearPackDrain(id, opened.harness);
-    if (!this.recoveryHeld) for (const { row } of prepared) await runtime.ready?.(this.packSession(id, row), ctx);
+    if (!this.recoveryHeld) for (const { row } of prepared)
+      await this.packInitialization(id, async () => { await runtime.ready?.(this.packSession(id, row), ctx); });
   }
 
   removePackRuntime(id: string) {
@@ -809,7 +991,10 @@ export class Store {
   }
 
   private async clearPackDrain(id: string, harness: Harness) {
-    this.drainingWork.get(id)?.delete(harness);
+    const boundaries = this.drainingWork.get(id);
+    boundaries?.delete(harness);
+    if (boundaries && ![...this.opened.values()].some(({ harness: opened }) => boundaries.has(opened)))
+      this.drainingWork.delete(id);
     if ((await harness.snapshot(PackDrain, ctx))?.items[id]) await harness.commit(async (tx) => {
       delete (await tx.doc(PackDrain)).items[id];
     }, ctx);
@@ -859,6 +1044,7 @@ export class Store {
   }
 
   async packHasLiveWork(id: string) {
+    if ((this.packStarts.get(id) ?? 0) > 0) return true;
     for (const [sessionId, opened] of this.opened) {
       const bundle = opened.packs.bundles.get(id);
       if (!bundle) continue;
@@ -904,40 +1090,32 @@ export class Store {
 
 
 
-  /** `spawnKey` records which tool call created the session, in the same transaction as the session row. */
-  async create(body: CreateSessionBody, spawnKey?: string): Promise<SessionSummary> {
+  /** Commit a namespaced spawn identity atomically with the session row. */
+  async create(body: CreateSessionBody, spawnKey?: string, spawnNamespace = "core"): Promise<SessionSummary> {
     if (this.recoveryHeld) throw new ApiFault("unavailable", `Session recovery is paused: ${this.packs.recoveryProblems().join("; ")}`);
-    if (typeof body?.name !== "string") throw invalid("name is required");
-    if (typeof body.cwd !== "string" || !body.cwd.trim()) throw invalid("cwd is required");
-    const path = body.cwd.trim();
-    const expanded = path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
-    let cwd: string;
-    try {
-      cwd = await realpath(resolve(this.startDirs[0] ?? homedir(), expanded));
-      if (!(await stat(cwd)).isDirectory()) throw Error();
-    } catch {
-      throw invalid(`cwd must be an existing folder on ${this.name}`);
-    }
-    const model = this.validateModel(body.model);
-    if (body.thinkingLevel !== undefined && !THINKING_LEVELS.includes(body.thinkingLevel))
-      throw invalid("Invalid thinking level");
+    return this.createPreparedSession(await this.prepareSessionCreate(body), spawnKey, spawnNamespace);
+  }
+
+  private async createPreparedSession(prepared: PreparedSessionCreate, spawnKey: string | undefined, spawnNamespace: string): Promise<SessionSummary> {
+    if (this.closing) throw new ApiFault("unavailable", "Fleet is shutting down");
+    if (this.recoveryHeld) throw new ApiFault("unavailable", "Session recovery is paused pending explicit pack activation");
     const id = randomUUID();
     const row: SessionRow = {
       id,
-      name: body.name.trim().slice(0, 100) || "Untitled session",
-      cwd,
+      name: prepared.name,
+      cwd: prepared.cwd,
       dbPath: join(this.sessionsDir, id, "agent.sqlite"),
       createdAt: Date.now(),
-      model: model.modelId,
-      provider: model.provider,
+      model: prepared.model.modelId,
+      provider: prepared.model.provider,
     };
-    await this.openAgent(row, true, body.thinkingLevel ?? "low");
+    await this.openAgent(row, true, prepared.thinkingLevel);
     this.catalog.exec("BEGIN");
     try {
       this.catalog
         .prepare("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)")
-        .run(id, row.name, cwd, row.dbPath, row.createdAt, row.model, row.provider);
-      if (spawnKey) this.catalog.prepare("INSERT OR REPLACE INTO session_spawns VALUES(?,?)").run(spawnKey, id);
+        .run(id, row.name, prepared.cwd, row.dbPath, row.createdAt, row.model, row.provider);
+      if (spawnKey) this.catalog.prepare("INSERT OR REPLACE INTO session_spawns(namespace,key,sessionId) VALUES(?,?,?)").run(spawnNamespace, spawnKey, id);
       this.catalog.exec("COMMIT");
     } catch (e) {
       this.catalog.exec("ROLLBACK");
@@ -951,22 +1129,27 @@ export class Store {
    * The start_session tool. A replay of the same tool call (same `key`) finds the session it created, and the first
    * prompt reuses its requestId, so a crash never starts a second session or sends the prompt twice.
    */
-  spawnSession: SpawnSession = async (input) => {
-    const found = this.catalog.prepare("SELECT sessionId FROM session_spawns WHERE key=?").get(input.key) as
+  spawnSession: SpawnSession = (input) => this.spawnSessionInNamespace(input, "core");
+
+  private async spawnSessionInNamespace(input: Parameters<SpawnSession>[0], namespace: string, prepared?: PreparedSessionCreate): Promise<PackSessionStartResult> {
+    const found = this.catalog.prepare("SELECT sessionId FROM session_spawns WHERE namespace=? AND key=?").get(namespace, input.key) as
       | { sessionId: string }
       | undefined;
     const existing = found && this.list().find((r) => r.id === found.sessionId);
+    if (found && !existing && namespace.startsWith("pack:"))
+      throw new ApiFault("unavailable", `Pack session ${input.key} was archived; refusing to recreate it`);
     const session = existing
       ? await this.sessionSummary(existing)
-      : await this.create(
-          { name: input.name, cwd: input.cwd, model: input.model, thinkingLevel: input.thinkingLevel },
+      : await this.createPreparedSession(
+          prepared ?? await this.prepareSessionCreate({ name: input.name, cwd: input.cwd, model: input.model, thinkingLevel: input.thinkingLevel }),
           input.key,
+          namespace,
         );
     if (!input.prompt) return { session };
     const { c } = await this.resolveAgent(session.id, "main");
     const submission = await this.send(c, { content: input.prompt, requestId: `${input.key}:prompt` });
     return { session, submissionId: submission.id as number };
-  };
+  }
 
   rename(row: SessionRow, name: unknown) {
     if (typeof name !== "string" || !name.trim()) throw invalid("A name is required");
@@ -1044,7 +1227,7 @@ export class Store {
       for (const extension of addons.list) registry.install(extension);
       const extensions: Record<string, Extension> = { ...addons.all };
       for (const [id, runtime] of this.runtimes) {
-        const bundle = packs.prepare(id, await runtime.session(this.packSession(id, row), ctx));
+        const bundle = packs.prepare(id, await this.packInitialization(id, () => runtime.session(this.packSession(id, row), ctx)));
         await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat([...packs.bundles.values(), bundle]));
         packs.publish(bundle);
         for (const { extension } of bundle.extensions) extensions[extension.name] = extension;
@@ -1126,7 +1309,8 @@ export class Store {
         if (!this.packs.isActive(id)) await this.capturePackDrain(id);
         else await this.clearPackDrain(id, harness);
       }
-      if (this.running && !this.recoveryHeld) for (const [id, runtime] of this.runtimes) await runtime.ready?.(this.packSession(id, row), ctx);
+      if (this.running && !this.recoveryHeld) for (const [id, runtime] of this.runtimes)
+        await this.packInitialization(id, async () => { await runtime.ready?.(this.packSession(id, row), ctx); });
       if (create && this.running && !this.recoveryHeld) harness.resume();
       return harness;
     } catch (e) {
@@ -1879,6 +2063,7 @@ export class Store {
     if (this.closing) return;
     this.closing = true;
     await this.sessionOperation;
+    await Promise.allSettled([...this.packStartRequests.values()].map(({ promise }) => promise));
     await Promise.allSettled(this.serviceLoads.values());
     const errors: unknown[] = [];
     try { await this.packWorkflow.close(); } catch (error) { errors.push(error); }

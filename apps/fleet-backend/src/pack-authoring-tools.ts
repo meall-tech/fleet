@@ -7,7 +7,7 @@ export function createPackAuthoringTools(workflow: PackWorkflow, sessionId: stri
   return [
     defineTool({
       name: "pack_authoring_guide",
-      description: "Read Fleet's pack authoring guide: backend jobs/tools, custom Web UI panels, default Fleet styling/theme tokens and scoped CSS starter, actual TUI support/limits, installed sources, building and reviewed upgrades. Panels use manifest/module registration, not PackHost. Use Fleet styling unless the user requests otherwise.",
+      description: "Read Fleet's public pack SDK guide: task-owned subagents, persistent named agents, independent sessions, messaging/history, durable jobs, custom Web UI panels and native Fleet styling. Includes installed sources, build/validation and reviewed upgrades. Public pi-durable APIs are supported; do not mistake private core helpers for the only implementation. Panels register through manifest/module; TUI has no browser modules.",
       parameters: obj({}),
       replay: "safe",
       execute: async () => ({ output: [{ type: "text", text: await workflow.guide() }] }),

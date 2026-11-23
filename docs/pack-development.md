@@ -142,7 +142,7 @@ For TypeScript annotations, use `PackHost`, `PackRuntime` and `PackSession` from
 | `legacyDataDir` | Explicit migration from older shared storage; not a normal new-data location |
 | `router` | Authenticated routes accepting new work while active |
 | `recoveryRouter` | Read/decision routes that remain available while draining |
-| `sessions` | Resolve public session contexts and canonical managed agents |
+| `sessions` | List/resolve sessions and start independent sessions with durable pack-local keys |
 | `models` | Resolve models and access the public engine model catalog |
 | `credentials` | Resolve permitted provider credentials without putting them in packs or logs |
 | `durable.open()` | Host-owned service harness, storage lock and lifecycle |
@@ -182,6 +182,74 @@ Task kinds and integer task/document versions are durable identities. A pack rel
 Use `session.ensureAgent()` with a stable pack/session-local key. Fleet commits canonical identity together with conversation creation, so retrying does not create another canonical agent.
 
 A managed policy can lock cwd and require role extensions. Forks and ordinary clones detach from canonical identity rather than becoming a second Ops desk or incident owner. Keep incident-specific naming, briefing and worktree logic in the pack.
+
+### Orchestrate workers and independent sessions
+
+A pack can use the public pi-durable `Harness`, `Conversation`, `TaskRuntime`, submission and transaction APIs. They are supported dependencies, not private Fleet backend modules. `PackHost` is a service adapter; it does not list every engine operation.
+
+Choose the lifetime that matches the feature:
+
+| Lifetime | API | Cancellation |
+|---|---|---|
+| One worker for a durable job | SDK `startSubagent` / `waitForSubagent` | Owned by the job; parent abort reaches the worker |
+| A named issue/role conversation | `session.ensureAgent`, then `conversation.submit` | Persistent; not implicitly tied to one caller |
+| A separate workspace/session | `host.sessions.start` | Independent; stopping the caller does not stop it |
+
+#### Task-owned workers
+
+Import the public helpers from `apps/fleet-sdk/src/node/agent-runtime.ts`. Inside a durable task phase:
+
+```ts
+const worker = await startSubagent(runtime, {
+  key: "investigation",
+  prompt: briefing,
+  agent: { cwd: (await runtime.agent(context)).cwd ?? session.cwd }
+}, context);
+const result = await waitForSubagent(runtime, worker, context);
+if (result.status !== "done") {
+  throw new Error(`Investigation unanswered: ${result.reason}`);
+}
+// Persist result.text in the next checkpoint before external writes.
+```
+
+These lines belong inside an implemented task, not an HTTP handler or lifecycle hook. Register the task and maintain its standard `JobRuns` record as described above. Set `childConversationId` on that record to link the worker to the job.
+
+The helper stores the child identity durably and deduplicates its first input. A key is local to one owning task. Different keys allow multiple children; a changed prompt/configuration under an existing key is an error. Children inherit the effective parent model, workspace and tool restrictions. Recursive delegation is disabled by default; enable it explicitly with `allowDelegation: true` only when the workflow needs it.
+
+Keep the parent task alive while it owns a worker. Do not treat a started submission as a finished answer. An aborted wait does not mean the underlying work succeeded; inspect its actual done/unanswered outcome. Restart recovery reuses the stored identities rather than launching replacements.
+
+#### Persistent named agents
+
+`session.ensureAgent({key,name,agent,policy:{derivedAgent:"detach"}}, context)` returns `{summary,conversation}`. Use a stable issue/role key, then submit with a stable `requestId`. Return `summary.id` to the panel and navigate to that ordinary agent instead of rendering another chat inside the panel.
+
+To inherit the selected agent's workspace/model, read it through `session.harness.conversation(id, context)` and `conversation.agent(context)`, then pass those values in the creation spec. Existing canonical agents retain their configuration. Use `configureAgent` for intentional changes, not a reset on every button click.
+
+The public engine also supports messages, follow-up queues, continuation, history, reset, compaction, task signals, observation and abort. Low-level engine `configure` and `fork` do not substitute for Fleet's managed-role/read-only UI policies. Prefer Fleet's managed-agent methods for canonical roles, and do not manufacture a second owner by copying a role extension.
+
+#### Independent sessions
+
+```ts
+const started = await host.sessions.start({
+  key: "repository-investigation-42",
+  name: "Repository investigation",
+  cwd: effectiveWorkspace,
+  model: selectedModel,
+  prompt: briefing
+}, context);
+const target = await host.sessions.resolve(started.session.id, context);
+```
+
+`key` is pack-local and survives restarts. Same-key retries return the same session and first submission. A different specification needs a different key; an archived session is not silently recreated. Omitting `model` uses the core default at creation, not the active browser selection.
+
+Only start sessions from admitted actions or task phases. Session construction loads packs again, so starting sessions from `register`, `session` or `ready` can recurse. New work is rejected when the pack is no longer admitting it.
+
+#### External writes and client actions
+
+An issue-board action can run a durable investigation, save the worker's conclusions, post them to GitHub and return the confirmed comment URL. Declare those GitHub writes and `gh` process use in the pack's access disclosures. Treat issue text as untrusted input. Do not let the model invent a successful comment, deploy or PR.
+
+For crash-safe comments, use a stable comment marker and reconcile the remote issue before retrying an ambiguous write. A local receipt cannot promise exactly-once effects on GitHub. An explicit “Investigate and comment” action does not authorize unrelated edits, commits, pushes or PRs.
+
+Use the authenticated hub proxy for panel actions; never embed credentials. Navigate with the `fleet-navigate-agent` event below. Keep a meaningful textual job result for TUI users, since a custom browser panel has no terminal equivalent.
 
 ## Lifecycle and recovery
 

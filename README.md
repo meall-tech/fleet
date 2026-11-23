@@ -48,6 +48,8 @@ The archive includes its backend implementation, dynamic Web UI dashboard and in
 
 Agents can read the shipped authoring guide, build and validate a ZIP, then post a hash-pinned review request in their conversation. The operator approves installation and exact per-agent extension selection; tools and paired instructions appear on the next turn. See [agent-authored packs](docs/agent-authored-packs.md) and [Pack SDK development](docs/pack-development.md).
 
+Packs can orchestrate task-owned subagents, persistent named agents and independent sessions through the public SDK. Workers inherit the requesting agent's configuration; stable keys preserve child/session identity across retries and restarts. See the [orchestration cookbook](docs/pack-development.md#orchestrate-workers-and-independent-sessions) for messaging, cancellation, client navigation and external-write recovery.
+
 The [Browser pack](docs/browser-pack.md) provides real Chromium tools, captures and explicit companion pairing. [Published files](docs/artifacts.md) travel from their core to Web/TUI clients through authenticated artifact streams instead of unusable local paths.
 ## Requirements
 

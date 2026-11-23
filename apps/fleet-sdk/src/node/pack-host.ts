@@ -3,6 +3,7 @@ import type { Models } from "@earendil-works/pi-ai/models";
 import type { AgentChange, AnyTask, Conversation, ConversationDocToken, ConversationId, Extension, Harness, JsonObject, ModelRef, SessionDocToken, TaskId, ToolRegistration, Tx } from "@earendil-works/pi-durable";
 import type { Router } from "express";
 import type { AgentSummary, SessionSummary } from "../api.js";
+import type { ThinkingLevel } from "../api.js";
 import type { ArtifactMetadata } from "../artifacts.js";
 import type { JobDef, JobInputValue } from "../jobs.js";
 import type { FleetPackManifest } from "../packs.js";
@@ -15,6 +16,16 @@ export type ManagedAgentPolicy = {
 };
 export interface ManagedAgentSpec { key: string; name: string; agent: AgentChange; policy: ManagedAgentPolicy }
 export interface ManagedAgent { summary: AgentSummary; conversation: Conversation }
+export interface PackSessionStartOptions {
+  /** Stable within this pack; a replay must use the original request specification. */
+  key: string;
+  name: string;
+  cwd: string;
+  model?: ModelRef;
+  thinkingLevel?: ThinkingLevel;
+  prompt?: string;
+}
+export interface PackSessionStartResult { session: SessionSummary; submissionId?: number }
 export interface PackSession {
   readonly id: string;
   readonly cwd: string;
@@ -57,7 +68,12 @@ export interface PackHost {
   readonly legacyDataDir: string;
   readonly router: Router;
   readonly recoveryRouter: Router;
-  sessions: { list(): Promise<SessionSummary[]>; resolve(ref: string, context: Context): Promise<PackSession> };
+  sessions: {
+    list(): Promise<SessionSummary[]>;
+    resolve(ref: string, context: Context): Promise<PackSession>;
+    /** Start from action/task work, not from runtime contribution initialization. */
+    start(input: PackSessionStartOptions, context: Context): Promise<PackSessionStartResult>;
+  };
   models: { catalog: Models; resolve(preferred?: ModelRef): ModelRef };
   credentials: { read(provider: string, context: Context): Promise<string | undefined> };
   durable: { open(key: string, options: { cwd: string; extensions: Extension[]; tasks?: AnyTask[]; model?: ModelRef; legacyPath?: string }, context: Context): Promise<Harness> };
