@@ -245,6 +245,20 @@ Only start sessions from admitted actions or task phases. Session construction l
 
 #### External writes and client actions
 
+A panel can start a declared job through the existing authenticated endpoint:
+
+```text
+POST /api/devices/DEVICE/v1/sessions/SESSION/agents/AGENT/jobs
+Content-Type: application/json
+Idempotency-Key: NEW-ACTION-UUID
+
+{"job":"github-issues-investigate","input":{"issue":123}}
+```
+
+The job/input names must match the pack's registered definition. Reuse the action UUID only for retries of the same intent, not changed arguments. A successful response includes `taskId`; it does not mean the investigation finished. No custom backend route is needed for ordinary job admission.
+
+For custom routes, capture the public `context` parameter from `register(host, context)` and handle asynchronous errors with Express `next(error)`. Do not search private operator approval routes for a request context or call them to start jobs. The shipped authoring guide includes a complete panel-side launch function.
+
 An issue-board action can run a durable investigation, save the worker's conclusions, post them to GitHub and return the confirmed comment URL. Declare those GitHub writes and `gh` process use in the pack's access disclosures. Treat issue text as untrusted input. Do not let the model invent a successful comment, deploy or PR.
 
 For crash-safe comments, use a stable comment marker and reconcile the remote issue before retrying an ambiguous write. A local receipt cannot promise exactly-once effects on GitHub. An explicit “Investigate and comment” action does not authorize unrelated edits, commits, pushes or PRs.

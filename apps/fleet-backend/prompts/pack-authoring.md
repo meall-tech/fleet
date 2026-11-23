@@ -119,6 +119,36 @@ The key is namespaced to the pack and survives core restarts. Retrying the same 
 
 Do not start sessions from `register()`, `session()` or `ready()`: constructing a session loads packs again. Start work from an explicit action or durable task, not recursively from lifecycle hooks.
 
+### Start a pack job from a panel: use the existing endpoint
+
+**You do not need a new backend action just to run a declared pack job.** Fleet already authenticates and admits jobs through the standard route. Contribute the job with `startJobRun`, then call this from its panel:
+
+```js
+async function startInvestigation(panel, issueNumber, actionId) {
+  const values = ["device-id", "session-id", "agent-id"].map(name => panel.getAttribute(name));
+  if (values.some(value => !value)) throw new Error("Select an agent first");
+  const [device, session, agent] = values.map(encodeURIComponent);
+  const response = await fetch(
+    `/api/devices/${device}/v1/sessions/${session}/agents/${agent}/jobs`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": actionId },
+      body: JSON.stringify({ job: "github-issues-investigate", input: { issue: issueNumber } })
+    }
+  );
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error?.message ?? `HTTP ${response.status}`);
+  return result; // Includes taskId; this is admission, not completed investigation.
+}
+```
+
+The job ID must match your manifest/runtime definition, and `issue` must be declared in its `inputs` as `{name:"issue",type:"integer",description:"GitHub issue number",default:1,min:1}`. Generate an action ID with `crypto.randomUUID()` for a new click intent, retain it for retries of that same request, and never reuse it for changed arguments. The hub forwards the header. The HTTP replay cache stores successful responses and can be pruned; it is not an atomic forever receipt across a crash between task admission and response storage. Keep durable per-issue/action receipts when stronger deduplication is required.
+
+Poll/read standard `demo.job-runs` state for progress, or use Fleet's normal Tasks/chat controls. Return a meaningful result and `childConversationId` through `JobRuns`; do not mark the button successful merely because it was clicked.
+
+Only create a custom pack route when the capability actually needs one. `register(host, context)` receives the public Chord context: capture that parameter in the route closure, use `host.sessions.resolve` and public session APIs, and forward rejected promises to Express `next(error)`. Express requests do **not** have a magic Fleet `context` property. Operator pack-install/approval routes are unrelated to starting a workflow and must not be used to bypass review.
+
 ### A GitHub issue button is a workflow
 
 1. Show the action only for an eligible issue. Clearly label that it investigates **and posts a GitHub comment** when that write is requested.
