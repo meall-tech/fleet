@@ -3,7 +3,7 @@
 //   npm run build && node tests/network-ui.mjs        (HEADED=1 to watch)
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -79,6 +79,16 @@ const tokenA = token(),
 const [portA, portB, hubPort] = [await freePort(), await freePort(), await freePort()];
 await backend("box-a", portA, tokenA);
 let b = await backend("box-b", portB, tokenB);
+// Packs are independent archives, not implicitly installed core features.
+for (const [path, body, contentType] of [
+  ["packs/install", readFileSync(resolve(app, "../../dist/fleet-proactive-ops.zip")), "application/zip"],
+  ["packs/fleet-proactive-ops/activate", "{}", "application/json"],
+]) {
+  const response = await fetch(`http://127.0.0.1:${portB}/v1/${path}`, {
+    method: "POST", headers: { authorization: `Bearer ${tokenB}`, "content-type": contentType }, body,
+  });
+  if (!response.ok) throw Error(`Proactive fixture setup failed: ${await response.text()}`);
+}
 writeFileSync(
   join(tmp, "fleet-network.yaml"),
   `devices:\n  box-a:\n    kind: url\n    url: http://127.0.0.1:${portA}\n    token_env: TOKEN_A\n` +
@@ -161,18 +171,16 @@ try {
   await expect(page.locator(".tree-row.session").filter({ hasText: "UI on B" })).toBeVisible();
   pass("session created on box-b via the dir browser and selected");
 
-  await tab("Proactive");
-  await expect(page.getByText("Installed · inactive")).toBeVisible();
+  await tab("Proactive Ops");
+  await expect(page.getByRole("button", { name: "Activate automation", exact: true })).toBeVisible();
   await expect(page.getByText("No demo log entries yet.")).toBeVisible();
-  pass("core-scoped proactive pack is discoverable but inactive until explicitly enabled");
-  await page.getByRole("button", { name: "Open Ops desk" }).click();
-  await expect(page.getByText("Ops desk conversation")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Message Ops desk" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Message Ops desk" }).fill("Respond with OPS_DESK_CHAT_TEST.");
-  await page.locator(".proactive-agent-composer").getByRole("button", { name: "Send" }).click();
-  await expect(page.locator(".proactive-agent-transcript .pi-assistant").filter({ hasText: "OPS_DESK_CHAT_TEST" })).toBeVisible({ timeout: 15000 });
-  await page.getByRole("button", { name: "Close Ops desk" }).click();
-  pass("Ops desk conversation loads, accepts a prompt, and closes through the authenticated core API");
+  pass("installed pack supplies its panel without rebuilding the Web UI");
+  await page.getByRole("button", { name: "Open Ops manager agent" }).click();
+  await expect(page.locator(".tree-row.agent").filter({ hasText: "Proactive Ops Desk" })).toBeVisible();
+  await send("Respond with OPS_DESK_CHAT_TEST.");
+  await expect(chat().locator(".markdown").filter({ hasText: "OPS_DESK_CHAT_TEST" })).toBeVisible({ timeout: 15000 });
+  await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
+  pass("Ops Desk opens a normal sidebar agent and streams in the main chat");
   await tab("Session");
 
   await send("hello there");
@@ -354,7 +362,7 @@ try {
   await expect(snapshot.locator(".job-steps code").filter({ hasText: "git status --short" })).toHaveCount(1);
   await page.getByRole("button", { name: "Run Change watch" }).click();
   const watching = chat().locator(".job-run").filter({ hasText: "Change watch" }).first();
-  await expect(watching.locator(".job-stepper .ph-running")).toContainText("Watch", { timeout: 15000 });
+  await expect(watching.locator(".job-stepper .ph-running, .job-stepper .ph-waiting")).toContainText("Watch", { timeout: 15000 });
   await expect(page.locator(".task-row").filter({ hasText: "Change watch #1" })).toBeVisible();
   await watching.getByRole("button", { name: "Stop" }).click();
   await expect(watching).toContainText("Stopped", { timeout: 15000 });
@@ -404,11 +412,24 @@ try {
   await expect(details).toHaveCount(0);
   pass("context bar: compaction markers save per session; Details opens the compaction settings");
 
-  // Slash commands in the composer: the menu, /tasks, /compact, /reset with a handoff note.
+  // Commands are discoverable without pinning the total as new capabilities ship.
   await composer().fill("/");
-  await expect(
-    page.getByRole("listbox", { name: "Slash commands" }).getByRole("option"),
-  ).toHaveCount(9);
+  const commands = page.getByRole("listbox", { name: "Slash commands" });
+  await expect(commands.getByRole("option", { name: /\/continue/ })).toBeVisible();
+  await expect(commands.getByRole("option", { name: /\/max-turns/ })).toBeVisible();
+  await composer().fill("/max-turns 1");
+  await composer().press("Enter");
+  await expect(page.getByLabel("Maximum tool rounds per run")).toHaveValue("1");
+  await send("!echo TURN_LIMIT_SMOKE");
+  await expect(chat().getByText("Run stopped: turn limit", { exact: true })).toBeVisible({ timeout: 15000 });
+  const userEntries = await chat().locator(".entry.pi-user").count();
+  await chat().getByRole("button", { name: "Continue without a new message" }).click();
+  await expect(chat().getByText("Tool finished: TURN_LIMIT_SMOKE", { exact: true })).toBeVisible({ timeout: 15000 });
+  expect(await chat().locator(".entry.pi-user").count()).toBe(userEntries);
+  await composer().fill("/max-turns off");
+  await composer().press("Enter");
+  await expect(page.getByLabel("Maximum tool rounds per run")).toHaveValue("");
+  pass("turn limit exposes an unanswered run; Continue finishes without another user message");
   // A click proves the menu is on screen: a clipped option cannot receive the pointer.
   await composer().fill("/ta");
   await page.getByRole("option", { name: /\/tasks/ }).click();
