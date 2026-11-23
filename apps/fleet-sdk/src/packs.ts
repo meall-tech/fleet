@@ -21,6 +21,8 @@ export interface PackJobComponent extends PackComponent {
  * The module defines its custom elements with customElements.define().
  * These exports are loaded from the core by the Web UI, not returned from backend register(host).
  * Fleet TUI does not execute browser modules or custom elements.
+ * Default to Fleet styling unless the user requests otherwise: inherit font/color and use
+ * --surface, --line, --secondary, --accent and --font-title. App CSS classes do not cross Shadow DOM.
  */
 export interface PackUiModule {
   /** components.ui IDs mapped to registered custom-element tags. */

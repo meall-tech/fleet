@@ -241,6 +241,16 @@ The Inspector handles panel navigation. Transcript renderers must not assume the
 
 Modules are loaded from the core without rebuilding the Web UI. Custom-element definitions remain browser-global, so reload open pages after replacing a package version. Do not reuse another pack's tag names.
 
+### Default visual style
+
+Unless the user explicitly requests another design, pack panels and conversation renderers should look native to Fleet. Use inherited body font/color, `--font-title` for headings, `--surface` for neutral cards, `--line` for borders, `--secondary`/`--muted` for metadata and `--accent` for MeAll green links, active controls and keyboard focus. These are host theme variables; do not replace them with a separate palette or assume undefined `--border`, `--fg`, `--bg` or error tokens.
+
+Shadow DOM inherits these variables, but not the app's CSS selectors. Define scoped styles for the controls/cards you use; merely assigning `.secondary` or `.ext-card` inside a shadow root will not apply Fleet's styles. Do not import global app CSS or load replacement fonts. The shipped authoring guide includes a themed card/header/button starter.
+
+Match the app's compact typography and spacing: about 1rem headings, 12–16px card padding, 8–14px gaps, 8–12px card radii and 6–7px control radii. The inspector supplies outer padding. Avoid oversized headings, full-page shells and decorative red/brown backgrounds. Reserve error/warning colors for genuine states.
+
+Reset box sizing/margins inside the component, inherit control fonts/colors, provide visible accent-colored keyboard focus, and keep labels/disabled states accessible. Use `min-width: 0`, wrapping content and bounded scrolling so the panel fits both a narrow inspector and mobile. Verify actual theme inheritance and layout in the Web UI. A user-requested custom style overrides the visual default, not accessibility or style isolation.
+
 ## TUI support
 
 The TUI does not execute browser modules, custom elements or `transcriptRenderers`. There is no `tuiEntry` or pack-defined slash-command registration API today. A Web UI panel is not automatically a terminal panel.

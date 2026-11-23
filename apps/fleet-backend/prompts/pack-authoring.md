@@ -26,6 +26,33 @@ Core authoring tools are exactly `pack_authoring_guide`, `validate_pack`, `reque
 | Browser module | Defines custom elements and exports `panels` and/or `transcriptRenderers`; see `PackUiModule` in `fleet-sdk/src/packs.ts` |
 | TUI | Standard jobs, tools, extensions, pack reviews, textual results and artifact downloads; no browser modules or custom HTML panels |
 
+### Default to Fleet styling
+
+**Unless the user explicitly requests a different visual design, make every pack panel and conversation renderer look native to Fleet.** This is the default, not an optional final polish step. Honor a requested custom design, but keep styles scoped, accessible and responsive.
+
+Use the host's inherited theme rather than inventing a palette:
+
+| Value | Use |
+| --- | --- |
+| `color: inherit; font: inherit` | Fleet's foreground and body type; currently DM Sans at a 16px root size |
+| `var(--font-title)` | Heading family; currently Manrope |
+| `var(--surface)` | Neutral dark card/control surfaces |
+| `var(--line)` | Subtle borders and separators |
+| `var(--secondary)` / `var(--muted)` | Secondary text and metadata |
+| `var(--accent)` | MeAll green accents, links, active controls and keyboard focus |
+
+These are the actual Web UI tokens. **Do not assume `--border`, `--fg`, `--bg`, `--error` or `--danger` exist.** Read the app's current theme definitions when available (`apps/fleet-web/apps/fleet-web-fe/src/style.css` and `extensions.css`); standalone core installations can use the contract and starter below without the Web UI source checkout.
+
+Shadow DOM inherits custom properties and typography/color, **not the app's CSS selectors**. A class such as `.secondary`, `.ext-card` or `.muted` does nothing inside a shadow root unless you define its scoped styles there. Recreate the small set of styles you need using the inherited tokens. Do not import the app's global stylesheet into a pack, redefine `:root`, fetch fonts from a CDN, or assume Vue/Tailwind classes are available.
+
+- Use neutral surfaces and subtle borders, with MeAll green for purposeful accents. No decorative red/brown backgrounds, off-brand gradients or arbitrary hardcoded colors. Red/warning tones are for genuine error/warning states, not general headings or cards; the current host has no semantic error token, so do not invent one.
+- Inherit body typography. Use `var(--font-title)` for compact headings, about 1rem/600–650; metadata is typically .75–.875rem. Code may use the host-loaded `"IBM Plex Mono", monospace`. Avoid default oversized browser headings or replacing the body font.
+- Follow the app's compact geometry: 8–14px gaps, 12–16px card padding, 8–12px card radii, and 6–7px control radii. The inspector already pads its content; do not add another full-page shell, branded header, sidebar or viewport-sized background.
+- Reset margins and `box-sizing` inside the shadow root. Give flex/grid children `min-width: 0`; wrap long titles/URLs and rows, constrain media to `max-width: 100%`, and let lists scroll where needed. Fit a narrow inspector and the mobile popover, not just a wide desktop screenshot.
+- Controls need inherited fonts/colors, neutral fills, token borders, visible `:focus-visible` outlines using `--accent`, honest disabled states, and labels. Do not communicate status through color alone. Keep text contrast readable when using a filled accent control.
+
+The complete browser module below includes a scoped card/header/control starter using these rules. Adapt its markup and rendering, not its theme into a separate visual identity. Verify the result in the actual Fleet UI at both a narrow inspector width and mobile width; also verify theme variables still apply inside the shadow root.
+
 ### Declare the panel
 
 Add these fields to the pack manifest alongside its other contributions:
@@ -74,9 +101,35 @@ class FleetExampleBoard extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = ":host{display:block;min-width:0;color:inherit;font:inherit}pre{margin:0;padding:1rem;border:1px solid var(--border);border-radius:.5rem;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}";
+    style.textContent = `
+      :host{display:block;min-width:0;max-width:100%;color:inherit;font:inherit;line-height:1.5}
+      *,*::before,*::after{box-sizing:border-box}
+      section{display:grid;gap:12px;min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+      header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+      h2{margin:0;font-family:var(--font-title,inherit);font-size:1rem;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+      .muted{margin:0;color:var(--secondary);font-size:.875rem}
+      button{font:inherit;font-weight:500;color:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
+      button:hover:not(:disabled){border-color:var(--accent)}
+      button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+      button:disabled{opacity:.55;cursor:not-allowed}
+      pre{margin:0;min-width:0;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-family:"IBM Plex Mono",monospace;font-size:.875rem;line-height:1.55}
+      @media(max-width:480px){section{padding:12px}}
+    `;
+    const card = document.createElement("section");
+    const header = document.createElement("header");
+    const title = document.createElement("h2");
+    title.textContent = "Saved board";
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.textContent = "Refresh view";
+    refresh.addEventListener("click", () => this.#connect());
+    header.append(title, refresh);
+    const hint = document.createElement("p");
+    hint.className = "muted";
+    hint.textContent = "Last durable job snapshot";
     this.#output = document.createElement("pre");
-    root.append(style, this.#output);
+    card.append(header, hint, this.#output);
+    root.append(style, card);
   }
   connectedCallback() { this.#connect(); }
   attributeChangedCallback() { if (this.isConnected) this.#connect(); }
