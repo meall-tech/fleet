@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -326,6 +326,49 @@ test("hub: pack assets preserve binary bytes, content types, and upstream status
     upstream.close((error) => error ? closed.reject(error) : closed.resolve());
     upstream.closeAllConnections();
     await closed.promise;
+    await t.cleanup();
+  }
+});
+
+test("incompatible cores remain listed and cannot receive proxied operations", async () => {
+  const t = await tempStore();
+  const unexpected: string[] = [];
+  const core = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/v1/device") res.end(JSON.stringify({ apiVersion: 99, uid: "future-core", name: "Future core" }));
+    else { unexpected.push(req.url ?? ""); res.end("{}"); }
+  });
+  const listening = once(core, "listening");
+  core.listen(0, "127.0.0.1");
+  await listening;
+  const address = core.address();
+  assert.ok(address && typeof address === "object");
+  const port = address.port;
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, `devices:\n  future:\n    kind: url\n    url: http://127.0.0.1:${port}\n    token_env: FUTURE_TOKEN\n`);
+  const hub = await bootHub(join(t.root, "hub"), file, { FUTURE_TOKEN: newToken() });
+  try {
+    let device: NetworkDevice | undefined;
+    await until(async () => {
+      const network = await (await fetch(`${hub.base}/api/network`)).json();
+      device = network.devices.find((item: NetworkDevice) => item.id === "future");
+      return device?.status === "incompatible";
+    }, 10000, "incompatible core still listed");
+    assert.equal(device?.info?.apiVersion, 99);
+    assert.match(device?.error ?? "", /compatible versions/);
+    const terminal = execFileSync(resolve(import.meta.dirname, "../../../fleet"), ["status"], {
+      env: { ...process.env, FLEET_HUB_PORT: new URL(hub.base).port }, encoding: "utf8",
+    });
+    assert.match(terminal, /future\s+incompatible/);
+    assert.match(terminal, /Update Fleet clients\/core to compatible versions/);
+    const blocked = await fetch(`${hub.base}/api/devices/future/v1/sessions`, json({ name: "Must not reach core" }));
+    assert.equal(blocked.status, 503);
+    assert.deepEqual(unexpected, []);
+  } finally {
+    await hub.stop();
+    const closed = once(core, "close");
+    core.close();
+    await closed;
     await t.cleanup();
   }
 });

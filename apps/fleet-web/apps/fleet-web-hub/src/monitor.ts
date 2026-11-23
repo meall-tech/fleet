@@ -157,7 +157,8 @@ export class DeviceMonitor {
         if (info.apiVersion !== 1) {
           this.update(id, {
             status: "incompatible",
-            error: `${device.url} speaks API v${info.apiVersion}; this hub speaks v1`,
+            error: `Core API v${info.apiVersion}; this Web UI supports API v1. Update Fleet clients/core to compatible versions.`,
+            info,
           });
           await sleep(30_000, signal);
           continue;

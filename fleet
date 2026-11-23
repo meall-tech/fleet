@@ -260,7 +260,7 @@ case "${1:-}" in
         ;;
       "")
         curl -fsS "http://$HUB_HOST:$HUB_PORT/api/network" |
-          node -e 'let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const n=JSON.parse(s);const ds=n.devices||[];console.log(`MeAll Fleet · ${ds.length} device${ds.length===1?"":"s"}`);if(!ds.length){console.log("  No devices configured.");return}const w=Math.max(6,...ds.map(d=>d.id.length));for(const d of ds){const sessions=d.tree?.sessions||[];const agents=sessions.flatMap(x=>x.agents||[]);const busy=sessions.filter(x=>x.busy).length;console.log(`  ${d.status==="online"?"●":"○"} ${d.id.padEnd(w)}  ${(d.status||"unknown").padEnd(12)} ${d.name}`);console.log(`    ${d.url} · ${sessions.length} sessions · ${agents.length} agents · ${busy} busy · ${d.info?.models?.length||0} models`);if(d.lastError)console.log(`    ${d.lastError}`)}})'
+          node -e 'let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const n=JSON.parse(s);const ds=n.devices||[];console.log(`MeAll Fleet · ${ds.length} device${ds.length===1?"":"s"}`);if(!ds.length){console.log("  No devices configured.");return}const w=Math.max(6,...ds.map(d=>d.id.length));for(const d of ds){const sessions=d.tree?.sessions||[];const agents=sessions.flatMap(x=>x.agents||[]);const busy=sessions.filter(x=>x.busy).length;console.log(`  ${d.status==="online"?"●":"○"} ${d.id.padEnd(w)}  ${(d.status||"unknown").padEnd(12)} ${d.name}`);console.log(`    ${d.url} · ${sessions.length} sessions · ${agents.length} agents · ${busy} busy · ${d.info?.models?.length||0} models`);if(d.error)console.log(`    ${d.error}`)}})'
         ;;
       *)
         printf 'Usage: fleet status [--json]\n' >&2

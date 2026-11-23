@@ -123,3 +123,11 @@ The separate `./fleet uninstall --purge` removes local installation data, not re
    ```
 
 Import merges matching IDs from the bundle over local entries; `--keep-existing` keeps matching local definitions/tokens, but incoming YAML defaults still merge. Bundles transfer raw YAML and device tokens—not sessions, workspaces, or the core credential database. Read [transfer security](security.md#credentials-and-transfer).
+
+## Client and core compatibility
+
+Different Pi engine releases do not by themselves make devices incompatible. Fleet clients negotiate the Fleet API version and use advertised capabilities to expose optional features.
+
+A core with an unsupported API version stays in the network list with an `incompatible` status. The Web UI explains that compatible client/core versions are required, and blocks operations against that device. `./fleet status` shows the same status and diagnostic. Other compatible devices remain usable.
+
+For a managed local, SSH, or Docker device, update its core with `./fleet device update DEVICE`. A URL-only core must be upgraded at its installation. If the core is newer than the client, update the client checkout and rebuild its UI instead.

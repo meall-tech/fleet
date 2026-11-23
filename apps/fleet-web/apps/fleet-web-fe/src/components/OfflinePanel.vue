@@ -41,9 +41,9 @@ const fix = computed(() => {
       };
     case "incompatible":
       return {
-        title: `${d.id} speaks another API version`,
-        text: "Update the Fleet backend.",
-        command: config ? `npm --prefix apps/fleet-sdk run net -- deploy ${d.id}` : undefined,
+        title: `${d.id} requires a compatible Fleet version`,
+        text: "This client and core use different API versions. Install compatible Fleet client/core versions before using this device. Other compatible devices remain available.",
+        command: config && d.kind !== "url" ? `./fleet device update ${d.id}` : undefined,
       };
     default:
       return {
