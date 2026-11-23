@@ -18,9 +18,18 @@ COPY vendor/tuxee/THIRD_PARTY_NOTICES.md ./
 RUN npm run build
 
 FROM debian:trixie-slim AS tuxee-keeper
-RUN apt-get update && apt-get install -y --no-install-recommends musl-tools make binutils && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl make binutils && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://musl.libc.org/releases/musl-1.2.6.tar.gz -o /tmp/musl.tar.gz \
+    && echo 'd585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a  /tmp/musl.tar.gz' | sha256sum -c - \
+    && tar -xzf /tmp/musl.tar.gz -C /tmp \
+    && cd /tmp/musl-1.2.6 \
+    && ./configure --prefix=/usr/local && make -j2 && make install \
+    && rm -rf /tmp/musl-1.2.6 /tmp/musl.tar.gz
 COPY vendor/tuxee/internal/keeper/native /build/native
-RUN make -C /build/native
+RUN make -C /build/native CC="gcc -specs=/usr/local/lib/musl-gcc.specs -specs=/build/native/static-pie.specs" \
+    && readelf -h /build/keeper.bin | grep -q 'Type:.*DYN' \
+    && ! readelf -l /build/keeper.bin | grep -q INTERP \
+    && ! readelf -d /build/keeper.bin | grep -q NEEDED
 
 FROM golang:1.27.4-bookworm AS tuxee-backend
 RUN apt-get update && apt-get install -y --no-install-recommends libpam0g-dev && rm -rf /var/lib/apt/lists/*
@@ -33,8 +42,28 @@ COPY --from=tuxee-frontend /build/internal/terminal/engine.js ./internal/termina
 COPY --from=tuxee-keeper /build/keeper.bin ./internal/keeper/keeper.bin
 RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -X main.version=1.6.1 -X main.meallFleetBranded=1" -o /tuxee ./cmd/tuxee
 
+FROM debian:trixie-slim AS tuxee-gui
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl build-essential cmake ninja-build pkg-config autoconf automake libtool patch xutils-dev xfonts-utils xz-utils \
+    libjpeg62-turbo-dev zlib1g-dev libx11-dev libxext-dev libxdamage-dev libxfixes-dev libxrandr-dev libxtst-dev \
+    libxfont-dev xtrans-dev x11proto-dev libpixman-1-dev libxshmfence-dev libxkbfile-dev libfontenc-dev \
+    libpam0g-dev libunwind-dev nettle-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY vendor/tuxee/docker/build-gui.sh /build-gui.sh
+RUN sh /build-gui.sh /output
+
+FROM debian:trixie-slim AS tuxee-audio
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl build-essential cmake ninja-build meson pkg-config libltdl-dev libcap-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY vendor/tuxee/docker/build-audio.sh /build-audio.sh
+RUN sh /build-audio.sh /output
+
 FROM agent0ai/tuxee:v1.6.1 AS tuxee-runtime
 COPY --from=tuxee-backend /tuxee /usr/local/lib/tuxee/tuxee
+COPY --from=tuxee-gui /output/ /
+COPY --from=tuxee-audio /output/ /
+COPY vendor/tuxee/THIRD_PARTY_NOTICES.md /opt/tuxee/THIRD_PARTY_NOTICES.md
 
 FROM tuxee-runtime
 RUN apt-get update \

@@ -1,0 +1,8 @@
+# The source-built musl prefix used by both Docker keeper stages is /usr/local.
+# Upstream musl-gcc's generic specs do not implement GCC's -static-pie switch.
+# Override its startup and link rules after loading musl-gcc.specs.
+*startfile:
+%{static-pie:/usr/local/lib/rcrt1.o;!shared:/usr/local/lib/Scrt1.o} /usr/local/lib/crti.o crtbeginS.o%s
+
+*link:
+-nostdlib %{static-pie:-static -pie --no-dynamic-linker -z text;:-dynamic-linker /lib/ld-musl-x86_64.so.1 %{shared:-shared} %{static:-static}} %{rdynamic:-export-dynamic}

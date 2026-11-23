@@ -15,7 +15,10 @@ RUN curl -fsSL https://musl.libc.org/releases/musl-1.2.6.tar.gz -o /tmp/musl.tar
     tar -xzf /tmp/musl.tar.gz -C /tmp && cd /tmp/musl-1.2.6 && \
     ./configure --prefix=/usr/local && make -j2 && make install && rm -rf /tmp/musl-1.2.6 /tmp/musl.tar.gz
 COPY internal/keeper/native /build/native
-RUN make -C /build/native CC=musl-gcc
+RUN make -C /build/native CC="gcc -specs=/usr/local/lib/musl-gcc.specs -specs=/build/native/static-pie.specs" \
+    && readelf -h /build/keeper.bin | grep -q 'Type:.*DYN' \
+    && ! readelf -l /build/keeper.bin | grep -q INTERP \
+    && ! readelf -d /build/keeper.bin | grep -q NEEDED
 
 # Keep the exported CGO/PAM binary compatible with Debian 12 native installations.
 FROM golang:1.27.4-bookworm AS backend
