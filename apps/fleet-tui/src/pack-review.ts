@@ -36,6 +36,7 @@ export function proposalLines(proposal: PackProposal): string[] {
   return [
     `Pack review ${proposal.id} · ${proposal.status}`,
     `${manifest.title} (${manifest.id}) v${manifest.version}`,
+    ...(proposal.replaces ? [`Update: v${proposal.replaces.version} → v${manifest.version}`, `Previous SHA-256: ${proposal.replaces.archiveSha256}`] : []),
     `SHA-256: ${proposal.sha256}`,
     `Archive bytes: ${proposal.size}`,
     `Exact target: session ${proposal.sessionId} / agent ${proposal.agentId}`,

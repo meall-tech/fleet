@@ -25,6 +25,14 @@ test("review details show exact immutable scope, access and honest validation", 
   assert.ok(text.includes("\\u001b"));
 });
 
+test("update review distinguishes the installed baseline from the proposed archive", () => {
+  const previousHash = "b".repeat(64);
+  const text = proposalLines({ ...proposal, replaces: { version: "2.3.3", archiveSha256: previousHash } }).join("\n");
+  assert.ok(text.includes("v2.3.3 → v2.3.4"));
+  assert.ok(text.includes(`Previous SHA-256: ${previousHash}`));
+  assert.ok(text.includes(`SHA-256: ${proposal.sha256}`));
+});
+
 test("review panels wrap and scroll instead of truncating the hash or validation report", () => {
   let redraws = 0;
   let closed = false;

@@ -14,7 +14,7 @@ import { createPackArchive } from "../src/pack-validation.js";
 import { PackDrain } from "../src/pack-contributions.js";
 import { faux, tempStore, until } from "./helpers.js";
 
-function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean; legacyTool?: boolean; legacyDoc?: boolean } = {}) {
+function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean; legacyTool?: boolean; legacyDoc?: boolean; toolText?: string } = {}) {
   const managedName = id === "fleet-proactive-ops" ? "proactive-ops-desk" : `${id}.managed`;
   const prefix = id.replaceAll("-", "_");
   const manifest: FleetPackManifest = {
@@ -28,7 +28,7 @@ function runtimeFixture(id: string, options: { service?: boolean; managed?: bool
   };
   const executionResult = options.legacyTool
     ? "{content:[{type:'text',text:'legacy-ok'}]}"
-    : "{output:[{type:'text',text:'ok'}]}";
+    : `{output:[{type:'text',text:${JSON.stringify(options.toolText ?? "ok")}}]}`;
   const docCheckpoint = options.legacyDoc ? "" : ",checkpointWhen:()=>false";
   const code = `
 import { defineDoc, defineTask } from ${JSON.stringify(import.meta.resolve("@earendil-works/pi-durable"))};
@@ -340,5 +340,72 @@ test("legacy active Proactive archive is quarantined, replaced inactive and expl
     await assert.rejects(() => store.packs.install(runtimeFixture("fleet-proactive-ops", { version: "1.2.0" }).archive), /only unloaded incompatible archives/);
     assert.equal(store.catalog.prepare("SELECT agentId FROM proactive_agents WHERE sessionId=?").get(session.id), undefined);
     assert.deepEqual(JSON.parse(await readFile(join(t.options.dataDir, "packs", "quarantined.json"), "utf8")), []);
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+test("an agent discovers its job's pack and reviews a same-ID update without losing its conversation", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  const original = runtimeFixture("editable-report");
+  try {
+    const session = await store.create({ name: "Existing pack author", cwd: t.work, model: faux });
+    await store.packs.install(original.archive);
+    await store.packs.activate(original.manifest.id);
+    let target = await store.resolveAgent(session.id, "main");
+    await store.selectPackExtensions(target.row, target.c, original.manifest.id, ["editable-report.a"]);
+    const conversationId = target.c.id;
+    const call = async (name: string) => {
+      const toolCall = { type: "toolCall" as const, id: randomUUID(), name, arguments: {} };
+      const message = fauxAssistantMessage(toolCall, { stopReason: "toolUse" });
+      const taskId = await target.c.commit(async (tx) => {
+        const entry = await tx.appendEntry(AssistantEntry, target.c.id, { model: [message] });
+        return tx.createTask(ToolTask, { kind: "model", assistant: entry.id, callId: toolCall.id }, { ownership: { kind: "conversation" } });
+      }, ctx);
+      const receipt = await target.h.waitForTask(taskId, ctx);
+      const result = receipt.state.outcome.result;
+      assert.ok(result?.kind === "model");
+      const entry = await target.h.commit((tx) => tx.entry(result.entryId), ctx);
+      const output = entry?.model?.[0];
+      assert.ok(output?.role === "toolResult");
+      assert.equal(output.isError, false, JSON.stringify(output.content));
+      return output.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("\n");
+    };
+    const jobs = JSON.parse(await call("list_durable_jobs"));
+    const ownedJob = jobs.find((job: { job: string }) => job.job === "editable-report-job");
+    assert.equal(ownedJob.packId, "editable-report");
+    assert.equal(ownedJob.version, 1);
+    assert.equal(ownedJob.savesTo, "fixture");
+    assert.ok(jobs.some((job: { packId: string | null }) => job.packId === null));
+    const guide = await call("pack_authoring_guide");
+    assert.ok(guide.includes("editable-report"));
+    assert.ok(guide.includes(join(t.options.dataDir, "packs", "editable-report")));
+    assert.equal(await call("editable_report_read"), "ok");
+    const update = runtimeFixture("editable-report", { version: "1.0.1", toolText: "updated implementation" });
+    await writeFile(join(t.work, "update.zip"), update.archive);
+    const proposal = await store.packWorkflow.propose({ path: "update.zip", activate: true, extensions: ["editable-report.a"], runtimeValidation: false }, { sessionId: session.id, agentId: String(target.c.id) });
+    assert.equal(proposal.replaces?.version, "1.0.0");
+    assert.equal(await call("editable_report_read"), "ok", "pending review cannot replace code");
+    const applied = await store.packWorkflow.decide(proposal.id, { approved: true, sha256: proposal.sha256 });
+    assert.equal(applied.status, "applied", applied.error ?? "Reviewed update failed");
+    assert.equal(await call("editable_report_read"), "updated implementation");
+    assert.equal(target.c.id, conversationId);
+    await store.close();
+    store = await t.open();
+    target = await store.resolveAgent(session.id, "main");
+    assert.equal(target.c.id, conversationId);
+    assert.equal(await call("editable_report_read"), "updated implementation");
+    const { taskId } = await store.startJob(target.row, target.h, target.c, { job: "editable-report-job" });
+    await until(async () => (await target.h.snapshot(JobRuns, target.c.id, ctx))?.items[String(taskId)]?.status === "running");
+    const next = runtimeFixture("editable-report", { version: "1.0.2", toolText: "must not load while running" });
+    await writeFile(join(t.work, "next.zip"), next.archive);
+    const pending = await store.packWorkflow.propose({ path: "next.zip", activate: true, runtimeValidation: false }, { sessionId: session.id, agentId: String(target.c.id) });
+    const refused = await store.packWorkflow.decide(pending.id, { approved: true, sha256: pending.sha256 });
+    assert.equal(refused.status, "failed");
+    assert.equal(store.packs.isActive("editable-report"), true);
+    assert.equal(store.packs.list().find(pack => pack.id === "editable-report")?.version, "1.0.1");
+    assert.equal((await target.h.snapshot(JobRuns, target.c.id, ctx))?.items[String(taskId)]?.status, "running");
+    await writeFile(join(t.options.dataDir, "pack-data", "editable-report", "release"), "continue");
+    const finished = await target.h.waitForTask(taskId as TaskId, ctx);
+    assert.equal(finished.state.outcome.status, "completed");
   } finally { await store.close(); await t.cleanup(); }
 });

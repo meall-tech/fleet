@@ -7,7 +7,7 @@ export function createPackAuthoringTools(workflow: PackWorkflow, sessionId: stri
   return [
     defineTool({
       name: "pack_authoring_guide",
-      description: "Read Fleet's shipped pack authoring guide, public SDK examples, build/validation commands and review process. Read before implementing a capability pack.",
+      description: "Read Fleet's shipped pack authoring guide, including installed-pack inventory and source paths, public SDK examples, build/validation commands and reviewed upgrade process. Read before implementing or changing a capability pack.",
       parameters: obj({}),
       replay: "safe",
       execute: async () => ({ output: [{ type: "text", text: await workflow.guide() }] }),
@@ -21,7 +21,7 @@ export function createPackAuthoringTools(workflow: PackWorkflow, sessionId: stri
     }),
     defineTool({
       name: "request_pack_install",
-      description: "Stage the exact ZIP by SHA256 and post a persistent human review card in this chat. Does NOT approve, install or activate. Specify activation and the exact optional extension IDs for this agent. Replay returns the same proposal. Explain access and any runtime not-run report to the user, then wait for an operator decision.",
+      description: "Stage the exact ZIP by SHA256 and post a persistent human review card in this chat. Supports reviewed upgrades of an installed pack; approval is still required and does NOT happen here. Specify activation and exact optional extension IDs for this agent. Replay returns the same proposal. Explain access and any runtime not-run report, then wait for operator decision.",
       parameters: obj({ path: str(), activate: bool(), extensions: opt(arr(str())), runtimeValidation: opt(bool()) }),
       replay: "safe",
       execute: async (args, api) => {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ApiFault } from "../src/errors.js";
@@ -112,6 +113,24 @@ test("core pack dependencies activate transitively, protect required packs, and 
     await rm(t.root, { recursive: true, force: true });
   }
 });
+test("reviewed same-ID replacement preserves old archive and ordinary install cannot replace", async () => {
+  const t = await makeRegistry();
+  try {
+    const original = zip({ "fleet-pack.json": JSON.stringify(manifest("upgrade-target")) });
+    const baseline = createHash("sha256").update(original).digest("hex");
+    await t.registry.install(original);
+    const candidate = zip({ "fleet-pack.json": JSON.stringify({ ...manifest("upgrade-target"), version: "1.1.0" }) });
+    await assert.rejects(() => t.registry.install(candidate), (error: unknown) => error instanceof ApiFault && error.code === "invalid");
+    await t.registry.replace(candidate, baseline);
+    assert.equal(t.registry.list().find(pack => pack.id === "upgrade-target")?.version, "1.1.0");
+    const backups = await readdir(join(t.packsDir, ".replaced"));
+    assert.equal(backups.length, 1);
+    assert.equal(await readFile(join(t.packsDir, ".replaced", backups[0], "fleet-pack.json"), "utf8"), JSON.stringify(manifest("upgrade-target")));
+  } finally {
+    await t.store.close();
+    await rm(t.root, { recursive: true, force: true });
+  }
+});
 
 test("failed dependency activation retains recovery metadata and closes resources on shutdown", async () => {
   const t = await makeRegistry();
@@ -156,5 +175,45 @@ test("core pack activation rejects missing and cyclic dependencies; archive pack
   } finally {
     await t.store.close();
     await rm(t.root, { recursive: true, force: true });
+  }
+});
+
+test("interrupted directory swaps recover the old or reviewed candidate without losing the pack", async () => {
+  for (const stage of ["prepared", "old-moved", "candidate-moved"]) {
+    const t = await makeRegistry();
+    try {
+      const id = "recover-upgrade";
+      const oldManifest = manifest(id);
+      const nextManifest = { ...oldManifest, version: "1.1.0" };
+      const original = zip({ "fleet-pack.json": JSON.stringify(oldManifest) });
+      const candidate = zip({ "fleet-pack.json": JSON.stringify(nextManifest) });
+      const oldSha256 = createHash("sha256").update(original).digest("hex");
+      const candidateSha256 = createHash("sha256").update(candidate).digest("hex");
+      await t.registry.install(original);
+      await t.registry.activate(id);
+      await t.store.close();
+      const staged = `${id}.proof.tmp`, backup = `${id}-${oldSha256}`;
+      const stagedDir = join(t.packsDir, staged), finalDir = join(t.packsDir, id);
+      await mkdir(stagedDir);
+      await writeFile(join(stagedDir, "fleet-pack.json"), JSON.stringify(nextManifest));
+      await writeFile(join(stagedDir, ".fleet-install.json"), JSON.stringify({ archiveSha256: candidateSha256 }));
+      await writeFile(join(t.packsDir, `.replacement-${id}.json`), JSON.stringify({ version: 1, id, oldSha256, candidateSha256, staged, backup, wasActive: true }));
+      await writeFile(join(t.packsDir, "active.json"), "[]");
+      await mkdir(join(t.packsDir, ".replaced"), { recursive: true });
+      if (stage !== "prepared") await rename(finalDir, join(t.packsDir, ".replaced", backup));
+      if (stage === "candidate-moved") await rename(stagedDir, finalDir);
+      const recovered = new PackRegistry(t.packsDir, join(t.root, "data"), t.store);
+      await recovered.open();
+      await recovered.restore();
+      const installed = recovered.list().find(pack => pack.id === id);
+      assert.equal(installed?.version, stage === "prepared" ? "1.0.0" : "1.1.0", stage);
+      assert.equal(installed?.archiveSha256, stage === "prepared" ? oldSha256 : candidateSha256, stage);
+      assert.equal(recovered.isActive(id), stage === "prepared", stage);
+      assert.ok(!(await readdir(t.packsDir)).includes(`.replacement-${id}.json`));
+      await recovered.close();
+    } finally {
+      await t.store.close();
+      await rm(t.root, { recursive: true, force: true });
+    }
   }
 });

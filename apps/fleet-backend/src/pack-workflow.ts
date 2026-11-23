@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, mkdtemp, open, readFile, rename, rm, realpath, type FileHandle } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
-import { satisfies } from "semver";
+import { gt, satisfies, valid as validVersion } from "semver";
 import { inspectPack, isPrivatePackPath, MAX_PACK_ARCHIVE, type PackCompatibilityVersions } from "./pack-validation.js";
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { PackDecisionInput, PackProposal, PackProposalInput, PackValidation } from "../../fleet-sdk/src/pack-workflow.js";
@@ -18,8 +18,9 @@ export interface PackWorkflowAdapter {
   /** Locally built, trusted validator image; never supplied by a candidate. */
   validationImage?: string;
   packs: {
-    list(): Array<FleetPackManifest & { archiveSha256?: string }>;
+    list(): Array<FleetPackManifest & { archiveSha256?: string; builtIn?: boolean; active?: boolean }>;
     install(archive: Buffer): Promise<unknown>;
+    replace?(archive: Buffer, expectedArchiveSha256: string): Promise<unknown>;
     activate(id: string): Promise<unknown>;
   };
   resolveAgent(target: PackTarget): Promise<{ cwd: string }>;
@@ -101,6 +102,12 @@ export class PackWorkflow {
         if (!record(proposal) || proposal.version !== 1 || typeof proposal.id !== "string" || ids.has(proposal.id) || typeof proposal.sessionId !== "string" || typeof proposal.agentId !== "string" || !/^[a-f0-9]{64}$/.test(proposal.sha256) || !Number.isSafeInteger(proposal.size) || proposal.size < 0 || typeof proposal.activate !== "boolean" || !Array.isArray(proposal.extensions) || !proposal.extensions.every(extension => typeof extension === "string") || !["pending", "approved", "declined", "applying", "applied", "failed", "cancelled"].includes(proposal.status) || typeof proposal.createdAt !== "string" || !Number.isFinite(Date.parse(proposal.createdAt))) throw invalid("Invalid persisted pack proposal");
         const validation = proposal.validation;
         if (!record(validation) || validation.version !== 1 || validation.sha256 !== proposal.sha256 || validation.size !== proposal.size || JSON.stringify(validation.manifest) !== JSON.stringify(proposal.manifest) || validation.static?.status !== "passed" || !["not-run", "passed"].includes(validation.runtime?.status)) throw invalid("Pack-review evidence does not match the immutable proposal");
+        if (proposal.replaces !== undefined &&
+          (!record(proposal.replaces) || Object.keys(proposal.replaces).sort().join(",") !== "archiveSha256,version" ||
+            typeof proposal.replaces.version !== "string" || !validVersion(proposal.replaces.version) ||
+            typeof proposal.replaces.archiveSha256 !== "string" || !/^[a-f0-9]{64}$/.test(proposal.replaces.archiveSha256) ||
+            !validVersion(proposal.manifest?.version) || !gt(proposal.manifest.version, proposal.replaces.version)))
+          throw invalid("Invalid persisted pack replacement baseline");
         ids.add(proposal.id);
       }
       if (!Object.values(saved.receipts).every(id => typeof id === "string" && ids.has(id))) throw invalid("Invalid persisted pack-review receipt");
@@ -128,7 +135,21 @@ export class PackWorkflow {
   }
   async guide(): Promise<string> {
     const shipped = await readFile(join(this.adapter.codeDir, "prompts/pack-authoring.md"), "utf8");
-    return `Fleet backend source: ${this.adapter.codeDir}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\n\n${shipped}`;
+    const installed = this.adapter.packs.list().map(pack => ({
+      id: pack.id,
+      version: pack.version,
+      archiveSha256: pack.archiveSha256 ?? null,
+      builtIn: pack.builtIn === true,
+      sourceDirectory: pack.builtIn ? null : join(this.adapter.dataDir, "packs", pack.id),
+      components: {
+        extensions: pack.components.extensions.map(component => component.id),
+        tools: pack.components.tools.map(component => component.id),
+        jobs: pack.components.jobs.map(component => component.id),
+        ui: pack.components.ui.map(component => component.id),
+        triggers: pack.components.triggers.map(component => component.id),
+      },
+    }));
+    return `Fleet backend source: ${this.adapter.codeDir}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${JSON.stringify(installed)}\nInstalled pack source directories are read-only references. You may inspect and copy files from a source directory into your agent workspace, but must never edit, delete, or write into an installed pack directory. Built-in packs have no source directory. Pack component ownership is listed by component kind above; components may only be changed by proposing an archive for their owning pack.\n\nTo update an installed pack, copy its source from the listed source directory into your workspace, retain its pack ID, increase its semver version, make the requested changes, and package the complete pack as a ZIP in your workspace. Validate it and submit it through request_pack_install; Fleet captures the current installed version and archive hash in the proposal. Never install, replace, or activate it yourself. An operator must review and approve the exact candidate archive SHA256. If the installed baseline changes before approval, ask for a new proposal.\n\n${shipped}`;
   }
   list(target?: PackTarget): PackProposal[] { return structuredClone(this.ledger.proposals.filter(p => !target || p.sessionId === target.sessionId && p.agentId === target.agentId)); }
   get(id: string, target?: PackTarget): PackProposal {
@@ -214,7 +235,17 @@ export class PackWorkflow {
       const path = await this.stage(bytes);
       if (input.runtimeValidation !== false) validation.runtime = await validatePackRuntime(path, this.adapter.validationImage);
       if (validation.runtime.status === "failed") throw invalid(`Runtime validation failed: ${validation.runtime.reason}`);
-      const p: PackProposal = { version: 1, id: randomUUID(), ...target, sha256: validation.sha256, size: bytes.length, manifest: validation.manifest, activate: input.activate, extensions, validation, status: "pending", createdAt: new Date().toISOString() };
+      const existing = this.adapter.packs.list().find(pack => pack.id === validation.manifest!.id);
+      let replaces: PackProposal["replaces"];
+      if (existing) {
+        if (existing.builtIn) throw invalid("Built-in packs cannot be replaced");
+        if (!validVersion(existing.version) || !validVersion(validation.manifest.version) || !gt(validation.manifest.version, existing.version))
+          throw invalid("An installed pack update must have a higher semver version");
+        if (typeof existing.archiveSha256 !== "string" || !/^[a-f0-9]{64}$/.test(existing.archiveSha256))
+          throw invalid("Cannot update a pack with unknown installed archive bytes");
+        replaces = { version: existing.version, archiveSha256: existing.archiveSha256 };
+      }
+      const p: PackProposal = { version: 1, id: randomUUID(), ...target, sha256: validation.sha256, size: bytes.length, manifest: validation.manifest, activate: input.activate, extensions, validation, ...(replaces ? { replaces } : {}), status: "pending", createdAt: new Date().toISOString() };
       this.ledger.proposals.push(p); if (receiptKey) this.ledger.receipts[receiptKey] = p.id;
       await this.persist();
       await this.adapter.appendReview(target, p.id, `pack-review:${p.id}`);
@@ -259,8 +290,17 @@ export class PackWorkflow {
         if (!found || (versions?.[dependency] && !satisfies(found.version, versions[dependency]))) throw invalid(`Missing or incompatible dependency: ${dependency}`);
       }
       const existing = installed.find(pack => pack.id === p.manifest.id);
-      if (existing && existing.archiveSha256 !== p.sha256) throw invalid("Installed pack ID belongs to different or unverified bytes");
-      if (!existing) await this.adapter.packs.install(bytes);
+      const exactCandidate = existing?.archiveSha256 === p.sha256;
+      if (p.replaces) {
+        if (!this.adapter.packs.replace) throw invalid("Pack registry does not support reviewed replacement");
+        if (existing?.builtIn) throw invalid("Built-in packs cannot be replaced");
+        if (!exactCandidate) {
+          if (!existing || existing.version !== p.replaces.version || existing.archiveSha256 !== p.replaces.archiveSha256)
+            throw invalid("Installed pack changed since this update was reviewed");
+          await this.adapter.packs.replace(bytes, p.replaces.archiveSha256);
+        }
+      } else if (existing && !exactCandidate) throw invalid("Installed pack ID belongs to different or unverified bytes");
+      else if (!existing) await this.adapter.packs.install(bytes);
       if (p.activate) {
         await this.adapter.packs.activate(p.manifest.id);
         await this.adapter.setAgentPack(p, p.manifest.id, p.extensions, `pack-apply:${p.id}`);

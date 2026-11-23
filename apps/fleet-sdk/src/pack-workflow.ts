@@ -32,6 +32,7 @@ export interface PackProposal {
   size: number;
   manifest: FleetPackManifest;
   activate: boolean;
+  replaces?: { version: string; archiveSha256: string };
   /** Exact optional extension IDs requested for this agent, not a wildcard. */
   extensions: string[];
   validation: PackValidation;

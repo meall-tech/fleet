@@ -86,14 +86,18 @@ async function decide(approved: boolean) {
 </script>
 
 <template>
-  <section class="pack-review-card" :data-proposal-id="proposalId" :aria-busy="loading || deciding" :aria-label="`Pack installation review ${proposalId}`">
-    <header><strong>Pack installation review</strong><span v-if="proposal" class="ext-status" role="status">{{ proposal.status }}</span></header>
+  <section class="pack-review-card" :data-proposal-id="proposalId" :aria-busy="loading || deciding" :aria-label="`Pack ${proposal?.replaces ? 'update' : 'installation'} review ${proposalId}`">
+    <header><strong>Pack {{ proposal?.replaces ? 'update' : 'installation' }} review</strong><span v-if="proposal" class="ext-status" role="status">{{ proposal.status }}</span></header>
     <p v-if="!proposal && loading" role="status">Loading authoritative proposal…</p>
     <template v-if="proposal">
       <h3>{{ proposal.manifest.title }} <small>v{{ proposal.manifest.version }}</small></h3>
       <p>{{ proposal.manifest.description }}</p>
       <dl class="review-facts">
         <dt>Pack identity</dt><dd><code>{{ proposal.manifest.id }}</code> · v{{ proposal.manifest.version }}</dd>
+        <template v-if="proposal.replaces">
+          <dt>Updating from</dt><dd>v{{ proposal.replaces.version }} → v{{ proposal.manifest.version }}</dd>
+          <dt>Previous SHA-256</dt><dd><code>{{ proposal.replaces.archiveSha256 }}</code></dd>
+        </template>
         <dt>SHA-256</dt><dd><code>{{ proposal.sha256 }}</code></dd>
         <dt>Archive size</dt><dd>{{ proposal.size.toLocaleString() }} bytes</dd>
         <dt>Requested</dt><dd>{{ new Date(proposal.createdAt).toLocaleString() }}</dd>

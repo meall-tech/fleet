@@ -36,6 +36,7 @@ try {
 RUN apt-get update && apt-get install -y --no-install-recommends bash git ripgrep ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY fleet-sdk /opt/fleet/apps/fleet-sdk
 COPY fleet-backend /opt/fleet/apps/fleet-backend
+RUN chmod -R a+rX /opt/fleet/apps
 WORKDIR /opt/fleet/apps/fleet-sdk
 RUN npm ci --no-audit --no-fund
 WORKDIR /opt/fleet/apps/fleet-backend

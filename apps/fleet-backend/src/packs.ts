@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Router, type Request, type Response, type NextFunction } from "express";
@@ -8,7 +8,7 @@ import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { PackHost, PackRuntime, FleetPackModule } from "../../fleet-sdk/src/node/pack-host.js";
 import type { Store } from "./store.js";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { satisfies, validRange } from "semver";
+import { gt, satisfies, valid, validRange } from "semver";
 import { manifestDiagnostics, readPackArchive, validatePackFiles } from "./pack-validation.js";
 
 import type { PackComponent } from "../../fleet-sdk/src/packs.js";
@@ -102,6 +102,7 @@ export class PackRegistry {
       const saved: unknown = JSON.parse(await readFile(join(this.root, "quarantined.json"), "utf8"));
       if (Array.isArray(saved)) this.quarantinedIds = new Set(saved.filter((id) => typeof id === "string" && PACK_ID.test(id)));
     } catch {}
+    await this.recoverReplacementTransactions();
     // A crash between the draining and active writes must not re-enable admission.
     for (const id of [...this.drainingIds, ...this.quarantinedIds]) this.activeIds.delete(id);
     for (const id of this.quarantinedIds) this.drainingIds.delete(id);
@@ -162,6 +163,72 @@ export class PackRegistry {
     await writeFile(temp, JSON.stringify([...ids]), { mode: 0o600 });
     await rename(temp, join(this.root, `${name}.json`));
   }
+  private async writeReplacementJournal(id: string, journal: {
+    candidateSha256: string; oldSha256: string | null; staged: string; backup: string; wasActive: boolean;
+  }) {
+    const path = join(this.root, `.replacement-${id}.json`), temp = `${path}.${randomUUID()}.tmp`;
+    const file = await open(temp, "wx", 0o600);
+    try { await file.writeFile(JSON.stringify({ version: 1, id, ...journal })); await file.sync(); }
+    finally { await file.close(); }
+    await rename(temp, path);
+    const directory = await open(this.root, "r");
+    try { await directory.sync(); } finally { await directory.close(); }
+  }
+  private async clearReplacementJournal(id: string) {
+    await rm(join(this.root, `.replacement-${id}.json`), { force: true });
+    const directory = await open(this.root, "r");
+    try { await directory.sync(); } finally { await directory.close(); }
+  }
+  private async directoryArchiveSha256(dir: string, id: string): Promise<string | null | undefined> {
+    try {
+      const manifest: unknown = JSON.parse(await readFile(join(dir, "fleet-pack.json"), "utf8"));
+      if (!validManifest(manifest) || manifest.id !== id) return;
+      try {
+        const metadata: unknown = JSON.parse(await readFile(join(dir, ".fleet-install.json"), "utf8"));
+        if (record(metadata) && typeof metadata.archiveSha256 === "string" && /^[a-f0-9]{64}$/.test(metadata.archiveSha256))
+          return metadata.archiveSha256;
+      } catch {}
+      return null;
+    } catch { return; }
+  }
+  private async recoverReplacementTransactions() {
+    for (const entry of await readdir(this.root)) {
+      const match = /^\.replacement-([a-z0-9][a-z0-9._-]{0,63})\.json$/.exec(entry);
+      if (!match) continue;
+      const id = match[1], path = join(this.root, entry);
+      const value: unknown = JSON.parse(await readFile(path, "utf8"));
+      if (!record(value) || value.version !== 1 || value.id !== id ||
+        typeof value.candidateSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.candidateSha256) ||
+        (value.oldSha256 !== null && (typeof value.oldSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.oldSha256))) ||
+        typeof value.staged !== "string" || !value.staged.startsWith(`${id}.`) || !value.staged.endsWith(".tmp") || value.staged.includes("/") ||
+        typeof value.backup !== "string" || !value.backup.startsWith(`${id}-`) || value.backup.includes("/") ||
+        typeof value.wasActive !== "boolean") throw invalid(`Invalid interrupted pack replacement journal for ${id}`);
+      const finalDir = join(this.root, id), stagedDir = join(this.root, value.staged);
+      const backupDir = join(this.root, ".replaced", value.backup);
+      const finalSha = await this.directoryArchiveSha256(finalDir, id);
+      const stagedSha = await this.directoryArchiveSha256(stagedDir, id);
+      const backupSha = await this.directoryArchiveSha256(backupDir, id);
+      let restoredOld = false;
+      if (finalSha === value.candidateSha256) {
+        await rm(stagedDir, { recursive: true, force: true });
+      } else if (finalSha !== undefined && (value.oldSha256 === null || finalSha === value.oldSha256)) {
+        await rm(stagedDir, { recursive: true, force: true });
+        restoredOld = true;
+      } else if (finalSha === undefined && stagedSha === value.candidateSha256) {
+        await rename(stagedDir, finalDir);
+      } else if (finalSha === undefined && backupSha !== undefined && (value.oldSha256 === null || backupSha === value.oldSha256)) {
+        await rename(backupDir, finalDir);
+        restoredOld = true;
+      } else throw invalid(`Could not recover interrupted pack replacement for ${id}`);
+      if (restoredOld && value.wasActive && !this.quarantinedIds.has(id)) {
+        this.activeIds.add(id);
+        this.drainingIds.delete(id);
+        await this.persist("active", this.activeIds);
+        await this.persist("draining", this.drainingIds);
+      }
+      await this.clearReplacementJournal(id);
+    }
+  }
   list() {
     return [...this.installed.values()].map(({ manifest, active, lifecycle, diagnostics, archiveSha256 }) =>
       ({ ...manifest, installed: true as const, active, lifecycle, compatibilityDiagnostics: diagnostics, archiveSha256, builtIn: false }));
@@ -190,7 +257,10 @@ export class PackRegistry {
     return order;
   }
   install(archive: Buffer) { return this.serialize(() => this.installNow(archive)); }
-  private async installNow(archive: Buffer) {
+  replace(archive: Buffer, expectedArchiveSha256: string) {
+    return this.serialize(() => this.installNow(archive, expectedArchiveSha256));
+  }
+  private async installNow(archive: Buffer, expectedArchiveSha256?: string) {
     let files: Map<string, Buffer>, manifest: FleetPackManifest;
     try {
       files = readPackArchive(archive);
@@ -200,10 +270,33 @@ export class PackRegistry {
     if (diagnostics.length) throw invalid(diagnostics.join("; "));
     const archiveSha256 = createHash("sha256").update(archive).digest("hex");
     const existing = this.installed.get(manifest.id);
-    if (existing?.archiveSha256 === archiveSha256) return this.list().find((pack) => pack.id === manifest.id)!;
-    if (packById(manifest.id) || (existing && (!existing.diagnostics.length || existing.lifecycle !== "inactive" || existing.runtime)))
-      throw invalid(`Pack ${manifest.id} is already installed with different or unknown archive bytes; only unloaded incompatible archives can be replaced`);
+    let legacyReplacement = false;
+    if (expectedArchiveSha256 === undefined) {
+      if (existing?.archiveSha256 === archiveSha256) return this.list().find((pack) => pack.id === manifest.id)!;
+      if (packById(manifest.id) || (existing && (!existing.diagnostics.length || existing.lifecycle !== "inactive" || existing.runtime)))
+        throw invalid(`Pack ${manifest.id} is already installed with different or unknown archive bytes; only unloaded incompatible archives can be replaced`);
+      legacyReplacement = existing !== undefined;
+    } else {
+      if (!/^[a-f0-9]{64}$/.test(expectedArchiveSha256) || packById(manifest.id) || !existing ||
+        existing.archiveSha256 !== expectedArchiveSha256 || !valid(existing.manifest.version) ||
+        !valid(manifest.version) || !gt(manifest.version, existing.manifest.version))
+        throw invalid(`Pack ${manifest.id} no longer matches the reviewed update baseline`);
+      const dependents = [...this.installed.values()].filter(item => item.manifest.requires?.includes(manifest.id));
+      if (dependents.some(item => item.lifecycle !== "inactive"))
+        throw new ApiFault("conflict", `Cannot update ${manifest.id}; an active or draining dependent pack requires it`);
+      for (const item of dependents) {
+        const range = item.manifest.compatibility?.packVersions?.[manifest.id];
+        if (range && (!validRange(range) || !satisfies(manifest.version, range)))
+          throw new ApiFault("conflict", `Cannot update ${manifest.id}; pack ${item.manifest.id} requires ${range}`);
+      }
+      if (await this.store.packHasLiveWork(manifest.id))
+        throw new ApiFault("conflict", `Cannot update ${manifest.id}; durable work is still live`);
+      // Delay quiescing until the complete candidate tree is staged successfully.
+    }
     const dir = join(this.root, manifest.id), temp = `${dir}.${randomUUID()}.tmp`;
+    const wasActive = existing ? this.activeIds.has(manifest.id) : false;
+    let previous: string | undefined;
+    let journalWritten = false;
     await mkdir(temp, { recursive: true, mode: 0o700 });
     try {
       for (const [name, data] of files) {
@@ -213,30 +306,83 @@ export class PackRegistry {
         await writeFile(target, data, { mode: 0o600, flag: "wx" });
       }
       await writeFile(join(temp, ".fleet-install.json"), JSON.stringify({ archiveSha256 }), { mode: 0o600, flag: "wx" });
+      const metadataFile = await open(join(temp, ".fleet-install.json"), "r");
+      try { await metadataFile.sync(); } finally { await metadataFile.close(); }
+      for (const name of files.keys()) {
+        const file = await open(join(temp, name), "r");
+        try { await file.sync(); } finally { await file.close(); }
+      }
+      const stagedDirectories = new Set([temp]);
+      for (const name of files.keys()) {
+        const parts = name.split("/");
+        for (let count = 1; count < parts.length; count++) stagedDirectories.add(join(temp, ...parts.slice(0, count)));
+      }
+      for (const path of stagedDirectories) {
+        const directory = await open(path, "r");
+        try { await directory.sync(); } finally { await directory.close(); }
+      }
+      const rootDirectory = await open(this.root, "r");
+      try { await rootDirectory.sync(); } finally { await rootDirectory.close(); }
       if (existing) {
-        const requires = (root: string, target: string, seen = new Set<string>()): boolean => {
-          if (root === target) return true;
-          if (seen.has(root)) return false;
-          seen.add(root);
-          return this.installed.get(root)?.manifest.requires?.some((dependency) => requires(dependency, target, seen)) ?? false;
-        };
-        for (const root of new Set([...this.activeIds, ...this.drainingIds])) if (requires(root, manifest.id)) {
-          this.quarantinedIds.add(root);
-          this.activeIds.delete(root); this.drainingIds.delete(root);
-        }
-        await this.persist("quarantined", this.quarantinedIds);
-        await this.persist("active", this.activeIds);
-        await this.persist("draining", this.drainingIds);
         const archiveRoot = join(this.root, ".replaced");
         await mkdir(archiveRoot, { recursive: true, mode: 0o700 });
-        const previous = join(archiveRoot, `${manifest.id}-${existing.archiveSha256 ?? randomUUID()}`);
+        previous = join(archiveRoot, `${manifest.id}-${existing.archiveSha256 ?? randomUUID()}`);
+        try { await readFile(join(previous, "fleet-pack.json")); previous += `-${randomUUID()}`; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        await this.writeReplacementJournal(manifest.id, {
+          candidateSha256: archiveSha256, oldSha256: existing.archiveSha256 ?? null,
+          staged: temp.slice(this.root.length + 1), backup: previous.slice(archiveRoot.length + 1), wasActive,
+        });
+        journalWritten = true;
+      }
+      if (existing) {
+        if (legacyReplacement) {
+          const requires = (root: string, target: string, seen = new Set<string>()): boolean => {
+            if (root === target) return true;
+            if (seen.has(root)) return false;
+            seen.add(root);
+            return this.installed.get(root)?.manifest.requires?.some(dependency => requires(dependency, target, seen)) ?? false;
+          };
+          for (const root of new Set([...this.activeIds, ...this.drainingIds])) if (requires(root, manifest.id)) {
+            this.quarantinedIds.add(root);
+            this.activeIds.delete(root);
+            this.drainingIds.delete(root);
+          }
+          await this.persist("quarantined", this.quarantinedIds);
+          await this.persist("active", this.activeIds);
+          await this.persist("draining", this.drainingIds);
+        }
+        if (expectedArchiveSha256 !== undefined) {
+          if (existing.lifecycle === "active" || existing.runtime) await this.deactivateNow(manifest.id);
+          if (existing.lifecycle !== "inactive" || existing.runtime)
+            throw new ApiFault("conflict", `Cannot update ${manifest.id}; it could not be safely unloaded`);
+        }
+        if (!previous) throw invalid("Replacement transaction was not prepared");
         await rename(existing.dir, previous);
         try { await rename(temp, dir); }
         catch (error) { await rename(previous, existing.dir); throw error; }
+        const directory = await open(this.root, "r");
+        try { await directory.sync(); } finally { await directory.close(); }
       } else await rename(temp, dir);
       this.installed.set(manifest.id, { manifest, dir, active: false, lifecycle: "inactive", diagnostics, archiveSha256 });
-    } catch (error) { await rm(temp, { recursive: true, force: true }); throw error; }
+    } catch (error) {
+      await rm(temp, { recursive: true, force: true });
+      if (journalWritten && existing) {
+        const finalSha = await this.directoryArchiveSha256(dir, manifest.id);
+        if (finalSha !== undefined && finalSha !== archiveSha256 && (existing.archiveSha256 === undefined || finalSha === existing.archiveSha256)) {
+          if (wasActive && !this.quarantinedIds.has(manifest.id)) {
+            this.activeIds.add(manifest.id);
+            this.drainingIds.delete(manifest.id);
+            await this.persist("active", this.activeIds);
+            await this.persist("draining", this.drainingIds);
+          }
+          await this.clearReplacementJournal(manifest.id);
+        }
+      }
+      throw error;
+    }
     await this.store.recoverPackSessions();
+    if (journalWritten) await this.clearReplacementJournal(manifest.id);
     this.changed();
     return this.list().find((pack) => pack.id === manifest.id)!;
   }
@@ -247,7 +393,7 @@ export class PackRegistry {
     let runtime: PackRuntime | undefined;
     try {
       if (item.manifest.runtime?.backendEntry) {
-        const mod = await import(pathToFileURL(join(item.dir, item.manifest.runtime.backendEntry)).href) as FleetPackModule;
+        const mod = await import(`${pathToFileURL(join(item.dir, item.manifest.runtime.backendEntry)).href}?sha256=${item.archiveSha256 ?? randomUUID()}`) as FleetPackModule;
         if (typeof mod.register !== "function") throw invalid("Backend pack must export register(host, context)");
         const host: PackHost = this.store.createPackHost(item.manifest, item.dir, router, recoveryRouter);
         runtime = await mod.register(host, context);

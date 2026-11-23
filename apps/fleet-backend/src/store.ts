@@ -272,8 +272,12 @@ export class Store {
       versions: { sdk: 1, fleetApi: 1, piDurable: DURABLE_VERSION },
       validationImage: process.env.FLEET_PACK_VALIDATOR_IMAGE,
       packs: {
-        list: () => this.packs.list(),
+        list: () => [
+          ...PACKS.map(pack => ({ ...pack, builtIn: true })),
+          ...this.packs.list(),
+        ],
         install: (archive) => this.packs.install(archive),
+        replace: (archive, expectedArchiveSha256) => this.packs.replace(archive, expectedArchiveSha256),
         activate: (id) => this.packs.activate(id),
       },
       resolveAgent: async (target) => {

@@ -76,7 +76,11 @@ For an incompatible, inactive and unloaded legacy archive, an operator can insta
 ./fleet core pack activate TARGET fleet-proactive-ops
 ```
 
-Explicit activation supplies compatible definitions before held work resumes. Do not erase the data directory or create a new core identity to work around the warning. Arbitrary replacement of a compatible installed pack with different bytes is still rejected; this recovery path is not an unchecked general-purpose upgrade mechanism.
+Explicit activation supplies compatible definitions before held work resumes. Do not erase the data directory or create a new core identity to work around the warning.
+
+### Reviewed upgrades
+
+To update a compatible installed pack, build a new archive preserving its stable pack ID and job IDs, and increase its semantic pack version. Submit it through `request_pack_install` like any new pack; an operator must review and approve the exact archive SHA256. Approval is not reused if the installed baseline changes before application: Fleet refuses the stale proposal and requires fresh review. An upgrade does not kill pending live jobs or grant permission to delete user state. Keep durable job definition versions unchanged unless checkpoint migration is required.
 
 ## Manifest and declared capabilities
 

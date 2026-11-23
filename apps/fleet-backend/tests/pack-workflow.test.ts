@@ -29,14 +29,19 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "fleet-pack-workflow-")), cwd = join(root, "workspace"), dataDir = join(root, "data");
   await mkdir(cwd);
   const target = { sessionId: "original-session", agentId: "1" };
-  const installed: Array<FleetPackManifest & { archiveSha256?: string }> = [], activated: string[] = [];
+  const installed: Array<FleetPackManifest & { archiveSha256?: string; builtIn?: boolean }> = [], activated: string[] = [];
   const selections = new Map<string, { target: PackTarget; id: string; extensions: string[] }>(), reviews = new Set<string>();
-  let installs = 0;
+  let installs = 0, replacements = 0;
   const adapter: PackWorkflowAdapter = {
     dataDir, codeDir: resolve(import.meta.dirname, ".."), versions,
     packs: {
       list: () => structuredClone(installed),
       install: async bytes => { installs++; installed.push({ ...inspectPack(bytes, versions).manifest!, archiveSha256: createHash("sha256").update(bytes).digest("hex") }); },
+      replace: async (bytes, expected) => {
+        const index = installed.findIndex(pack => pack.archiveSha256 === expected);
+        assert.notEqual(index, -1); replacements++;
+        installed[index] = { ...inspectPack(bytes, versions).manifest!, archiveSha256: createHash("sha256").update(bytes).digest("hex") };
+      },
       activate: async id => { activated.push(id); },
     },
     resolveAgent: async actual => { assert.deepEqual(actual.sessionId, target.sessionId); assert.equal(actual.agentId, target.agentId); return { cwd }; },
@@ -46,7 +51,7 @@ async function fixture() {
   };
   const bytes = archive(), path = join(cwd, "candidate.zip");
   await writeFile(path, bytes);
-  return { root, cwd, dataDir, target, adapter, installed, activated, selections, reviews, path, bytes, installs: () => installs, open: () => new PackWorkflow(adapter).open(), cleanup: () => rm(root, { recursive: true, force: true }) };
+  return { root, cwd, dataDir, target, adapter, installed, activated, selections, reviews, path, bytes, installs: () => installs, replacements: () => replacements, open: () => new PackWorkflow(adapter).open(), cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
 async function changeLedger(root: string, update: (proposals: PackProposal[]) => void) {
@@ -171,6 +176,46 @@ test("different or unverified installed bytes never satisfy restart application"
     assert.equal(decision.status, "failed"); assert.match(decision.error!, /different or unverified/); assert.equal(f.installs(), 0);
   } finally { await f.cleanup(); }
 });
+test("same-ID update captures exact baseline and applies only after approval, with crash replay", async () => {
+  const f = await fixture();
+  try {
+    const original = archive({ version: "1.0.0" });
+    const baseline = createHash("sha256").update(original).digest("hex");
+    f.installed.push({ ...inspectPack(original, versions).manifest!, archiveSha256: baseline });
+    const candidate = archive({ version: "1.1.0" });
+    await writeFile(f.path, candidate);
+    const workflow = await f.open();
+    const proposal = await workflow.propose({ path: f.path, activate: true, runtimeValidation: false }, f.target);
+    assert.deepEqual(proposal.replaces, { version: "1.0.0", archiveSha256: baseline });
+    assert.equal(f.replacements(), 0);
+    assert.equal(f.installed[0].version, "1.0.0");
+    const approved = await workflow.decide(proposal.id, { approved: true, sha256: proposal.sha256 });
+    assert.equal(approved.status, "applied");
+    assert.equal(f.replacements(), 1);
+    assert.equal(f.installed[0].version, "1.1.0");
+    await changeLedger(f.dataDir, proposals => { proposals[0].status = "applying"; });
+    const restarted = await f.open();
+    assert.equal(restarted.get(proposal.id).status, "applied");
+    assert.equal(f.replacements(), 1);
+  } finally { await f.cleanup(); }
+});
+
+test("stale installed baseline blocks approved update without mutation", async () => {
+  const f = await fixture();
+  try {
+    const original = archive({ version: "1.0.0" });
+    f.installed.push({ ...inspectPack(original, versions).manifest!, archiveSha256: createHash("sha256").update(original).digest("hex") });
+    await writeFile(f.path, archive({ version: "1.2.0" }));
+    const workflow = await f.open(), proposal = await workflow.propose({ path: f.path, activate: false, runtimeValidation: false }, f.target);
+    f.installed[0].archiveSha256 = "a".repeat(64);
+    const result = await workflow.decide(proposal.id, { approved: true, sha256: proposal.sha256 });
+    assert.equal(result.status, "failed");
+    assert.match(result.error!, /changed since this update/);
+    assert.equal(f.replacements(), 0);
+    assert.equal(f.installed[0].version, "1.0.0");
+  } finally { await f.cleanup(); }
+});
+
 
 test("dependency ranges match semver rather than exact version text", async () => {
   const f = await fixture();
