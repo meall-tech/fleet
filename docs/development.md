@@ -141,9 +141,18 @@ Keep core ownership of credentials, workspace, and durable execution. Preserve r
 
 ## Docker and Tuxee image development
 
-`apps/fleet-backend/Dockerfile.tuxee` builds Fleet core/SDK, vendored Tuxee frontend/backend/native keeper, and adds Chromium to the Tuxee runtime image. Inspect that file, `docker/fleet-init.sh`, SDK Docker driver, and vendored initialization code together when changing startup.
+`apps/fleet-backend/Dockerfile.tuxee` builds Fleet core/SDK, vendored Tuxee frontend/backend/native keeper, and Chromium. It also overlays the GUI and audio binaries built by the vendored, checksum-pinned scripts; changing a source version must change the resulting runtime, not just an unused Docker stage. Inspect that file, `apps/fleet-backend/docker/fleet-init.sh`, SDK Docker driver, and vendored initialization code together when changing startup.
 
 Keep the two published services distinct: core API on container 4780, desktop HTTP on 80. Preserve loopback publication and the five named volumes across normal recreation. Test image/lifecycle changes only against an intended sandbox; a successful TypeScript check does not prove the Docker image boots.
+
+Run desktop Go tests in the build environment, which includes the embedded native keeper and PAM headers:
+
+```sh
+docker build -f apps/fleet-backend/Dockerfile.tuxee --target tuxee-backend -t fleet-desktop-build:test .
+docker run --rm -e USER=root -e LC_ALL=C.UTF-8 --entrypoint /usr/local/go/bin/go fleet-desktop-build:test test ./...
+```
+
+This container is disposable and mounts no core data. `USER` supplies the keeper fixture's account; the UTF-8 locale keeps Unicode prompt tests independent of the host shell environment.
 
 ## Release and distribution limits
 

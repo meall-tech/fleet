@@ -727,7 +727,7 @@ export class Store {
             if (!conversation.parent && !conversation.owner) await configureAgent(tx, conversation.id, { cwd: options.cwd, model: this.routedModel(options.model) });
           },
           settings: { extensions: options.extensions },
-          onReport: (error) => console.error(`[pack ${id}]`, String(error)),
+          onReport: (report) => console.error(`[pack ${id}]`, report),
         }, context);
         for (const record of await this.scanAll(harness)) {
           const conversation = (await harness.conversation(record.id, context))!;
@@ -1067,7 +1067,7 @@ export class Store {
             },
             progress: { partialIntervalMs: 100, outputIntervalMs: 100 },
           },
-          onReport: (e) => console.error("[durable]", String(e)),
+          onReport: (report) => console.error("[durable]", report),
         },
         ctx,
       );
