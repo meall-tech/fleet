@@ -5,7 +5,7 @@ node_modules/
 
 # Generated builds
 /bin/
-/web/dist/
+# Fleet distributes web/dist, including its generated license inventory.
 /internal/terminal/engine.js
 /internal/keeper/keeper.bin
 *.test
