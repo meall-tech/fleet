@@ -14,7 +14,7 @@ test("network example parses with defaults plus the local device", () => {
   assert.deepEqual(MANAGED_ENV, ["FLEET_TOKEN", "FLEET_DEVICE_NAME", "FLEET_PORT", "FLEET_HOST", "FLEET_START_DIRS"]);
   for (const d of Object.values(config.devices)) {
     assert.ok(["local", "ssh", "exe-dev", "docker", "url"].includes(d.kind));
-    assert.ok(d.port > 0 && d.node > 0 && d.codeDir && d.homeDir);
+    assert.ok(d.port > 0 && Number.parseInt(String(d.node), 10) > 0 && d.codeDir && d.homeDir);
     if (d.kind === "exe-dev") assert.equal(d.ssh, `${d.vm}.exe.xyz`);
   }
 });

@@ -1,4 +1,5 @@
-import { defineDoc, type AnyTask, type Extension, type Registry, type TaskId, type ToolExecutionResult, type ToolPark, type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineDoc, type AnyTask, type Extension, type Registry, type TaskDefinition, type TaskId, type ToolExecutionResult, type ToolPark, type ToolRegistration } from "@earendil-works/pi-durable";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { PackContributions, PackDocument, PackExtension, PackJob } from "../../fleet-sdk/src/node/pack-host.js";
 import type { Jobs } from "./jobs.js";
 import { invalid } from "./errors.js";
@@ -69,6 +70,27 @@ function preserveLegacyDocumentCheckpoint(token: PackDocument["token"]) {
   // pi-durable 1.0.3 skipped checkpoint selection when the callback was absent.
   Object.defineProperty(definition, "checkpointWhen", { value: () => false, configurable: true });
 }
+
+/**
+ * SDK-1 archives can bundle document tokens inside job helpers rather than
+ * declare them as panel documents. Normalize those tokens at their transaction
+ * boundary too; never replace an explicitly declared checkpoint policy.
+ */
+function legacySdkBoundary<T extends object>(target: T): T {
+  return new Proxy(target, {
+    get(object, key) {
+      const method = Reflect.get(object, key, object);
+      if (typeof method !== "function") return method;
+      if (key === "doc") return (token: PackDocument["token"], ...args: unknown[]) => {
+        preserveLegacyDocumentCheckpoint(token);
+        return Reflect.apply(method, object, [token, ...args]);
+      };
+      if (key === "commit") return (change: (...args: unknown[]) => unknown, ...args: unknown[]) =>
+        Reflect.apply(method, object, [(tx: object, ...rest: unknown[]) => change(legacySdkBoundary(tx), ...rest), ...args]);
+      return method.bind(object);
+    },
+  });
+}
 /** Per-session ownership catalog. Validation is pure; publication happens only after every session validates. */
 export class SessionPacks {
   readonly bundles = new Map<string, ContributionBundle>();
@@ -124,7 +146,7 @@ export class SessionPacks {
       if (!guarded) {
         guarded = { ...tool, execute: async (args, api, context) => {
           if (!await this.admitTool(id, api.taskId)) throw new Error(`Pack ${id} is not accepting new work`);
-          return adaptToolResult(await tool.execute(args, api, context));
+          return adaptToolResult(await tool.execute(args, legacySdkBoundary(api), context));
         } };
         guardedTools.set(tool, guarded);
       }
@@ -136,7 +158,21 @@ export class SessionPacks {
       // Tasks are global definitions, not selectable capabilities; install each owned instance once.
       tasks: undefined,
     } }));
-    return { id, extensions: guarded, definitions: { name: definitionName, tasks: [...ownedTasks.values()] }, documents: contributions.documents ?? [], jobs, taskNames: new Set(ownedTasks.keys()), readOnlyTools };
+    const tasks = [...ownedTasks.values()].map(task => {
+      const definition = task.definition as TaskDefinition<JsonValue, { phase: string }, JsonValue, object>;
+      return {
+        ...task,
+        definition: {
+          ...definition,
+          phases: Object.fromEntries(Object.entries(definition.phases).map(([phase, handler]) => [
+            phase,
+            ((running, runtime, context) => handler(running, legacySdkBoundary(runtime), context)) as typeof handler,
+          ])),
+          abort: ((running, runtime, context) => definition.abort(running, legacySdkBoundary(runtime), context)) as typeof definition.abort,
+        },
+      };
+    });
+    return { id, extensions: guarded, definitions: { name: definitionName, tasks }, documents: contributions.documents ?? [], jobs, taskNames: new Set(ownedTasks.keys()), readOnlyTools };
   }
   publish(bundle: ContributionBundle) {
     this.registry.install(bundle.definitions);
@@ -159,7 +195,7 @@ export class SessionPacks {
         const owner = [...this.bundles.values()].find((bundle) => bundle.jobs.some((job) => job.definition.id === options.def.id));
         if (!owner) return core.start(tx, conversationId, options);
         if (!this.active(owner.id)) throw invalid(`Pack ${owner.id} is not accepting new jobs`);
-        return owner.jobs.find((job) => job.definition.id === options.def.id)!.start(tx, { conversationId, values: options.input, startedBy: options.startedBy, owner: options.owner, toolCallId: options.toolCallId, now: options.now });
+        return owner.jobs.find((job) => job.definition.id === options.def.id)!.start(legacySdkBoundary(tx), { conversationId, values: options.input, startedBy: options.startedBy, owner: options.owner, toolCallId: options.toolCallId, now: options.now });
       },
     };
   }

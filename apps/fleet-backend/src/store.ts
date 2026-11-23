@@ -157,7 +157,6 @@ export interface StoreOptions {
 /** Agent documents a client may read or stream, by kind. */
 /** apps/fleet-backend/src → the checkout root. */
 const CODE_DIR = resolve(import.meta.dirname, "../../..");
-const DEFAULT_CODEX_MODEL_ID = "gpt-5.5";
 const AGENT_DOCS = { [JOB_RUNS_DOC]: JobRuns, "demo.workspace": Workspace, "fleet.artifacts": Artifacts } as const;
 export const AGENT_DOC_KINDS = Object.keys(AGENT_DOCS);
 export const DEVICE_DOC_KINDS = ["app.shared-state"];
@@ -381,8 +380,7 @@ export class Store {
 
   private defaultModel() {
     if (this.options.provider === "faux") return fauxModels[0].id;
-    if (this.options.provider === "openai-codex") return DEFAULT_CODEX_MODEL_ID;
-    if (this.options.provider === "openrouter") return defaultModelId;
+    if (this.options.provider === "openrouter" && this.models.getModel("openrouter", defaultModelId)) return defaultModelId;
     const first = this.models.getProvider(this.options.provider)?.getModels()[0];
     return first?.id ?? "";
   }

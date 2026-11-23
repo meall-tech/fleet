@@ -105,9 +105,12 @@ test("sessions, browse, names, forks, jobs, restart recovery, approval, interrup
 
     // Interrupt stops foreground work only; background=true also stops runs the conversation owns.
     const bg = await startJob(store, session.id, "change-watch", { checks: 20, interval_seconds: 60 });
-    await until(async () => (await jobs(store, session.id)).items[bg]?.phase === "watch", 15000, "watching");
+    await until(async () => {
+      const run = (await jobs(store, session.id)).items[bg];
+      return run?.phase === "watch" && run.status === "waiting";
+    }, 15000, "watching at a durable wait");
     await store.abort(m.c, false);
-    assert.equal((await jobs(store, session.id)).items[bg].status, "running");
+    assert.equal((await jobs(store, session.id)).items[bg].status, "waiting");
     await store.abort(m.c, true);
     run = (await jobs(store, session.id)).items[bg];
     assert.equal(run.status, "aborted");

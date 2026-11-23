@@ -152,6 +152,7 @@ test("streamed tool argument paths preserve prototype keys without mutation", ()
   assert.equal(live.kind, "assistant");
   const call = live.kind === "assistant" && live.blocks[0]?.type === "tool" ? live.blocks[0].call : undefined;
   assert.ok(call);
+  assert.ok(call.args && typeof call.args === "object");
   assert.equal(Object.getPrototypeOf(call.args), Object.prototype);
   assert.equal(Object.hasOwn(call.args, "__proto__"), true);
   assert.deepEqual(Object.getOwnPropertyDescriptor(call.args, "__proto__")?.value, { polluted: "yes" });

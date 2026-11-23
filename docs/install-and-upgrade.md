@@ -95,7 +95,9 @@ Before upgrading an existing core:
 
 For rollback, stop the upgraded core first. Restore both the old installation **and its matching pre-upgrade data snapshot**, then start it. Do not merge old and new database files, restore only the catalog while leaving newer session databases, or run two versions over one data directory. Workspaces are separate from core state: restore their changes separately when required.
 
-The client registry/network export is not a substitute for this backup. See the [upstream durable changelog](https://github.com/earendil-works/pi/blob/main/packages/durable/CHANGELOG.md) for the stored-version changes and restart semantics; ignore its unreleased section when deploying stable 1.6.
+The client registry/network export is not a substitute for this backup. See the [stable upstream durable changelog](https://github.com/earendil-works/pi/blob/v1.6.0/packages/durable/CHANGELOG.md) for stored-version changes and restart semantics.
+
+Pack compatibility ranges are enforced after upgrading. An archive that excludes Pi 1.6 cannot be activated by overriding its manifest in place: obtain or rebuild a compatible archive, review it, then install and activate it. The updated Proactive Ops example preserves its existing managed-agent identities and incident data during this cutover. SDK-1 archives whose declared ranges include Pi 1.6 retain the former default document checkpoint policy and legacy tool-result format.
 
 
 ## Uninstall without deleting data

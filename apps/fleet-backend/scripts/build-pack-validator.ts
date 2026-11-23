@@ -32,7 +32,7 @@ try {
     await cp(join(backend, "prompts"), join(context, "fleet-backend/prompts"), { recursive: true, filter: includeSource });
     await mkdir(join(context, "fleet-backend/scripts"));
     await cp(join(backend, "scripts/pack-validator-runtime.ts"), join(context, "fleet-backend/scripts/pack-validator-runtime.ts"));
-    await writeFile(join(context, "Dockerfile"), `FROM node:24-bookworm-slim
+    await writeFile(join(context, "Dockerfile"), `FROM node:26.13.1-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends bash git ripgrep ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY fleet-sdk /opt/fleet/apps/fleet-sdk
 COPY fleet-backend /opt/fleet/apps/fleet-backend

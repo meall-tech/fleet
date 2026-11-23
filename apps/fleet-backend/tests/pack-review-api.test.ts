@@ -19,7 +19,7 @@ test("pending pack review is delivered once across request retry, core restart a
     await writeFile(join(source, "fleet-pack.json"), JSON.stringify({
       schemaVersion: 1, id: "review-delivery", version: "1.0.0", title: "Review delivery",
       description: "Manifest-only proposal used to exercise durable review delivery.", activation: "core", installed: true,
-      compatibility: { sdk: 1, fleetApi: { min: 1, max: 1 }, piDurable: "1.0.3" }, access: [],
+      compatibility: { sdk: 1, fleetApi: { min: 1, max: 1 }, piDurable: ">=1.6.0 <1.7.0" }, access: [],
       components: { extensions: [], tools: [], jobs: [], ui: [], triggers: [] },
     }));
     execFileSync("zip", ["-q", join(temp.work, "pack.zip"), "fleet-pack.json"], { cwd: source });

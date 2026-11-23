@@ -40,6 +40,7 @@ export async function register(host, context) {
   const release = join(host.dataDir, 'release');
   await rm(readyPath, { force: true });
   const State = defineDoc({kind:${JSON.stringify(`${id}.state`)},version:1,scope:'conversation',history:'latest',fork:'initial',initial:()=>({count:0})${docCheckpoint}});
+  const Internal = defineDoc({kind:${JSON.stringify(`${id}.internal`)},version:1,scope:'conversation',history:'latest',fork:'initial',initial:()=>({completed:0})${docCheckpoint}});
   const Hold = defineTask({name:${JSON.stringify(`${id}.hold`)},version:1,initial:()=>({phase:'wait'}),phases:{wait:async(task,runtime,ctx)=>{
     await readFile(readyPath);
     try { await readFile(release); }
@@ -49,6 +50,7 @@ export async function register(host, context) {
       return;
     }
     await runtime.commit(async(tx)=>{
+      if (${options.legacyDoc === true}) (await tx.doc(Internal,task.conversationId)).completed++;
       const run=(await tx.doc(JobRuns,task.conversationId)).items[String(task.id)];
       if (run) {run.status='completed';run.phases[0].status='done';run.updatedAt=runtime.now();}
       return {status:'terminal',outcome:{status:'completed',result:{ok:true}}};
@@ -259,6 +261,27 @@ test("draining persists both session and private service work and closes harness
     assert.ok(!selection.includes("drain-proof.a"));
     await store.packs.uninstall(fixture.manifest.id);
     assert.equal(store.packs.list().length, 0);
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+test("SDK-1 jobs recover with bundled internal document tokens omitted from panel declarations", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  const fixture = runtimeFixture("legacy-internal", { legacyDoc: true });
+  try {
+    const session = await store.create({ name: "Legacy internal state", cwd: t.work, model: faux });
+    await store.packs.install(fixture.archive);
+    await store.packs.activate(fixture.manifest.id);
+    let target = await store.resolveAgent(session.id, "main");
+    const { taskId } = await store.startJob(target.row, target.h, target.c, { job: "legacy-internal-job" });
+    await until(async () => (await target.h.getTask(taskId as TaskId, ctx))?.state.status === "sleeping", 5000, "legacy job parked");
+    await store.close();
+    store = await t.open();
+    target = await store.resolveAgent(session.id, "main");
+    await writeFile(join(t.options.dataDir, "pack-data", fixture.manifest.id, "release"), "release");
+    await until(async () => (await target.h.snapshot(JobRuns, target.c.id, ctx))?.items[String(taskId)]?.status === "completed", 5000, "legacy internal document committed after recovery");
+    const Internal = defineDoc({ kind: "legacy-internal.internal", version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ completed: 0 }), checkpointWhen: () => false });
+    assert.equal((await target.h.snapshot(Internal, target.c.id, ctx))?.completed, 1);
   } finally { await store.close(); await t.cleanup(); }
 });
 
