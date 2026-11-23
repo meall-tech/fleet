@@ -135,21 +135,38 @@ export class PackWorkflow {
   }
   async guide(): Promise<string> {
     const shipped = await readFile(join(this.adapter.codeDir, "prompts/pack-authoring.md"), "utf8");
-    const installed = this.adapter.packs.list().map(pack => ({
-      id: pack.id,
-      version: pack.version,
-      archiveSha256: pack.archiveSha256 ?? null,
-      builtIn: pack.builtIn === true,
-      sourceDirectory: pack.builtIn ? null : join(this.adapter.dataDir, "packs", pack.id),
-      components: {
-        extensions: pack.components.extensions.map(component => component.id),
-        tools: pack.components.tools.map(component => component.id),
-        jobs: pack.components.jobs.map(component => component.id),
-        ui: pack.components.ui.map(component => component.id),
-        triggers: pack.components.triggers.map(component => component.id),
-      },
+    const installed = await Promise.all(this.adapter.packs.list().map(async pack => {
+      const packageDirectory = pack.builtIn ? null : join(this.adapter.dataDir, "packs", pack.id);
+      let editableSourceDirectory: string | null = null;
+      let editableSourceDiagnostic: string | undefined;
+      if (packageDirectory) {
+        const directory = join(packageDirectory, "assets/fleet-source");
+        try {
+          const sourceManifest = JSON.parse(await readFile(join(directory, "fleet-pack.json"), "utf8"));
+          if (sourceManifest?.id === pack.id && sourceManifest?.version === pack.version) editableSourceDirectory = directory;
+          else editableSourceDiagnostic = "Editable source manifest does not match the installed pack";
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") editableSourceDiagnostic = message(error);
+        }
+      }
+      return {
+        id: pack.id,
+        version: pack.version,
+        archiveSha256: pack.archiveSha256 ?? null,
+        builtIn: pack.builtIn === true,
+        packageDirectory,
+        editableSourceDirectory,
+        ...(editableSourceDiagnostic ? { editableSourceDiagnostic } : {}),
+        components: {
+          extensions: pack.components.extensions.map(component => component.id),
+          tools: pack.components.tools.map(component => component.id),
+          jobs: pack.components.jobs.map(component => component.id),
+          ui: pack.components.ui.map(component => component.id),
+          triggers: pack.components.triggers.map(component => component.id),
+        },
+      };
     }));
-    return `Fleet backend source: ${this.adapter.codeDir}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${JSON.stringify(installed)}\nInstalled pack source directories are read-only references. You may inspect and copy files from a source directory into your agent workspace, but must never edit, delete, or write into an installed pack directory. Built-in packs have no source directory. Pack component ownership is listed by component kind above; components may only be changed by proposing an archive for their owning pack.\n\nTo update an installed pack, copy its source from the listed source directory into your workspace, retain its pack ID, increase its semver version, make the requested changes, and package the complete pack as a ZIP in your workspace. Validate it and submit it through request_pack_install; Fleet captures the current installed version and archive hash in the proposal. Never install, replace, or activate it yourself. An operator must review and approve the exact candidate archive SHA256. If the installed baseline changes before approval, ask for a new proposal.\n\n${shipped}`;
+    return `Fleet backend source: ${this.adapter.codeDir}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${JSON.stringify(installed)}\npackageDirectory contains the installed runtime; editableSourceDirectory contains its original authoring files when supplied. Both are read-only references. Copy the complete package into your workspace, then overlay the editable source files onto that workspace copy. Keep its root assets for rebuilding. Never edit, delete or write into an installed package directory. Built-in packs have no package directory. Pack component ownership is listed above.\n\nTo update an installed pack, retain its pack ID, increase its semver version, make the requested changes in your workspace copy, and package the complete pack as a ZIP. Validate it and submit it through request_pack_install; Fleet captures the installed version and archive hash in the proposal. Never approve, install, replace or activate it yourself. An operator must approve the exact candidate archive SHA256. A changed installed baseline requires a fresh proposal.\n\n${shipped}`;
   }
   list(target?: PackTarget): PackProposal[] { return structuredClone(this.ledger.proposals.filter(p => !target || p.sessionId === target.sessionId && p.agentId === target.agentId)); }
   get(id: string, target?: PackTarget): PackProposal {

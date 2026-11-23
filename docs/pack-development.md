@@ -24,7 +24,11 @@ Build it with:
 
 The builder bundles backend code into `backend/index.mjs`. Source dependencies must be available while building; the installed pack does not run `npm install`. Public engine packages already shipped with the core are available to the generic builder. Additional dependencies belong to the pack's source package.
 
-The ZIP has `fleet-pack.json` at its root, not inside another directory. Its payload contains only deliberate `backend/`, `ui/` and `assets/` outputs. Do not include credentials, `.env`, private repositories, `node_modules` or unrelated build files.
+The ZIP has `fleet-pack.json` at its root, not inside another directory. It includes runtime outputs and an editable snapshot under reserved `assets/fleet-source/`. This contains the manifest, backend source and tests, pack-local runtime inputs, declared browser entry, and optional `package.json`, `package-lock.json` and `tsconfig.json`. It excludes dependencies, Git metadata, credentials and unrelated directories. Review source and package metadata for embedded secrets before sharing.
+
+To modify an installed pack, copy its complete installed directory into a workspace, then overlay the contents of `assets/fleet-source/` onto that copy. This restores TypeScript while keeping the root runtime assets. Edit the source, increase the pack release version, build, test and request a reviewed update. The builder regenerates the snapshot; it does not recursively include old snapshots. SDK import paths and development dependencies may need adjustment on another machine.
+
+The authoring guide reports `packageDirectory` and `editableSourceDirectory` separately. Older archives may lack editable sources. Recover their original authoring workspace if available; otherwise inspect the shipped JavaScript and validate changes rather than assuming a bundle cannot be modified.
 
 ## Declare compatibility and capabilities
 
