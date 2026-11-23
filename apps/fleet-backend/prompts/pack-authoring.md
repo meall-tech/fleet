@@ -147,7 +147,7 @@ async function startInvestigation(panel, issueNumber, actionId) {
 }
 ```
 
-The job ID must match your manifest/runtime definition, and `issue` must be declared in its `inputs` as `{name:"issue",type:"integer",description:"GitHub issue number",default:1,min:1}`. Generate an action ID with `crypto.randomUUID()` for a new click intent, retain it for retries of that same request, and never reuse it for changed arguments. The hub forwards the header. The HTTP replay cache stores successful responses and can be pruned; it is not an atomic forever receipt across a crash between task admission and response storage. Keep durable per-issue/action receipts when stronger deduplication is required.
+The job ID must match your manifest/runtime definition, and `issue` must be declared in its `inputs` as `{name:"issue",type:"integer",description:"GitHub issue number",default:1,min:1}`. Generate a cryptographically random action key for a new click intent, retain it for retries of that same request, and never reuse it for changed arguments. `crypto.getRandomValues(new Uint8Array(16))` works on plain-HTTP remote origins too; `crypto.randomUUID()` requires a secure context. The hub forwards the header. The HTTP replay cache stores successful responses and can be pruned; it is not an atomic forever receipt across a crash between task admission and response storage. Keep durable per-issue/action receipts when stronger deduplication is required.
 
 Poll/read standard `demo.job-runs` state for progress, or use Fleet's normal Tasks/chat controls. Return a meaningful result and `childConversationId` through `JobRuns`; do not mark the button successful merely because it was clicked.
 
