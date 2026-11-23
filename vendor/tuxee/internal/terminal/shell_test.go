@@ -137,7 +137,7 @@ func TestPromptLengthsAndLiteralNames(t *testing.T) {
 				}
 				cmd := exec.Command(shell, args...)
 				cmd.Dir = home
-				cmd.Env = append(os.Environ(), "HOME="+home, "NO_COLOR=1", "TERM=xterm", "VIRTUAL_ENV=/tmp/"+environment, "CONDA_PREFIX=")
+				cmd.Env = append(os.Environ(), "HOME="+home, "NO_COLOR=1", "TERM=xterm", "LC_ALL=C.UTF-8", "VIRTUAL_ENV=/tmp/"+environment, "CONDA_PREFIX=")
 				data, err := cmd.Output()
 				if err != nil {
 					t.Fatalf("render failed: %v", err)

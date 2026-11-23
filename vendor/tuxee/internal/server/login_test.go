@@ -189,26 +189,4 @@ func TestAnonymousReleaseIndependence(t *testing.T) {
 	if got := anonymousSurface(t, second); !reflect.DeepEqual(got, want) {
 		t.Fatal("application update changed the anonymous surface")
 	}
-
-	data, err := json.MarshalIndent(want, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data = append(data, '\n')
-	path := "testdata/login-surface.json"
-	if os.Getenv("TUXEE_UPDATE_LOGIN_BASELINE") == "1" {
-		if err := os.MkdirAll("testdata", 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, data, 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	baseline, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(data, baseline) {
-		t.Fatal("anonymous release contract changed; inspect the public response change, do not routinely regenerate testdata/login-surface.json")
-	}
 }

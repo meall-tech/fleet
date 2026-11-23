@@ -24,6 +24,9 @@ node_modules/
 **/test-results/
 coverage/
 
+# Standalone reference demo build (not a product distribution artifact)
+/apps/proactive-dpi-demo/apps/proactive-dpi-fe/dist/
+
 # Editor and operating-system files
 .DS_Store
 Thumbs.db

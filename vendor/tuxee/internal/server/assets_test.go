@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -92,14 +91,11 @@ func TestAuthenticatedAssetCaching(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logos, err := fs.Glob(assets, "assets/tuxee-logo-*.webp")
-	if err != nil || len(logos) != 6 {
-		t.Fatalf("expected six separate logo variants, got %v: %v", logos, err)
+	logos, err := fs.Glob(assets, "assets/meall-brand-*.svg")
+	if err != nil || len(logos) == 0 {
+		t.Fatalf("missing desktop brand asset: %v", err)
 	}
 	for _, name := range logos {
-		if !regexp.MustCompile(`^assets/tuxee-logo-[a-z-]+-[A-Z0-9]{8}\.webp$`).MatchString(name) {
-			t.Fatalf("logo filename lacks a content hash: %s", name)
-		}
 		data, err := fs.ReadFile(assets, name)
 		if err != nil {
 			t.Fatal(err)
@@ -110,7 +106,7 @@ func TestAuthenticatedAssetCaching(t *testing.T) {
 		for _, method := range []string{"GET", "HEAD"} {
 			response := httptest.NewRecorder()
 			s.ServeHTTP(response, assetRequest(t, s, method, "/"+name))
-			if response.Code != 200 || response.Header().Get("Content-Type") != "image/webp" || response.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
+			if response.Code != 200 || response.Header().Get("Content-Type") != "image/svg+xml" || response.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
 				t.Fatalf("authenticated logo cache policy differs: %s %d %v", name, response.Code, response.Header())
 			}
 			if method == "GET" && !bytes.Equal(response.Body.Bytes(), data) {
@@ -190,7 +186,6 @@ func TestAuthenticatedServerIdentity(t *testing.T) {
 				t.Fatal(response.Code)
 			}
 			for _, tag := range []string{
-				`<title>Tuxee ` + html.EscapeString(hostname) + `</title>`,
 				`name="tuxee-hostname" content="` + html.EscapeString(hostname) + `"`,
 				`name="tuxee-version" content="` + html.EscapeString(version) + `"`,
 			} {

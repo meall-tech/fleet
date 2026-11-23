@@ -482,6 +482,9 @@ func (b *trashBin) remove(name string) error {
 }
 
 func (b *trashBin) empty(ctx context.Context) error {
+	if _, err := b.files.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
 	for {
 		entries, err := b.files.ReadDir(128)
 		if err != nil && !errors.Is(err, io.EOF) {
