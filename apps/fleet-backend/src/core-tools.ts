@@ -375,13 +375,14 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
     parameters: obj({ task: str() }),
     replay: "safe",
     execute: async (args, api, ctx) => {
+      const parent = await api.agent(ctx);
       const id = await api.commit(async (tx) => {
         const found = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
         if (found) return found.id;
         const child = await tx.createConversation({
           ownership: { kind: "task", taskId: api.taskId },
         });
-        await configure(tx, child.id, { tools: { remove: [subagent] } });
+        await configure(tx, child.id, { tools: parent.tools.filter((tool) => tool.name !== subagent.name) });
         return child.id;
       }, ctx);
       await api.details({ conversationId: id }, ctx);

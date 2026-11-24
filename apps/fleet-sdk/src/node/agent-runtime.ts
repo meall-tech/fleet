@@ -77,6 +77,7 @@ export async function startSubagent<I, S, R, H extends object>(
   if (!options.key || !options.prompt) throw new TypeError("Subagent key and prompt must be non-empty");
   const signature = normalized(options);
   const requestId = requestIdFor(runtime.taskId, options.key);
+  const parent = await runtime.agent(context);
   let conversationId!: ConversationId;
   await runtime.commit(async (tx) => {
     const receipt = await tx.doc(SubagentReceipts, runtime.taskId, options.key, null);
@@ -88,15 +89,15 @@ export async function startSubagent<I, S, R, H extends object>(
     }
     const child = await tx.createConversation({ ownership: { kind: "task", taskId: runtime.taskId } });
     conversationId = child.id;
-    const delegation = options.allowDelegation ? undefined
-      : runtime.registry.tools().find(({ tool }) => tool.name === "subagent")?.tool;
     const change: AgentChange = {
       ...(options.agent?.cwd === undefined ? {} : { cwd: options.agent.cwd }),
       ...(options.agent?.model === undefined ? {} : { model: options.agent.model }),
       ...(options.agent?.thinkingLevel === undefined ? {} : { thinkingLevel: options.agent.thinkingLevel }),
       ...(options.agent?.instructions === undefined ? {} : { instructions: options.agent.instructions }),
       ...(options.agent?.maxTurns === undefined ? {} : { maxTurns: options.agent.maxTurns }),
-      ...(delegation ? { tools: { remove: [delegation] } } : {}),
+      // A remove-only override resets inherited exclusions in native configure().
+      // Snapshot the parent's effective allowlist; never re-offer a denied writer.
+      tools: parent.tools.filter((tool) => options.allowDelegation || tool.name !== "subagent"),
     };
     if (Object.keys(change).length) await configure(tx, child.id, change);
     receipt.signature = signature;

@@ -214,7 +214,7 @@ if (result.status !== "done") {
 
 These lines belong inside an implemented task, not an HTTP handler or lifecycle hook. Register the task and maintain its standard `JobRuns` record as described above. Set `childConversationId` on that record to link the worker to the job.
 
-The helper stores the child identity durably and deduplicates its first input. A key is local to one owning task. Different keys allow multiple children; a changed prompt/configuration under an existing key is an error. Children inherit the effective parent model, workspace and tool restrictions. Recursive delegation is disabled by default; enable it explicitly with `allowDelegation: true` only when the workflow needs it.
+The helper stores the child identity durably and deduplicates its first input. A key is local to one owning task. Different keys allow multiple children; a changed prompt/configuration under an existing key is an error. Children inherit the effective parent model and workspace, with an explicit snapshot of its allowed tools at creation. Disabling delegation must not accidentally re-enable denied writers. Later tool grants need an explicit configuration change. Recursive delegation is disabled by default; `allowDelegation: true` retains it only when the parent already has that tool.
 
 Keep the parent task alive while it owns a worker. Do not treat a started submission as a finished answer. An aborted wait does not mean the underlying work succeeded; inspect its actual done/unanswered outcome. Restart recovery reuses the stored identities rather than launching replacements.
 

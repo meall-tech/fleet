@@ -11,10 +11,9 @@ const JobNotices = defineDoc<{ entries: Record<string, number> }>({
 });
 
 /** Context only: appending a result must not launch another paid model turn. */
-async function notifyJobResult(tx: Tx, conversationId: ConversationId, run: JobRun, retained: Readonly<Record<string, JobRun>>) {
-  const notices = await tx.doc(JobNotices, conversationId);
-  for (const id of Object.keys(notices.entries)) if (!retained[id]) delete notices.entries[id];
-  if (notices.entries[String(run.id)] !== undefined) return;
+type JobNotice = { conversationId: ConversationId; run: JobRun; receipts: Record<string, number> };
+async function notifyJobResult(tx: Tx, { conversationId, run, receipts }: JobNotice) {
+  if (receipts[String(run.id)] !== undefined) return;
   const result = {
     taskId: run.id, job: run.job, title: run.title, run: run.run, status: run.status, input: run.input,
     ...(run.childConversationId === undefined ? {} : { childConversationId: run.childConversationId }),
@@ -26,7 +25,7 @@ async function notifyJobResult(tx: Tx, conversationId: ConversationId, run: JobR
     kind: "fleet.job-result", data: { taskId: run.id, text: `${run.title} run #${run.run}: ${run.status}.${run.childConversationId === undefined ? "" : ` Worker #${run.childConversationId}.`}` },
     model: [{ role: "user", content: text, timestamp: run.endedAt ?? run.updatedAt }],
   });
-  notices.entries[String(run.id)] = entry.id as number;
+  receipts[String(run.id)] = entry.id as number;
 }
 
 /** Keep pack-authored detail, but never let a settled engine task leave a live card behind. */
@@ -80,17 +79,22 @@ export function reconcileJobRun(run: JobRun, outcome: TaskOutcome<JsonValue>, no
   return changed;
 }
 
-async function reconcileConversation(tx: Tx, conversationId: ConversationId, now: number, ids?: ReadonlySet<TaskId>) {
+async function reconcileConversation(tx: Tx, conversationId: ConversationId, now: number, ids?: ReadonlySet<TaskId>): Promise<JobNotice[]> {
   const doc = await tx.doc(JobRuns, conversationId);
+  if (!Object.keys(doc.items).length) return [];
+  const receipts = (await tx.doc(JobNotices, conversationId)).entries;
+  for (const id of Object.keys(receipts)) if (!doc.items[id]) delete receipts[id];
+  const notices: JobNotice[] = [];
   for (const key of ids ?? Object.keys(doc.items)) {
     const run = doc.items[String(key)];
     if (!run) continue;
     const task = await tx.task(run.id as TaskId);
     if (task?.conversationId === conversationId && task.state.status === "terminal") {
       reconcileJobRun(run, task.state.outcome, now);
-      await notifyJobResult(tx, conversationId, run, doc.items);
+      if (receipts[String(run.id)] === undefined) notices.push({ conversationId, run, receipts });
     }
   }
+  return notices;
 }
 
 /** Reconcile historical receipts before recovery, then react only to terminal task publications (not our own writes). */
@@ -117,7 +121,10 @@ export async function observeJobRuns(harness: Harness, context: Context): Promis
             pending = new Map();
             const now = Date.now();
             await harness.commit(async (tx) => {
-              for (const [conversationId, ids] of batch) await reconcileConversation(tx, conversationId, now, ids);
+              const notices: JobNotice[] = [];
+              for (const [conversationId, ids] of batch) notices.push(...await reconcileConversation(tx, conversationId, now, ids));
+              // Native Tx forbids table reads after appendEntry: collect the entire batch first.
+              for (const notice of notices) await notifyJobResult(tx, notice);
             }, context);
           }
         } catch (error) {
@@ -131,12 +138,14 @@ export async function observeJobRuns(harness: Harness, context: Context): Promis
   try {
     const now = Date.now();
     await harness.commit(async (tx) => {
+      const notices: JobNotice[] = [];
       let page = await tx.scanConversations({}, 1000);
       for (;;) {
-        for (const conversation of page.items) await reconcileConversation(tx, conversation.id, now);
+        for (const conversation of page.items) notices.push(...await reconcileConversation(tx, conversation.id, now));
         if (!page.next) break;
         page = await tx.scanConversations({}, 1000, page.next);
       }
+      for (const notice of notices) await notifyJobResult(tx, notice);
     }, context);
   } catch (error) { unsubscribe(); throw error; }
   return () => { stopped = true; pending.clear(); unsubscribe(); };

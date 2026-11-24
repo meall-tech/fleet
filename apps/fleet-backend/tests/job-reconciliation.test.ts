@@ -150,6 +150,12 @@ test("real contributed uncaught errors and aborts settle cards, including stale 
     const historic = await store.startJob(target.row, target.h, target.c, { job: "job-outcomes" });
     await target.h.waitForTask(historic.taskId as TaskId, ctx);
     assert.equal((await run(historic.taskId)).status, "running");
+    const secondHistoric = await store.startJob(target.row, target.h, target.c, { job: "job-outcomes" });
+    await target.h.waitForTask(secondHistoric.taskId as TaskId, ctx);
+    const otherAgent = await store.createAgent(target.row, { name: "Other worker" });
+    const other = await store.resolveAgent(session.id, String(otherAgent.id));
+    const otherHistoric = await store.startJob(other.row, other.h, other.c, { job: "job-outcomes" });
+    await other.h.waitForTask(otherHistoric.taskId as TaskId, ctx);
     await store.close();
     store = await t.open();
     target = await store.resolveAgent(session.id, "main");
@@ -159,6 +165,9 @@ test("real contributed uncaught errors and aborts settle cards, including stale 
     assert.deepEqual(repaired.phases.map((phase) => phase.status), ["failed", "skipped"]);
     const notices = async () => (await store.activeEntries(target.c)).filter((entry) => entry.kind === "fleet.job-result" && (entry.data as { taskId: number }).taskId === historic.taskId);
     assert.equal((await notices()).length, 1, "startup backfills historical job context");
+    assert.equal((await store.activeEntries(target.c)).filter((entry) => entry.kind === "fleet.job-result" && [historic.taskId, secondHistoric.taskId].includes((entry.data as { taskId: number }).taskId)).length, 2, "multiple historical jobs backfill in one native transaction");
+    const restoredOther = await store.resolveAgent(session.id, String(otherAgent.id));
+    assert.equal((await store.activeEntries(restoredOther.c)).filter((entry) => entry.kind === "fleet.job-result").length, 1, "multiple conversations backfill without reading tables after appendEntry");
     assert.equal((await target.h.getTask(historic.taskId as TaskId, ctx))?.state.status, "terminal");
     const settled = structuredClone(repaired);
     await store.close();
