@@ -113,6 +113,10 @@ The helper atomically records a task-owned child under a stable key, then submit
 
 Workers inherit the effective parent configuration and tools; serialized overrides accept `cwd`, `model`, `thinkingLevel`, `instructions` and `maxTurns`, not tool/extension escalation. `allowDelegation: true` explicitly permits recursive delegation when the parent's tools allow it; otherwise `subagent` is removed. A worker does not become the canonical owner of its parent's managed role. Use `ensureAgent` and a declared role extension when the workflow needs a canonical named actor.
 
+Keep one-shot task scope in the initial `prompt`, not in permanently prohibitive `agent.instructions`. A worker may be opened in the normal chat and receive a later authorized implementation request. If a temporary role must use persistent instructions, release only that exact pack-owned role atomically when the job settles; preserve inherited/operator instructions and actual tool/read-only policies. Do not change an admitted worker's creation specification on replay: its key binds the original prompt/configuration.
+
+Save the complete worker answer in the job result/checkpoint, not only a comment/download URL, and set `childConversationId`. Fleet appends one model-visible completion notice without starting inference; Main can use `check_durable_job`, `list_agents`, and `search_history {agent_id}` to read the worker and its follow-ups. Full history entries are paginated with `text_offset`/`next_text_offset`; artifact links stay discoverable and `read_artifact {agent_id,uri}` reads the worker's published text in the same session. These tools do not expose another session or private service harness.
+
 The handle contains `key`, `ownerTaskId`, `conversationId`, `submissionId`, `requestId` and `prompt`. Waiting reports the actual `done`/`unanswered` status plus `text`/`reason`; do not convert failure/abort into a successful summary. Runtime cancellation ends that invocation; parent abort propagates through native task ownership. Do not stash invocation-bound conversation handles in globals or detach background promises.
 
 ### Independent sessions

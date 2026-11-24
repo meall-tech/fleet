@@ -12,6 +12,8 @@ export interface HistoryQuery {
   tool?: string;
   /** One entry by number, returned in full. */
   entry?: number;
+  /** Character offset into a single full entry. */
+  text_offset?: number;
   kind?: HistoryKind;
   from_entry?: number;
   to_entry?: number;
@@ -28,6 +30,9 @@ export interface HistoryHit {
   context: HistoryContext;
   tools?: string[];
   text: string;
+  text_offset?: number;
+  text_length?: number;
+  next_text_offset?: number | null;
 }
 
 export interface HistoryPage {
@@ -83,6 +88,17 @@ function parse(entry: WireEntry): Parsed | undefined {
       text: results.map((r) => `${r.toolName}${r.isError ? " (error)" : ""}: ${messageText(r)}`).join("\n").trim(),
     };
   }
+  if (entry.kind === "fleet.artifact") {
+    const data = entry.data as { text?: string; artifact?: { id?: string; name?: string; mimeType?: string } } | undefined;
+    if (data?.artifact?.id) return {
+      id: entry.id, kind: "event", tools: [],
+      text: [`Artifact: ${data.artifact.name ?? data.artifact.id}`, `URI: fleet-artifact:${data.artifact.id}`, data.artifact.mimeType, data.text].filter(Boolean).join("\n"),
+    };
+  }
+  if (entry.kind === "fleet.pack-review") {
+    const data = entry.data as { proposalId?: string } | undefined;
+    if (data?.proposalId) return { id: entry.id, kind: "event", tools: [], text: `Pack review proposal: ${data.proposalId}. Read its current status with pack_status.` };
+  }
   const data = entry.data as { text?: unknown } | undefined;
   const note = messages.map(messageText).join("\n");
   const title =
@@ -121,13 +137,17 @@ export function searchHistory(
       : marks.lastReset !== undefined && id < marks.lastReset
         ? "before reset"
         : "compacted";
-  const hit = (p: Parsed, terms: string[], full: boolean): HistoryHit => ({
-    entry: p.id,
-    kind: p.kind,
-    context: context(p.id),
-    ...(p.tools.length ? { tools: p.tools } : {}),
-    text: full ? clip(p.text, FULL) : snippet(p.text, terms),
-  });
+  const hit = (p: Parsed, terms: string[], full: boolean): HistoryHit => {
+    const start = Math.max(0, Math.trunc(q.text_offset ?? 0));
+    return {
+      entry: p.id,
+      kind: p.kind,
+      context: context(p.id),
+      ...(p.tools.length ? { tools: p.tools } : {}),
+      text: full ? p.text.slice(start, start + FULL) : snippet(p.text, terms),
+      ...(full ? { text_offset: start, text_length: p.text.length, next_text_offset: start + FULL < p.text.length ? start + FULL : null } : {}),
+    };
+  };
   const page = (results: HistoryHit[], total: number): HistoryPage => ({
     total,
     offset,

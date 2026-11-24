@@ -218,6 +218,10 @@ The helper stores the child identity durably and deduplicates its first input. A
 
 Keep the parent task alive while it owns a worker. Do not treat a started submission as a finished answer. An aborted wait does not mean the underlying work succeeded; inspect its actual done/unanswered outcome. Restart recovery reuses the stored identities rather than launching replacements.
 
+An investigation brief is not a permanent agent policy. Put one-run constraints in the worker's initial `prompt`; later operator messages can request implementation in that same conversation. Avoid persistent instructions such as “never edit” for a temporary investigation. If your pack already uses a temporary persistent role, restore only its own unchanged role when the job settles, without lifting inherited tools/read-only restrictions or replacing custom operator instructions. Keep the original creation options stable for pending runs: changing them under the same helper key breaks replay validation.
+
+Store the worker's actual answer in the job result/checkpoint and set `childConversationId`. Fleet publishes one model-context completion notice, not an automatic follow-up turn. Parent agents can inspect `check_durable_job`, discover conversations with `list_agents`, and read a worker using `search_history {agent_id}`. Full entries have `next_text_offset`; published text files can be read with `read_artifact {agent_id,uri}`. These read tools stay within the current session.
+
 #### Persistent named agents
 
 `session.ensureAgent({key,name,agent,policy:{derivedAgent:"detach"}}, context)` returns `{summary,conversation}`. Use a stable issue/role key, then submit with a stable `requestId`. Return `summary.id` to the panel and navigate to that ordinary agent instead of rendering another chat inside the panel.

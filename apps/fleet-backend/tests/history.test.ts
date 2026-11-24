@@ -84,3 +84,30 @@ test("search_history: words, contexts, tools, entry numbers, kinds and paging", 
   assert.equal(last.next_offset, null);
   assert.equal(searchHistory(entries, { limit: 500 }, marks).limit, 50);
 });
+
+test("published artifact URIs and proposal identities remain discoverable to agents", () => {
+  const artifact: WireEntry = {
+    id: 20, conversationId: 1, kind: "fleet.artifact",
+    data: { text: "Investigation evidence", artifact: { id: "abc123", name: "report.json", mimeType: "application/json" } },
+  };
+  const proposal: WireEntry = { id: 21, conversationId: 1, kind: "fleet.pack-review", data: { proposalId: "review-123" } };
+  assert.match(searchHistory([artifact], { query: "Investigation" }, {}).results[0].text, /fleet-artifact:abc123/);
+  assert.match(searchHistory([proposal], { entry: 21 }, {}).results[0].text, /review-123/);
+});
+
+test("full entry reads paginate long worker output without silently losing its tail", () => {
+  const text = "a".repeat(9000) + "Critical diagnosis at the end";
+  const source = [result(30, "read", text)];
+  let offset = 0, reconstructed = "";
+  for (;;) {
+    const hit = searchHistory(source, { entry: 30, text_offset: offset }, {}).results[0];
+    assert.equal(hit.text_offset, offset);
+    reconstructed += hit.text;
+    if (hit.next_text_offset === null) {
+      assert.equal(reconstructed.length, hit.text_length);
+      break;
+    }
+    offset = hit.next_text_offset!;
+  }
+  assert.equal(reconstructed, `read: ${text}`);
+});

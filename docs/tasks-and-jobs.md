@@ -64,12 +64,18 @@ Direct starts create a transcript marker and a conversation-owned background run
 
 A chat answer saying a job was started is not the final workflow result. Use `check_durable_job {task_id}` or its document to inspect completion.
 
+When a job settles, Fleet saves a short result notice in the originating conversation's model context. This does **not** start a model turn. The next time you speak to Main, it can see the run ID, inputs, outcome and worker ID. Restart recovery backfills missing notices without duplicating them.
+
+For a worker investigation, ask Main to inspect the run. `check_durable_job` returns the full result and `childConversationId`; `search_history {agent_id: CHILD_ID}` reads that worker's stored conversation, including your later follow-ups. Main should not need you to paste the issue or worker answer again.
+
 ### Core tools
 
 - `list_durable_jobs`: definitions, phases, defaults/limits, approval requirements, result paths and recent run IDs.
 - `run_durable_job` / `check_durable_job`: start and inspect workflows. Check accepts `task_id`, `job` for its latest run, or neither for recent runs.
 - `read_state` / `update_state`: shared App State. [State details](agents-and-sessions.md#app-state-is-device-wide).
-- `search_history`: query stored history, including before reset/compaction; up to 10000 scanned entries.
+- `search_history`: stored history, including before reset/compaction; `agent_id` selects another conversation in this session. Up to 10000 entries are scanned, with `history_truncated` if more exist. Full entry reads use `entry` and `text_offset`, following `next_text_offset`.
+- `list_agents`: paginated conversation IDs and parent/worker ownership in this session.
+- `read_artifact`: read a published text report; optional `agent_id` selects its owner in this session. Follow `nextOffset` for byte pagination.
 - `start_session`: independent session on this device, with a stable tool-call receipt and optional deduplicated first prompt. Relative cwd uses the calling agent's cwd.
 - `subagent`: child conversation owned by the delegating tool task.
 - `handoff`: fresh model context with a note; stored transcript remains.

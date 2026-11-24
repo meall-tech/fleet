@@ -126,6 +126,10 @@ test("real contributed uncaught errors and aborts settle cards, including stale 
     assert.equal(receipt.state.outcome.status, "faulted");
     await until(async () => (await run(thrown.taskId)).status === "failed", 5000, "uncaught failure card");
     const failed = (await store.agentDoc(target.h, target.c, JOB_RUNS_DOC) as JobRunsDoc).items[String(thrown.taskId)];
+    await until(async () => (await store.activeEntries(target.c)).some((entry) => entry.kind === "fleet.job-result" && (entry.data as { taskId: number }).taskId === thrown.taskId), 5000, "model-visible failure notice");
+    const notice = (await store.activeEntries(target.c)).find((entry) => entry.kind === "fleet.job-result" && (entry.data as { taskId: number }).taskId === thrown.taskId)!;
+    assert.match(JSON.stringify(notice.model), /paths.*undefined/);
+    assert.equal((await store.agents(target.row))[0].busy, false, "a completion notice does not start inference");
     assert.match(failed.error!, /paths\[0\].*undefined/);
     assert.equal(failed.phase, "scan");
     assert.deepEqual(failed.phases.map((phase) => phase.status), ["failed", "skipped"]);
@@ -153,11 +157,14 @@ test("real contributed uncaught errors and aborts settle cards, including stale 
     assert.equal(repaired.status, "failed", "startup repairs terminal receipts before returning the session");
     assert.match(repaired.error!, /paths\[0\].*undefined/);
     assert.deepEqual(repaired.phases.map((phase) => phase.status), ["failed", "skipped"]);
+    const notices = async () => (await store.activeEntries(target.c)).filter((entry) => entry.kind === "fleet.job-result" && (entry.data as { taskId: number }).taskId === historic.taskId);
+    assert.equal((await notices()).length, 1, "startup backfills historical job context");
     assert.equal((await target.h.getTask(historic.taskId as TaskId, ctx))?.state.status, "terminal");
     const settled = structuredClone(repaired);
     await store.close();
     store = await t.open();
     target = await store.resolveAgent(session.id, "main");
     assert.deepEqual(await run(historic.taskId), settled, "repeated startup does not rewrite settled history");
+    assert.equal((await notices()).length, 1, "repeated startup cannot duplicate result notices");
   } finally { await store.close(); await t.cleanup(); }
 });
