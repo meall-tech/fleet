@@ -469,6 +469,9 @@ const urlDriver: Driver = {
     await waitOnline(d, ctx);
   },
 };
+// URL attachment registers and verifies an existing core; it has no install path.
+urlDriver.attach = urlDriver.up;
+
 const dockerName = (d: NetDevice) => `meall-fleet-${d.id}`;
 const dockerImage = (d: NetDevice) => `meall-fleet-sandbox:${d.id}`;
 const dockerDataVolume = (d: NetDevice) => `meall-fleet-${d.id}-data`;
@@ -583,3 +586,15 @@ export const drivers: Record<DeviceKind, Driver> = {
 
 export const defaultHome = () => homedir();
 export { q };
+
+/** Run an explicit add intent without falling back from attachment to installation. */
+export async function runDeviceAdd(
+  device: NetDevice,
+  intent: "attach" | "provision",
+  ctx: DriverContext,
+): Promise<void> {
+  const run = intent === "attach" ? drivers[device.kind].attach
+    : device.kind === "url" ? undefined : drivers[device.kind].up;
+  if (!run) throw Error(`${device.kind} does not support ${intent}`);
+  await run(device, ctx);
+}

@@ -5,7 +5,7 @@ import { stringify } from "yaml";
 import { parseNetworkConfig, loadNetworkConfig, tryLoadNetworkConfig, syncConfigToRegistry, DEFAULT_START_DIR } from "../src/node/config.js";
 import { readNetworkDocument, writeNetworkDocument } from "../src/node/config-file.js";
 import { NetworkRegistry } from "../src/node/registry.js";
-import { drivers } from "../src/node/drivers.js";
+import { drivers, runDeviceAdd } from "../src/node/drivers.js";
 import { readHidden } from "../src/node/secret-prompt.js";
 import { run, SSH_OPTS } from "../src/node/ops.js";
 
@@ -140,20 +140,17 @@ async function add(id: string, type: string, parsed: ParsedArgs) {
   const backup = writeNetworkDocument(file, next);
   const registry = new NetworkRegistry();
   try {
-    const driver = drivers[device.kind];
     syncConfigToRegistry(config, registry);
+    let args: string[] = [];
     if (type === "url") {
       const tokenFile = parsed.values.get("token-file");
       const token = tokenFile || (device.tokenEnv && process.env[device.tokenEnv])
         ? undefined
         : await readHidden(`Token for ${id} (hidden input): `);
       if (token) registry.setToken(id, token.trim());
-      await driver.up!(device, { config, registry, args: tokenFile ? ["--token-file", callerPath(tokenFile)] : [], log: console.log });
-    } else if (attach) {
-      await driver.attach!(device, { config, registry, args: [], log: console.log });
-    } else {
-      await driver.up!(device, { config, registry, args: [], log: console.log });
+      if (tokenFile) args = ["--token-file", callerPath(tokenFile)];
     }
+    await runDeviceAdd(device, attach ? "attach" : "provision", { config, registry, args, log: console.log });
     console.log(`Added ${id} (${device.kind}); ${attach ? "existing core attached" : "core installed"} and online.`);
   } catch (error) {
     console.error(`Device definition saved in ${file}, but attach/install failed. Retry with: ./fleet device start ${id}`);
