@@ -4,6 +4,8 @@ Use `fleet-proactive-ops` to explore mock logs, investigate an incident in an is
 
 The example includes a backend module, a dashboard, a transcript review card, and a mock repository template. Its source is `packs/proactive-ops/`; the builder is `apps/fleet-backend/scripts/build-proactive-pack.ts`.
 
+It is **not installed by default**. The source is included as a complete advanced example; installing or updating Fleet core does not automatically install or upgrade this archive. Version 1.1.1 targets Pi Durable 1.6. An older installed pack pinned to 1.0.3 must be replaced with this build, not made compatible by editing its manifest.
+
 ## Build and explicitly install
 
 ### 1. Prepare a disposable core
