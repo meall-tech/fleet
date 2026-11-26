@@ -94,6 +94,20 @@ The token command creates/reuses the configured env-file token and **prints it**
 
 An installed core may already occupy port 4780 or own the same data directory. Use a separate `FLEET_HOME` and port for an independent development instance; do not run two backends over one core's state. See [configuration](configuration.md) and [core/API](core-api.md).
 
+## Disposable local core for end-to-end checks
+
+`scripts/e2e-local-core.mjs` runs a throwaway core on a free port with its own temporary `FLEET_HOME`, data directory and workspace, then deletes that state. It needs no Docker, no provider credentials and no GitHub access:
+
+```sh
+node scripts/e2e-local-core.mjs --pack .fleet/github-issues/dist/fleet-project-github-issues-1.1.1.zip
+node scripts/e2e-local-core.mjs --pack <zip> --job github-issue-create --fixture receipt
+node scripts/e2e-local-core.mjs --pack <zip> --job github-issue-implement --git-fixture --issue 5
+```
+
+A run installs the exact archive (asserting its SHA256), activates it, creates sessions before and after activation, executes the requested job, restarts the core to check session and activation recovery, deactivates it, restarts again while drained, and shuts down cleanly. `gh` is replaced by a fixture stub and `git` transfers are redirected to a local bare repository, so no external write can leave the machine. Add `--keep` to inspect the temporary state or `--debug` to print job and worker entries.
+
+This complements rather than replaces the Docker-isolated validator: it exercises real job bodies, phases and restart behaviour, while candidate code still runs with the developer's privileges. The browser pack, Docker devices, the Tuxee desktop and the validator's separate identity remain Docker-only checks.
+
 ## Run clients during development
 
 In separate terminals from the repository root:
