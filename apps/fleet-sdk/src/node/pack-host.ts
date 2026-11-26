@@ -8,6 +8,7 @@ import type { ArtifactMetadata } from "../artifacts.js";
 import type { JobDef, JobInputValue } from "../jobs.js";
 import type { FleetPackManifest } from "../packs.js";
 
+import type { OperatorInputSpec } from "../operator-input.js";
 export type Dispose = () => void | Promise<void>;
 export type ManagedAgentPolicy = {
   lockCwd?: boolean;
@@ -79,5 +80,6 @@ export interface PackHost {
   durable: { open(key: string, options: { cwd: string; extensions: Extension[]; tasks?: AnyTask[]; model?: ModelRef; legacyPath?: string }, context: Context): Promise<Harness> };
   events: { notify(): void; subscribe(listener: () => void): Dispose };
   artifacts: { publish(input: { sessionId: string; agentId: string; path?: string; bytes?: Uint8Array; name?: string; caption?: string; receiptKey: string }, context: Context): Promise<ArtifactMetadata> };
+  inputs?: { ask(spec: OperatorInputSpec, context: Context): Promise<string> };
 }
 export interface FleetPackModule { register(host: PackHost, context: Context): Promise<PackRuntime> }

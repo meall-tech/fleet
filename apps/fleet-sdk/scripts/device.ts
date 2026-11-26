@@ -1,11 +1,12 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { stringify } from "yaml";
 import { parseNetworkConfig, loadNetworkConfig, tryLoadNetworkConfig, syncConfigToRegistry, DEFAULT_START_DIR } from "../src/node/config.js";
-import { readNetworkDocument, writeNetworkDocument } from "../src/node/config-file.js";
+import { detachNetworkDevice, readNetworkDocument, withNetworkMutation, writeNetworkDocument } from "../src/node/config-file.js";
 import { NetworkRegistry } from "../src/node/registry.js";
-import { drivers } from "../src/node/drivers.js";
+import { desktopSecretPath } from "../src/node/docker-device.js";
+import { drivers, runDeviceAdd } from "../src/node/drivers.js";
 import { readHidden } from "../src/node/secret-prompt.js";
 import { run, SSH_OPTS } from "../src/node/ops.js";
 
@@ -140,20 +141,17 @@ async function add(id: string, type: string, parsed: ParsedArgs) {
   const backup = writeNetworkDocument(file, next);
   const registry = new NetworkRegistry();
   try {
-    const driver = drivers[device.kind];
     syncConfigToRegistry(config, registry);
+    let args: string[] = [];
     if (type === "url") {
       const tokenFile = parsed.values.get("token-file");
       const token = tokenFile || (device.tokenEnv && process.env[device.tokenEnv])
         ? undefined
         : await readHidden(`Token for ${id} (hidden input): `);
       if (token) registry.setToken(id, token.trim());
-      await driver.up!(device, { config, registry, args: tokenFile ? ["--token-file", callerPath(tokenFile)] : [], log: console.log });
-    } else if (attach) {
-      await driver.attach!(device, { config, registry, args: [], log: console.log });
-    } else {
-      await driver.up!(device, { config, registry, args: [], log: console.log });
+      if (tokenFile) args = ["--token-file", callerPath(tokenFile)];
     }
+    await runDeviceAdd(device, attach ? "attach" : "provision", { config, registry, args, log: console.log });
     console.log(`Added ${id} (${device.kind}); ${attach ? "existing core attached" : "core installed"} and online.`);
   } catch (error) {
     console.error(`Device definition saved in ${file}, but attach/install failed. Retry with: ./fleet device start ${id}`);
@@ -181,6 +179,11 @@ async function remove(id: string, parsed: ParsedArgs) {
     const purge = parsed.switches.has("purge");
     if (purge && !destroy && !uninstall) throw Error("--purge requires --destroy or --uninstall");
     if ([destroy, uninstall, stop].filter(Boolean).length > 1) throw Error("Choose only one of --stop, --uninstall, or --destroy");
+    if (!destroy && !uninstall && !stop) {
+      if (!detachNetworkDevice(file, registry, id)) throw Error(`Unknown device: ${id}`);
+      console.log(`Removed ${id} from this Fleet network; running core and data were left intact.`);
+      return;
+    }
     if (destroy) {
       if (!device || !(device.kind === "docker" || device.kind === "exe-dev"))
         throw Error("--destroy is supported only for Docker and exe.dev managed devices");
@@ -253,7 +256,9 @@ async function start(id: string) {
   const registry = new NetworkRegistry();
   try {
     syncConfigToRegistry(config, registry);
-    await drivers[device.kind].up?.(device, { config, registry, args: [], log: console.log });
+    const secret = resolve(desktopSecretPath(id));
+    const desktopPasswordFile = device.kind === "docker" && existsSync(secret) ? secret : undefined;
+    await drivers[device.kind].up?.(device, { config, registry, args: [], log: console.log, desktopPasswordFile });
   } finally { registry.close(); }
 }
 async function update(id: string) {
@@ -329,6 +334,10 @@ async function removeLocalDevice(requested?: string, purge = false) {
 
 
 export async function deviceCommand(args: string[]) {
+  return withNetworkMutation(networkFile(), () => dispatchDeviceCommand(args));
+}
+
+async function dispatchDeviceCommand(args: string[]) {
   const [action, ...rest] = args;
   const parsed = parseArgs(rest);
   if (action === "ensure-local") {

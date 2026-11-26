@@ -60,6 +60,7 @@ COPY vendor/tuxee/docker/build-audio.sh /build-audio.sh
 RUN sh /build-audio.sh /output
 
 FROM agent0ai/tuxee:v1.6.1 AS tuxee-runtime
+COPY --chmod=0755 vendor/tuxee/docker/entrypoint.sh /opt/tuxee/entrypoint.sh
 COPY --from=tuxee-backend /tuxee /usr/local/lib/tuxee/tuxee
 COPY --from=tuxee-gui /output/ /
 COPY --from=tuxee-audio /output/ /
@@ -75,7 +76,11 @@ RUN apt-get update \
 COPY --from=fleet-core /usr/local/ /usr/local/
 COPY --from=fleet-core /opt/meall-fleet/ /opt/meall-fleet/
 COPY apps/fleet-backend/docker/fleet-init.sh /init/20-meall-fleet.sh
-RUN mkdir -p /workspace /var/lib/meall-fleet
+COPY apps/fleet-backend/docker/fleet /usr/local/bin/fleet
+COPY apps/fleet-backend/docker/fleet-network.yaml /opt/meall-fleet/fleet-network.yaml
+RUN chmod 0755 /usr/local/bin/fleet /init/20-meall-fleet.sh /opt/meall-fleet/apps/fleet-backend/docker/core-supervisor.sh \
+    && mkdir -p /workspace /var/lib/meall-fleet \
+    && ln -s /usr/local/bin/fleet /opt/meall-fleet/fleet
 ENV FLEET_HOME=/var/lib/meall-fleet \
     FLEET_DATA_DIR=/var/lib/meall-fleet \
     FLEET_ENV_FILE=/var/lib/meall-fleet/backend.env \

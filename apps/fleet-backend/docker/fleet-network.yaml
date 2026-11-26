@@ -1,0 +1,9 @@
+devices:
+  local:
+    kind: local
+    name: Docker sandbox
+    url: http://127.0.0.1:4780
+    home_dir: /var/lib/meall-fleet
+    code_dir: /opt/meall-fleet
+    start_dirs: [/workspace]
+    token_env: FLEET_TOKEN

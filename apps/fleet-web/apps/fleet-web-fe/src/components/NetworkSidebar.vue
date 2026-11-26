@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
-import { Network, PanelLeftClose, PanelLeftOpen } from "@lucide/vue";
+import { computed, nextTick, onUnmounted, ref } from "vue";
+import { Network, PanelLeftClose, PanelLeftOpen, X } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import TreeRow from "./TreeRow.vue";
-import { deviceClient, hub } from "../client/hub";
+import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import {
   attempt,
   expanded,
@@ -13,10 +13,227 @@ import {
   notify,
   select,
   selected,
+  overviewDeviceId,
+  openDevice,
   toggle,
   ui,
   panelKeys,
 } from "../client/store";
+
+const manageOpen = ref(false);
+const managementEnabled = ref(false);
+const managementLoading = ref(false);
+const operatorKey = ref("");
+const manageTrigger = ref<HTMLButtonElement>();
+const managementDialog = ref<HTMLDialogElement>();
+const managementMessage = ref("");
+async function toggleManagement() {
+  if (manageOpen.value) {
+    closeManagement();
+    return;
+  }
+  manageOpen.value = true;
+  managementLoading.value = true;
+  managementMessage.value = "";
+  desktopPassword.value = "";
+  desktopUrl.value = "";
+  await nextTick();
+  managementDialog.value?.showModal();
+  try {
+    const management = await attempt(hub.management);
+    if (!management) {
+      managementMessage.value = "Could not check this hub's device management status.";
+      return;
+    }
+    managementEnabled.value = management.enabled;
+    operatorKey.value = management.enabled ? (management.operatorKey ?? "") : "";
+  } finally {
+    managementLoading.value = false;
+    void nextTick(() => document.getElementById("management-title")?.focus());
+  }
+}
+function closeManagement() {
+  managementDialog.value?.close();
+  manageOpen.value = false;
+  desktopPassword.value = "";
+  desktopUrl.value = "";
+  void nextTick(() => manageTrigger.value?.focus());
+}
+function trapManagementFocus(event: KeyboardEvent) {
+  const controls = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
+    'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled)',
+  )].filter(element => element.offsetParent !== null);
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (event.shiftKey && !controls.includes(document.activeElement as HTMLElement)) {
+    event.preventDefault();
+    last?.focus();
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+}
+const attachUrlValue = ref("");
+const attaching = ref(false);
+const unencryptedRemoteUrl = computed(() => {
+  try {
+    const url = new URL(attachUrlValue.value);
+    const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    const isLoopback =
+      hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      hostname === "::1" ||
+      /^127(?:\.\d{1,3}){3}$/.test(hostname);
+    return url.protocol === "http:" && !isLoopback;
+  } catch {
+    return false;
+  }
+});
+async function attachUrl(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form);
+  const id = String(fields.get("id"));
+  const url = String(fields.get("url"));
+  const token = String(fields.get("token"));
+  form.reset();
+  attachUrlValue.value = "";
+  attaching.value = true;
+  try {
+    if (await attempt(() => hub.attachUrl(id, url, token, operatorKey.value))) {
+      closeManagement();
+      notify(`Attached ${id}.`);
+    }
+  } finally {
+    attaching.value = false;
+  }
+}
+
+const detaching = ref(false);
+async function detach(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const id = String(new FormData(form).get("id"));
+  if (!network.devices.value.some((device) => device.id === id)) return;
+  if (!window.confirm(`Detach ${id}? The core will keep running and its data will be retained.`))
+    return;
+  detaching.value = true;
+  try {
+    if (await attempt(() => hub.detach(id, operatorKey.value))) notify(`Detached ${id}.`);
+  } finally {
+    detaching.value = false;
+  }
+}
+
+const attachingDocker = ref(false);
+async function attachDocker(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form);
+  const id = String(fields.get("id"));
+  const port = Number(fields.get("port"));
+  const desktopPort = Number(fields.get("desktopPort"));
+  form.reset();
+  attachingDocker.value = true;
+  try {
+    if (await attempt(() => hub.attachDocker(id, port, desktopPort, operatorKey.value)))
+      notify(`Attached ${id}.`);
+  } finally {
+    attachingDocker.value = false;
+  }
+}
+
+const changingPower = ref(false);
+const dockerDevices = computed(() =>
+  network.devices.value.filter((device) => device.kind === "docker"),
+);
+async function dockerPower(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form, event.submitter);
+  const id = String(fields.get("id"));
+  const action = fields.get("action");
+  const device = dockerDevices.value.find((item) => item.id === id);
+  if (!device || (action !== "pause" && action !== "resume")) return;
+  changingPower.value = true;
+  try {
+    if (await attempt(() => hub.dockerPower(id, action === "pause", operatorKey.value)))
+      notify(action === "pause" ? `Paused ${id}.` : `Resumed ${id}.`);
+  } finally {
+    changingPower.value = false;
+  }
+}
+
+const desktopUrl = ref("");
+const desktopPassword = ref("");
+const desktopPasswordAvailable = ref<boolean>();
+const copyDesktopPassword = () =>
+  attempt(() => navigator.clipboard.writeText(desktopPassword.value));
+async function desktop(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form, event.submitter);
+  const id = String(fields.get("id"));
+  const action = fields.get("action");
+  if (!dockerDevices.value.some((device) => device.id === id) || (action !== "open" && action !== "reveal"))
+    return;
+  const reveal = action === "reveal";
+  desktopPassword.value = "";
+  desktopUrl.value = "";
+  desktopPasswordAvailable.value = undefined;
+  const result = await attempt(() => hub.desktop(id, operatorKey.value, reveal));
+  desktopUrl.value = result?.url ?? "";
+  desktopPassword.value = result?.password ?? "";
+  desktopPasswordAvailable.value = result?.passwordAvailable;
+}
+
+const lastProvision = ref(localStorage.getItem("fleet.last-provision") ?? "");
+const provisionKind = ref("docker");
+const provisionStatus = ref<ProvisionStatus>();
+const polling = ref(false);
+let disposed = false;
+onUnmounted(() => {
+  disposed = true;
+});
+async function followProvision(operation: string, key: string, initial?: ProvisionStatus) {
+  polling.value = true;
+  try {
+    let status = initial;
+    while (!disposed) {
+      status ??= await attempt(() => hub.provisionStatus(operation, key));
+      provisionStatus.value = status;
+      if (!status || status.state === "complete" || status.state === "failed") break;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      status = undefined;
+    }
+  } finally {
+    polling.value = false;
+  }
+}
+async function provision(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form);
+  const operation = crypto.randomUUID();
+  const kind = String(fields.get("kind"));
+  const body = {
+    operation,
+    kind,
+    id: String(fields.get("id")),
+    ...(fields.get("port") ? { port: Number(fields.get("port")) } : {}),
+    ...(kind === "docker" && fields.get("desktopPort")
+      ? { desktopPort: Number(fields.get("desktopPort")) } : {}),
+  };
+  form.reset();
+  provisionKind.value = "docker";
+  lastProvision.value = operation;
+  localStorage.setItem("fleet.last-provision", operation);
+  polling.value = true;
+  const status = await attempt(() => hub.provision(body, operatorKey.value));
+  if (status) await followProvision(operation, operatorKey.value, status);
+  else polling.value = false;
+}
+async function resumeProvisionStatus() {
+  if (!lastProvision.value) return;
+  await followProvision(lastProvision.value, operatorKey.value);
+}
 
 interface Row {
   node: TreeNode;
@@ -45,14 +262,15 @@ const deviceOf = (node: TreeNode) =>
   );
 const isOnline = (node: TreeNode) => deviceOf(node)?.status === "online";
 const isSelected = (node: TreeNode) =>
-  node.type === "agent" &&
+  (node.type === "device" && overviewDeviceId.value === node.device.id) ||
+  (node.type === "agent" &&
   selected.value?.deviceId === node.deviceId &&
   selected.value.sessionId === node.sessionId &&
-  selected.value.agentId === node.agent.id;
+  selected.value.agentId === node.agent.id);
 
 function activate(node: TreeNode) {
   focusKey.value = node.key;
-  if (node.type === "device") return toggle(node.key);
+  if (node.type === "device") return openDevice(node.device.id);
   if (node.type === "agent")
     return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id });
   const root = node.session.agents.find((a) => a.kind === "root") ?? node.session.agents[0];
@@ -164,6 +382,153 @@ function keydown(e: KeyboardEvent) {
           <PanelLeftClose :size="18" />
         </button>
       </header>
+      <button
+        ref="manageTrigger"
+        class="secondary manage-trigger"
+        type="button"
+        :aria-expanded="manageOpen"
+        aria-haspopup="dialog"
+        @click="toggleManagement"
+      >Manage devices</button>
+      <Teleport to="body">
+        <dialog
+          v-if="manageOpen"
+          ref="managementDialog"
+          class="management-dialog"
+          aria-labelledby="management-title"
+          @cancel.prevent="closeManagement"
+          @keydown.tab="trapManagementFocus"
+          @click.self="closeManagement"
+        >
+            <header class="management-header">
+              <div>
+                <h2 id="management-title" tabindex="-1">Manage devices</h2>
+                <p v-if="managementEnabled">Attach, provision, and control devices from this hub.</p>
+              </div>
+              <button class="icon-button" type="button" aria-label="Close device management" @click="closeManagement">
+                <X :size="18" />
+              </button>
+            </header>
+            <div v-if="managementLoading" class="management-message" role="status">Checking hub management…</div>
+            <div v-else-if="managementMessage" class="management-message" role="alert">{{ managementMessage }}</div>
+            <div v-else-if="!managementEnabled" class="management-disabled" role="status">
+              <strong>Device management is disabled on this hub.</strong>
+              <p>Run the hub on localhost to manage its devices. For remote access, use an SSH tunnel to that local hub.</p>
+            </div>
+            <div v-else class="management-content">
+              <section class="management-card">
+                <h3>Attach an existing endpoint</h3>
+                <p>Connect a Fleet device by its endpoint URL and Fleet token.</p>
+                <form autocomplete="off" @submit.prevent="attachUrl">
+                  <fieldset :disabled="attaching">
+                    <label>Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}" /></label>
+                    <label>Endpoint URL <input v-model="attachUrlValue" name="url" type="url" required /></label>
+                    <p v-if="unencryptedRemoteUrl" class="management-warning" role="note">
+                      This HTTP endpoint is not loopback: its Fleet token will travel unencrypted. Use only a trusted encrypted network or tunnel, such as Tailscale.
+                    </p>
+                    <label>Fleet token <input name="token" type="password" required /></label>
+                    <button class="primary small" type="submit">{{ attaching ? "Verifying…" : "Connect endpoint" }}</button>
+                  </fieldset>
+                </form>
+              </section>
+              <section v-if="network.devices.value.length" class="management-card">
+                <h3>Saved connections</h3>
+                <p>Detach a connection without stopping its core or deleting its data.</p>
+                <form autocomplete="off" @submit.prevent="detach">
+                  <fieldset :disabled="detaching">
+                    <label>Device to detach
+                      <select name="id" required>
+                        <option v-for="device in network.devices.value" :key="device.id" :value="device.id">{{ device.id }}</option>
+                      </select>
+                    </label>
+                    <button class="secondary" type="submit">Detach…</button>
+                  </fieldset>
+                </form>
+              </section>
+              <section class="management-card">
+                <h3>Local Docker cores</h3>
+                <p>Attach or control Fleet containers running on this hub's machine.</p>
+                <form autocomplete="off" @submit.prevent="attachDocker">
+                  <fieldset :disabled="attachingDocker">
+                    <label>Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}" /></label>
+                    <label>Fleet API port <input name="port" type="number" min="1" max="65535" required /></label>
+                    <label>Desktop port <input name="desktopPort" type="number" min="1" max="65535" required /></label>
+                    <button class="primary small" type="submit">{{ attachingDocker ? "Verifying…" : "Attach Docker core" }}</button>
+                  </fieldset>
+                </form>
+                <form v-if="dockerDevices.length" autocomplete="off" @submit.prevent="dockerPower">
+                  <fieldset :disabled="changingPower">
+                    <label>Managed Docker device
+                      <select name="id" required>
+                        <option v-for="device in dockerDevices" :key="device.id" :value="device.id">{{ device.id }}</option>
+                      </select>
+                    </label>
+                    <div class="management-actions">
+                      <button class="secondary" type="submit" name="action" value="pause">Pause</button>
+                      <button class="secondary" type="submit" name="action" value="resume">Resume</button>
+                    </div>
+                  </fieldset>
+                </form>
+              </section>
+              <section class="management-card">
+                <h3>Provision a device</h3>
+                <p>Create a local Docker core or an exe.dev device.</p>
+                <form autocomplete="off" @submit.prevent="provision">
+                  <fieldset :disabled="polling">
+                    <label>Provider
+                      <select v-model="provisionKind" name="kind">
+                        <option value="docker">Local Docker</option>
+                        <option value="exe-dev">exe.dev</option>
+                      </select>
+                    </label>
+                    <label>Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}" /></label>
+                    <label>Fleet API port (optional) <input name="port" type="number" min="1" max="65535" :placeholder="provisionKind === 'docker' ? 'Automatic — available port' : '4780 on the new VM'" /></label>
+                    <label v-if="provisionKind === 'docker'">Desktop port (optional) <input name="desktopPort" type="number" min="1" max="65535" placeholder="Automatic — available port" /></label>
+                    <p class="muted">Leave ports blank for automatic selection at provisioning time. Enter a port only to override it.</p>
+                    <button class="primary small" type="submit">{{ polling ? "Provisioning…" : "Provision device" }}</button>
+                  </fieldset>
+                </form>
+                <p v-if="provisionStatus" class="management-status" role="status">
+                  {{ provisionStatus.input.id }}: {{ provisionStatus.state }}<template v-if="provisionStatus.message">. {{ provisionStatus.message }}</template>
+                  <template v-if="provisionStatus.ports"> · API {{ provisionStatus.ports.port }}<template v-if="provisionStatus.ports.desktopPort"> · Desktop {{ provisionStatus.ports.desktopPort }}</template></template>
+                </p>
+                <button
+                  v-if="lastProvision && !polling"
+                  class="secondary"
+                  type="button"
+                  @click="resumeProvisionStatus"
+                >Check last provisioning operation</button>
+              </section>
+              <section v-if="dockerDevices.length" class="management-card">
+                <h3>Workspace desktop</h3>
+                <p>Open a managed Docker device desktop or reveal its password.</p>
+                <form autocomplete="off" @submit.prevent="desktop">
+                  <fieldset>
+                    <label>Docker device
+                      <select name="id" required>
+                        <option v-for="device in dockerDevices" :key="device.id" :value="device.id">{{ device.id }}</option>
+                      </select>
+                    </label>
+                    <div class="management-actions">
+                      <button class="secondary" type="submit" name="action" value="open">Open desktop</button>
+                      <button class="secondary" type="submit" name="action" value="reveal">Reveal password</button>
+                    </div>
+                    <a v-if="desktopUrl" class="management-link" :href="desktopUrl" target="_blank" rel="noopener noreferrer">Open desktop</a>
+                    <p v-if="desktopPasswordAvailable === false" role="status">Password unavailable.</p>
+                    <div v-if="desktopPassword" class="management-password">
+                      <output>{{ desktopPassword }}</output>
+                      <button class="secondary" type="button" @click="copyDesktopPassword">Copy</button>
+                      <button class="secondary" type="button" @click="desktopPassword = ''">Hide</button>
+                    </div>
+                  </fieldset>
+                </form>
+              </section>
+            </div>
+            <footer class="management-footer">
+              <button class="secondary" type="button" @click="closeManagement">Close</button>
+            </footer>
+        </dialog>
+      </Teleport>
       <div
         ref="list"
         class="tree-list"
@@ -188,7 +553,8 @@ function keydown(e: KeyboardEvent) {
         />
         <p v-if="!rows.length" class="hint tree-empty">
           No devices yet. Declare them in <code>fleet-network.yaml</code> (start from
-          <code>fleet-network.example.yaml</code>), then run <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
+          <code>fleet-network.example.yaml</code>), then run
+          <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
         </p>
       </div>
     </template>
@@ -207,7 +573,7 @@ function keydown(e: KeyboardEvent) {
         class="rail-device"
         :title="`${d.id} · ${d.status}`"
         :aria-label="`Show ${d.id}`"
-        @click="((layout.tree = true), toggle(d.id, true))"
+        @click="((layout.tree = true), openDevice(d.id))"
       >
         <DeviceIcon :device="d" :size="20" /><i
           class="dot"
@@ -225,3 +591,160 @@ function keydown(e: KeyboardEvent) {
     </div>
   </aside>
 </template>
+<style scoped>
+.manage-trigger {
+  align-self: stretch;
+  margin: 0 12px 8px;
+}
+.management-dialog::backdrop {
+  background: #000b;
+}
+.management-dialog:not([open]) {
+  display: none;
+}
+.management-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(900px, calc(100% - 40px));
+  max-width: calc(100% - 40px);
+  padding: 0;
+  max-height: min(90dvh, 900px);
+  overflow: hidden;
+  color: #f5f7f5;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 18px 60px #0009;
+}
+.management-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.management-header h2 {
+  font-size: 20px;
+}
+.management-header p,
+.management-card > p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.management-content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+.management-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #ffffff05;
+}
+.management-card h3 {
+  font-size: 16px;
+}
+.management-card form + form,
+.management-card form + button {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.management-card fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.management-card label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.management-card input,
+.management-card select {
+  width: 100%;
+  padding: 8px 10px;
+}
+.management-card .primary,
+.management-card .secondary {
+  justify-self: start;
+}
+.management-actions,
+.management-password {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.management-actions .secondary,
+.management-password .secondary {
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.management-link {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.management-warning {
+  color: #ffd28a;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.management-status,
+.management-password output {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.management-message,
+.management-disabled {
+  margin: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.management-disabled {
+  border-color: #ffd28a55;
+  background: #ffd28a0d;
+}
+.management-disabled p {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.management-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 620px) {
+  .management-dialog {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    inset: auto 0 0;
+    max-height: 94dvh;
+    border-radius: 14px 14px 0 0;
+  }
+  .management-content {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .management-header {
+    padding: 14px 16px;
+  }
+}
+</style>

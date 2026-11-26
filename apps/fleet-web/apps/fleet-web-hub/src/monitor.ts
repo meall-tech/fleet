@@ -34,7 +34,10 @@ export class DeviceMonitor {
   private persistedAt = new Map<string, number>();
   private emitTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(private readonly registry: NetworkRegistry) {}
+  constructor(
+    private readonly registry: NetworkRegistry,
+    private readonly isPaused?: (id: string) => Promise<boolean>,
+  ) {}
 
   start() {
     for (const device of this.registry.list()) this.watch(device.id);
@@ -142,6 +145,15 @@ export class DeviceMonitor {
       const device = this.registry.get(id);
       if (!device) return;
       let wait = backoff;
+      if (device.kind === "docker" && this.isPaused) {
+        const paused = await this.isPaused(id).catch(() => false);
+        if (signal.aborted) return;
+        if (paused) {
+          this.update(id, { status: "paused", error: undefined });
+          await sleep(5_000, signal);
+          continue;
+        }
+      }
       if (!device.token) {
         this.update(id, {
           status: "unauthorized",

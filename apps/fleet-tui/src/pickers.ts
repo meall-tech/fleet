@@ -79,6 +79,59 @@ export class Prompt extends Box implements Focusable {
   }
 }
 
+/** Password prompt whose component renders only a mask, never the entered value. */
+class SecretPrompt extends Box implements Focusable {
+  private value = "";
+  private _focused = false;
+  private display: Title;
+  get focused() { return this._focused; }
+  set focused(value: boolean) { this._focused = value; }
+  constructor(label: string, private onSubmit: (value: string) => void, private onCancel: () => void) {
+    super(1, 0, panelBg);
+    this.display = new Title("");
+    this.addChild(new Title(c.bold(c.accent(label))));
+    this.addChild(this.display);
+    this.addChild(new Title(c.muted("enter submit │ esc cancel")));
+  }
+  handleInput(data: string) {
+    data = data.replace(/\x1b\[200~|\x1b\[201~/g, "");
+    if (matchesKey(data, "escape")) {
+      this.value = "";
+      this.display.text = "";
+      this.onCancel();
+    } else if (matchesKey(data, "enter")) {
+      const value = this.value;
+      this.value = "";
+      this.display.text = "";
+      this.onSubmit(value);
+    } else if (matchesKey(data, "backspace")) {
+      this.value = [...this.value].slice(0, -1).join("");
+      this.display.text = "•".repeat([...this.value].length);
+    } else if (!data.startsWith("\x1b") && [...data].every((char) => char >= " " && char !== "\x7f")) {
+      this.value += data;
+      this.display.text = "•".repeat([...this.value].length);
+    }
+  }
+}
+
+export function secretPrompt(app: App, label: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    app.overlay(
+      new SecretPrompt(
+        label,
+        (value) => {
+          app.closeOverlay();
+          resolve(value);
+        },
+        () => {
+          app.closeOverlay();
+          resolve(undefined);
+        },
+      ),
+    );
+  });
+}
+
 /** A read-only panel that closes on Esc or Enter (help, tasks). */
 export class Panel extends Box {
   private body = new Container();

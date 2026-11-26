@@ -7,9 +7,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { deviceCommand } from "../scripts/device.js";
-import { drivers } from "../src/node/drivers.js";
+import { drivers, runDeviceAdd } from "../src/node/drivers.js";
 import { parseNetworkConfig } from "../src/node/config.js";
 import { NetworkRegistry } from "../src/node/registry.js";
+
+test("URL devices reject provisioning without registering or probing a core", async () => {
+  const config = parseNetworkConfig("devices:\n  remote:\n    kind: url\n    url: https://example.invalid");
+  const directory = await mkdtemp(join(tmpdir(), "fleet-device-intent-"));
+  const registry = new NetworkRegistry(join(directory, "network.sqlite"));
+  try {
+    await assert.rejects(
+      runDeviceAdd(config.devices.remote!, "provision", { config, registry, args: [], log: assert.fail }),
+      /url does not support provision/,
+    );
+    assert.equal(registry.list().length, 0);
+  } finally {
+    registry.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 // Exercise the add path without a Docker daemon or mutations to a real core.
 test("adding an existing managed Docker core attaches without deploying or starting it", async () => {

@@ -8,6 +8,8 @@ State, durable jobs, history search, file publication and the authoring workflow
 
 Source: [`packs/proactive-ops`](../packs/proactive-ops). It uses the public Pack SDK, not private Fleet Store imports.
 
+This is an optional advanced example, not installed by `fleet install` or device provisioning. Build and install it explicitly. Core upgrades do not replace independently installed pack archives; rebuild and upgrade this pack separately when moving to a new Pi Durable version. The current example targets Pi Durable 1.6.
+
 - `fleet-pack.json`: compatibility, declared access and contributions.
 - `backend/`: watcher, managed agents, incident state, durable rollout and migration.
 - `ui/index.js`: dashboard and conversation approval/review cards.

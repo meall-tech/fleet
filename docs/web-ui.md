@@ -34,6 +34,12 @@ Standalone hub options `--host` and `--port` override `FLEET_HUB_HOST` and `FLEE
 
 Device and agent streams update the view while it is open. An unavailable device can retain its last-known tree; that is not proof that work is still running or stopped.
 
+## Operator input requests
+
+Pending requests for the selected session appear above the composer, including requests from subagents. Reply or cancel each request in place. Secret replies use a password field with browser autocomplete disabled; clear or leave the session when finished, especially on shared devices. Supported Fleet CLI integrations and explicitly instrumented adapters can request regular, secret, or choice input; arbitrary terminal applications are not prompt-aware by default.
+
+Approved pack JavaScript receives the reply transiently and may use a secret to send input to its command. The agent model does not receive the reply through a tool or transcript, and the value is not stored as durable history. Treat activated pack code as trusted; see [pack trust boundaries](packs.md#security-trust-and-limitations).
+
 ## Registry, status, and UI state
 
 The shared local registry is:

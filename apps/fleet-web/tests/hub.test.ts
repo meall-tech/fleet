@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   bootServer,
@@ -17,6 +17,9 @@ import {
 import { readSse } from "../../fleet-sdk/src/sse.js";
 import { NetworkRegistry } from "../../fleet-sdk/src/node/registry.js";
 import type { MuxFrame, NetworkDevice } from "../../fleet-sdk/src/api.js";
+import { parseNetworkConfig } from "../../fleet-sdk/src/node/config.js";
+import { submitProvision, readProvision } from "../apps/fleet-web-hub/src/provision.js";
+import type { DeviceMonitor } from "../apps/fleet-web-hub/src/monitor.js";
 
 async function bootHub(home: string, networkFile: string, env: Record<string, string>) {
   const port = await freePort();
@@ -34,6 +37,8 @@ async function bootHub(home: string, networkFile: string, env: Record<string, st
     {
       env: {
         ...process.env,
+        FLEET_HUB_HOST: "127.0.0.1",
+        FLEET_HUB_OPERATOR_KEY: undefined,
         ...env,
         FLEET_HOME: home,
         FLEET_NETWORK_FILE: networkFile,
@@ -369,6 +374,323 @@ test("incompatible cores remain listed and cannot receive proxied operations", a
     const closed = once(core, "close");
     core.close();
     await closed;
+    await t.cleanup();
+  }
+});
+
+test("URL attachment bootstraps a local operator key and enforces authorization", async () => {
+  const t = await tempStore();
+  const token = newToken();
+  const core = createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ apiVersion: 1, uid: "attached-core", name: "Attached", models: [] }));
+  });
+  core.listen(0, "127.0.0.1");
+  await once(core, "listening");
+  const address = core.address();
+  assert.ok(address && typeof address === "object");
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, "devices: {}\n");
+  const hub = await bootHub(join(t.root, "hub"), file, {});
+  try {
+    const bootstrap = await fetch(`${hub.base}/api/network/management`);
+    assert.equal(bootstrap.headers.get("cache-control"), "no-store");
+    const management = await bootstrap.json() as { enabled: boolean; operatorKey?: string };
+    assert.equal(management.enabled, true);
+    assert.match(management.operatorKey ?? "", /^[a-f0-9]{64}$/);
+    const key = management.operatorKey!;
+    const attach = (authorization: string, coreToken = token, origin = hub.base, url = `http://localhost:${address.port}`) => fetch(`${hub.base}/api/network/management/attach-url`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization, origin },
+      body: JSON.stringify({ id: "attached", token: coreToken, url }),
+    });
+    assert.equal((await attach("")).status, 403);
+    assert.equal((await attach(`Bearer ${key}`, token, "https://elsewhere.invalid")).status, 403);
+    assert.equal((await attach(`Bearer ${key}`, token, hub.base, `ftp://localhost:${address.port}`)).status, 400);
+    assert.equal((await attach(`Bearer ${key}`, newToken())).status, 422);
+    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+    const response = await attach(`Bearer ${key}`);
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), { id: "attached" });
+    assert.equal((await attach(`Bearer ${key}`)).status, 409);
+    assert.ok(!readFileSync(file, "utf8").includes(token));
+    assert.ok(!(await (await fetch(`${hub.base}/api/network`)).text()).includes(token));
+    assert.ok(!hub.output().includes(token));
+    const detach = (authorization: string) => fetch(`${hub.base}/api/network/management/detach`, {
+      method: "POST", headers: { "content-type": "application/json", authorization, origin: hub.base },
+      body: JSON.stringify({ id: "attached" }),
+    });
+    assert.equal((await detach("")).status, 403);
+    assert.equal((await detach(`Bearer ${key}`)).status, 200);
+    assert.equal((await detach(`Bearer ${key}`)).status, 200);
+    assert.doesNotMatch(readFileSync(file, "utf8"), /attached/);
+    assert.deepEqual((await (await fetch(`${hub.base}/api/network`)).json()).devices, []);
+    assert.equal((await fetch(`http://127.0.0.1:${address.port}/v1/device`, {
+      headers: { authorization: `Bearer ${token}` },
+    })).status, 200);
+  } finally {
+    await hub.stop();
+    core.close();
+    await t.cleanup();
+  }
+});
+
+test("remote-bound hubs never disclose the operator key", async () => {
+  const t = await tempStore();
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, "devices: {}\n");
+  const key = "c".repeat(64);
+  const hub = await bootHub(join(t.root, "hub"), file, {
+    FLEET_HUB_OPERATOR_KEY: key,
+    FLEET_HUB_HOST: "0.0.0.0",
+  });
+  try {
+    const response = await fetch(`${hub.base}/api/network/management`);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { enabled: false });
+    const blocked = await fetch(`${hub.base}/api/network/management/detach`, {
+      ...json({ id: "anything" }),
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}`, origin: hub.base },
+    });
+    assert.equal(blocked.status, 403);
+  } finally {
+    await hub.stop();
+    await t.cleanup();
+  }
+});
+
+test("malformed explicit operator keys fail closed", async () => {
+  const t = await tempStore();
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, "devices: {}\n");
+  const hub = await bootHub(join(t.root, "hub"), file, { FLEET_HUB_OPERATOR_KEY: "not-a-key" });
+  try {
+    const response = await fetch(`${hub.base}/api/network/management`);
+    assert.deepEqual(await response.json(), { enabled: false });
+    const blocked = await fetch(`${hub.base}/api/network/management/detach`, {
+      ...json({ id: "anything" }),
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${"a".repeat(64)}`,
+        origin: hub.base,
+      },
+    });
+    assert.equal(blocked.status, 403);
+  } finally {
+    await hub.stop();
+    await t.cleanup();
+  }
+});
+
+test("missing sandbox build inputs fail before saving a device or desktop secret", async () => {
+  const t = await tempStore();
+  const home = join(t.root, "hub");
+  const file = join(t.root, "fleet-network.yaml");
+  const previous = process.env.FLEET_HOME;
+  const registry = new NetworkRegistry(join(t.root, "network.sqlite"));
+  try {
+    process.env.FLEET_HOME = home;
+    writeFileSync(file, "devices: {}\n");
+    const operation = crypto.randomUUID();
+    const monitor = { check() { assert.fail("Missing build inputs must not register a core"); } } as unknown as DeviceMonitor;
+    submitProvision(operation, { id: "missing-inputs", kind: "docker" }, file,
+      join(t.root, "incomplete-install"), registry, monitor);
+    await until(async () => readProvision(operation)?.state === "failed");
+    const result = readProvision(operation)!;
+    assert.equal(result.definitionSaved, false);
+    assert.match(result.message ?? "", /build files are missing:.*vendor\/tuxee\/go\.mod/);
+    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+    assert.equal(existsSync(join(home, "desktop-secrets", "missing-inputs.password")), false);
+  } finally {
+    if (previous === undefined) delete process.env.FLEET_HOME; else process.env.FLEET_HOME = previous;
+    registry.close();
+    await t.cleanup();
+  }
+});
+
+test("provisioning rejects port conflicts and records a replay-safe failure after save", async () => {
+  const t = await tempStore();
+  const key = "b".repeat(64);
+  const file = join(t.root, "fleet-network.yaml");
+  const bin = join(t.root, "bin");
+  mkdirSync(bin);
+  const docker = join(bin, "docker");
+  const log = join(t.root, "docker.log");
+  writeFileSync(docker, `#!/bin/sh
+printf '%s\n' "$1 $2" >> "$FAKE_DOCKER_LOG"
+case "$1 $2" in
+  'container ls'|'volume ls') test ! -f "$FAKE_DOCKER_LOG.unavailable" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 });
+  writeFileSync(join(bin, "ssh"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  writeFileSync(file, "devices: {}\n");
+  const hub = await bootHub(join(t.root, "hub"), file, {
+    FLEET_HUB_OPERATOR_KEY: key, FAKE_DOCKER_LOG: log, PATH: `${bin}:${process.env.PATH}`,
+  });
+  const blocker = createServer();
+  blocker.listen(0, "127.0.0.1");
+  await once(blocker, "listening");
+  try {
+    const post = (path: string, body: unknown, authorization = `Bearer ${key}`) => fetch(`${hub.base}/api/network/management/${path}`, {
+      method: "POST", headers: { "content-type": "application/json", authorization, origin: hub.base }, body: JSON.stringify(body),
+    });
+    const terminal = async (operation: string) => {
+      let status: { state?: string; definitionSaved?: boolean; message?: string; ports?: { port: number; desktopPort?: number } } = {};
+      await until(async () => {
+        status = await (await post("provision-status", { operation })).json();
+        return status.state === "failed" || status.state === "complete";
+      });
+      return status;
+    };
+    writeFileSync(`${log}.unavailable`, "");
+    const missing = { operation: "0".repeat(36), id: "missing-docker", kind: "docker", port: await freePort(), desktopPort: await freePort() };
+    assert.equal((await post("provision", missing)).status, 202);
+    assert.match((await terminal(missing.operation)).message ?? "", /Docker access/);
+    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+    await import("node:fs/promises").then(({ unlink }) => unlink(`${log}.unavailable`));
+    const port = await freePort();
+    const address = blocker.address();
+    assert.ok(address && typeof address === "object");
+    const conflict = { operation: "1".repeat(36), id: "conflict", kind: "docker", port: address.port, desktopPort: port };
+    assert.equal((await post("provision", conflict)).status, 202);
+    assert.match((await terminal(conflict.operation)).message ?? "", /ports are already in use/);
+    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+    const build = { operation: "2".repeat(36), id: "build-fail", kind: "docker", port, desktopPort: await freePort() };
+    assert.equal((await post("provision", build)).status, 202);
+    assert.equal((await terminal(build.operation)).definitionSaved, true);
+    assert.equal((await post("provision", build)).status, 202);
+    assert.equal((await terminal(build.operation)).state, "failed");
+    assert.equal(readFileSync(log, "utf8").split("\n").filter((line) => line.startsWith("build ")).length, 1);
+    assert.equal((await post("desktop", { id: build.id, reveal: true }, "")).status, 403);
+    const secret = readFileSync(join(t.root, "hub", "desktop-secrets", `${build.id}.password`), "utf8");
+    assert.ok(!(await (await post("provision-status", { operation: build.operation })).text()).includes(secret));
+    assert.ok(!hub.output().includes(secret));
+    assert.ok(!readFileSync(file, "utf8").includes(secret));
+    const duplicate = { ...build, operation: "4".repeat(36) };
+    assert.equal((await post("provision", duplicate)).status, 202);
+    assert.match((await terminal(duplicate.operation)).message ?? "", /ID already exists/);
+    const automatic = { operation: "5".repeat(36), id: "auto-ports", kind: "docker" };
+    assert.equal((await post("provision", automatic)).status, 202);
+    const automaticStatus = await terminal(automatic.operation);
+    assert.equal(automaticStatus.definitionSaved, true);
+    assert.ok(automaticStatus.ports);
+    const chosen = automaticStatus.ports;
+    assert.notEqual(chosen.port, chosen.desktopPort);
+    for (const selected of [chosen.port, chosen.desktopPort]) {
+      assert.ok(Number.isInteger(selected) && selected! > 0 && selected! <= 65535);
+      assert.ok(![address.port, build.port, build.desktopPort].includes(selected!));
+    }
+    const saved = parseNetworkConfig(readFileSync(file, "utf8"), file).devices[automatic.id]!;
+    assert.equal(saved.port, chosen.port);
+    assert.equal(saved.desktopPort, chosen.desktopPort);
+    assert.equal((await post("provision", automatic)).status, 202);
+    assert.deepEqual((await terminal(automatic.operation)).ports, chosen);
+    const partial = { operation: "6".repeat(36), id: "auto-desktop", kind: "docker", port: await freePort() };
+    assert.equal((await post("provision", partial)).status, 202);
+    const partialStatus = await terminal(partial.operation);
+    assert.equal(partialStatus.definitionSaved, true);
+    assert.equal(partialStatus.ports?.port, partial.port);
+    assert.ok(partialStatus.ports?.desktopPort);
+    assert.notEqual(partialStatus.ports.desktopPort, partial.port);
+    const remote = { operation: "7".repeat(36), id: "remote-default", kind: "exe-dev" };
+    assert.equal((await post("provision", remote)).status, 202);
+    assert.deepEqual((await terminal(remote.operation)).ports, { port: 4780 });
+    for (const invalid of [0, -1, 65536, null, "4780"]) {
+      assert.equal((await post("provision", { ...automatic, port: invalid })).status, 400);
+    }
+  } finally {
+    blocker.close();
+    await hub.stop();
+    await t.cleanup();
+  }
+});
+
+test("real Docker: provision, reveal, pause, resume and detach a Tuxee device", {
+  skip: process.env.FLEET_TEST_DOCKER !== "1", timeout: 240_000,
+}, async () => {
+  const t = await tempStore();
+  const key = "c".repeat(64);
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, "devices: {}\n");
+  const id = `issue5-e2e-${process.pid}`;
+  const name = `meall-fleet-${id}`;
+  const hub = await bootHub(join(t.root, "hub"), file, { FLEET_HUB_OPERATOR_KEY: key });
+  const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const post = async (path: string, body: unknown, authorization = `Bearer ${key}`) => {
+      const response = await fetch(`${hub.base}/api/network/management/${path}`, {
+        method: "POST", headers: { "content-type": "application/json", authorization, origin: hub.base }, body: JSON.stringify(body),
+      });
+      return { status: response.status, cache: response.headers.get("cache-control"), data: await response.json() };
+    };
+    const network = async () => (await (await fetch(`${hub.base}/api/network`)).json()).devices as NetworkDevice[];
+    const waitStatus = (status: string) => until(async () => (await network()).find((device) => device.id === id)?.status === status, 15_000, status);
+    const operation = "3".repeat(36);
+    assert.equal((await post("provision", { operation, id, kind: "docker" })).status, 202);
+    let result;
+    await until(async () => {
+      result = (await post("provision-status", { operation })).data;
+      return result.state === "failed" || result.state === "complete";
+    }, 180_000, "provisioning terminal state");
+    assert.equal(result!.state, "complete", JSON.stringify(result));
+    const { port, desktopPort } = result!.ports;
+    assert.ok(port > 0 && desktopPort > 0 && port !== desktopPort);
+    await waitStatus("online");
+    await until(async () => (await post("desktop", { id, reveal: false })).status === 200, 25_000, "Tuxee ready");
+    const desktop = await post("desktop", { id, reveal: false });
+    assert.deepEqual(desktop.data, { url: `http://127.0.0.1:${desktopPort}`, passwordAvailable: true });
+    assert.equal((await post("desktop", { id, reveal: true }, "")).status, 403);
+    const reveal = await post("desktop", { id, reveal: true });
+    assert.equal(reveal.cache, "no-store");
+    const password = reveal.data.password;
+    assert.match(password, /^[A-Za-z0-9_-]{32}$/);
+    assert.ok(!docker("logs", name).includes(password));
+    assert.ok(!docker("inspect", name).includes(password));
+    assert.ok(!JSON.stringify(await network()).includes(password));
+    assert.ok(!JSON.stringify((await post("provision-status", { operation })).data).includes(password));
+    assert.equal((await post("docker-power", { id, paused: true })).status, 200);
+    await waitStatus("paused");
+    assert.equal((await post("docker-power", { id, paused: false })).status, 200);
+    await waitStatus("online");
+    assert.equal((await post("detach", { id })).status, 200);
+    assert.equal(docker("inspect", "--format", "{{.State.Running}}", name).trim(), "true");
+    assert.deepEqual(await network(), []);
+    assert.equal((await post("attach-docker", { id, port: port === 1 ? 2 : 1, desktopPort })).status, 422);
+    docker("stop", name);
+    assert.equal((await post("attach-docker", { id, port, desktopPort })).status, 422);
+    assert.equal(docker("inspect", "--format", "{{.State.Running}}", name).trim(), "false");
+    docker("start", name);
+    await until(async () => (await fetch(`http://127.0.0.1:${port}/healthz`).catch(() => undefined))?.ok === true, 30_000);
+    assert.equal((await post("attach-docker", { id, port, desktopPort })).status, 201);
+    await waitStatus("online");
+    assert.equal((await post("docker-delete", { id, confirmation: id }, "")).status, 403);
+    assert.equal((await post("docker-delete", { id, confirmation: "wrong-device" })).status, 400);
+    assert.equal(docker("inspect", "--format", "{{.State.Running}}", name).trim(), "true");
+    const holder = `${name}-holder`;
+    docker("create", "--name", holder, "--volume", `${name}-work:/held`,
+      "--entrypoint", "sleep", `meall-fleet-sandbox:${id}`, "600");
+    try {
+      assert.equal((await post("docker-delete", { id, confirmation: id })).status, 409);
+      assert.ok((await network()).some(device => device.id === id));
+      assert.ok(existsSync(join(t.root, "hub", "desktop-secrets", `${id}.password`)));
+    } finally {
+      docker("rm", "-f", holder);
+    }
+    assert.equal((await post("docker-delete", { id, confirmation: id })).status, 200);
+    assert.throws(() => docker("container", "inspect", name));
+    for (const suffix of ["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"])
+      assert.throws(() => docker("volume", "inspect", `${name}-${suffix}`));
+    assert.equal(existsSync(join(t.root, "hub", "desktop-secrets", `${id}.password`)), false);
+    assert.deepEqual(await network(), []);
+  } finally {
+    await hub.stop();
+    const cleanup = (...args: string[]) => { try { docker(...args); } catch {} };
+    cleanup("unpause", name);
+    cleanup("rm", "-f", name);
+    cleanup("volume", "rm", ...["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"].map((suffix) => `${name}-${suffix}`));
+    cleanup("image", "rm", `meall-fleet-sandbox:${id}`);
     await t.cleanup();
   }
 });

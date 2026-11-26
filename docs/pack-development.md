@@ -148,8 +148,22 @@ For TypeScript annotations, use `PackHost`, `PackRuntime` and `PackSession` from
 | `durable.open()` | Host-owned service harness, storage lock and lifecycle |
 | `events` | Notify subscribers and attach removable listeners |
 | `artifacts.publish()` | Publish complete results to remote clients |
+| `inputs.ask()` | Request operator text, choices or a masked secret without adding the reply to model context |
 
 Never start a second harness over a session's database. Use its public `session.harness` or `host.durable.open()` for an owned service harness.
+
+### Operator input
+
+Check `host.inputs` before starting a command that needs it; older cores may not provide the service. Call `ask(spec, context)` with a unique `requestKey`, the session UUID, numeric `agentId`, a title, a prompt and `secret: true` for a password. Ordinary text uses `secret: false`; a nonempty `choices` array offers fixed nonsecret choices. Replies are limited to 4000 characters.
+
+The WebUI shows requests above the composer. The TUI exposes them through `/inputs`. Requests are session-wide, so you can answer a worker's prompt while viewing Main. Only authenticated operator endpoints answer or cancel; there is no model tool for doing so.
+
+The core stores metadata and status, **not replies**. The approved pack receives the value transiently and must feed it directly to the reviewed process. Never put it in command-line arguments, task inputs, checkpoints, memo, documents, logs, artifacts or model results. Approved JavaScript is trusted code, not a secret-isolation sandbox.
+
+Cancellation rejects the waiting call. Restart interrupts pending requests; an answered, cancelled or interrupted request key cannot recover a secret. Reconcile the previous command before issuing a new request with a new key.
+
+`apps/fleet-sdk/src/node/operator-input-bridge.ts` provides `createOperatorInputBridge({ directory, ask, signal })` for headless Fleet CLI commands. Create a short private temporary directory, pass the returned `env` to the child, and always close the bridge and remove the directory. Adapt its `ask(prompt, secret, requestSignal)` callback to the host service using `withAbortSignal(requestSignal, context)` from `@earendil-works/chord/context`: a disconnected child must cancel its pending prompt. Fleet's password reader uses this socket for sudo prompts. Other interactive programs require an explicit stdin or askpass adapter; this is not a general remote terminal.
+
 
 ## Per-session contributions
 

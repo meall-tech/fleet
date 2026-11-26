@@ -104,6 +104,15 @@ export function v1(store: Store) {
 
   // ---------------------------------------------------------- sessions
   r.get("/sessions", route(async (_req, res) => res.json((await store.tree()).sessions)));
+  r.get("/sessions/:s/operator-inputs", route(async (_req, res) => res.json(store.operatorInputsFor(L(res).row.id))));
+  r.post("/sessions/:s/operator-inputs/:id/reply", route(async (req, res) => {
+    store.replyOperatorInput(L(res).row.id, param(req, "id"), req.body?.value);
+    res.status(204).end();
+  }));
+  r.post("/sessions/:s/operator-inputs/:id/cancel", route(async (_req, res) => {
+    store.cancelOperatorInput(L(res).row.id, param(_req, "id"));
+    res.status(204).end();
+  }));
   r.post("/sessions", create, route(async (req, res) => res.status(201).json(await store.create(req.body ?? {}))));
   r.get("/sessions/:s", route(async (_req, res) => res.json(await store.sessionSummary(L(res).row))));
   r.patch("/sessions/:s", route(async (req, res) => res.json(await store.rename(L(res).row, req.body?.name))));

@@ -17,6 +17,7 @@ export const configFile = ref<string>();
 // ------------------------------------------------------------------ selection + persisted UI state
 
 export const selected = ref<AgentTarget>();
+export const overviewDeviceId = ref<string>();
 export const expanded = ref(new Set<string>());
 export const treeWidth = ref(300);
 export const inspectorWidth = ref(450);
@@ -24,7 +25,7 @@ export const inspectorWidth = ref(450);
 export const layout = reactive({ tree: true, inspector: true });
 const uiLoaded = ref(false);
 
-export const deviceId = computed(() => selected.value?.deviceId);
+export const deviceId = computed(() => overviewDeviceId.value ?? selected.value?.deviceId);
 export const device = computed(() => network.devices.value.find((d) => d.id === deviceId.value));
 export const online = computed(() => device.value?.status === "online");
 export const sessionTarget = computed(() =>
@@ -50,10 +51,17 @@ export const sessionHandle = computed(() =>
 );
 
 export function select(target: AgentTarget | undefined) {
+  overviewDeviceId.value = undefined;
   selected.value = target;
   ui.drawer = false;
   pendingReveal = !!target;
   reveal();
+}
+
+export function openDevice(id: string) {
+  select(undefined);
+  overviewDeviceId.value = id;
+  toggle(id, true);
 }
 
 // Expand the selected agent's device, session and ancestors once it shows up in the tree (a new
@@ -108,6 +116,8 @@ watch(
   selected,
   (v) => uiLoaded.value && void hub.uiSet("tree.selected", v ?? null).catch(() => {}),
 );
+watch(overviewDeviceId, v =>
+  uiLoaded.value && void hub.uiSet("device.overview", v ?? null).catch(() => {}));
 watch(treeWidth, (v) => uiLoaded.value && saveLater("tree.width", v));
 watch(inspectorWidth, (v) => uiLoaded.value && saveLater("inspector.width", v));
 watch(layout, (v) => uiLoaded.value && saveLater("layout.panels", { ...v }));
@@ -115,12 +125,13 @@ watch(layout, (v) => uiLoaded.value && saveLater("layout.panels", { ...v }));
 export async function boot() {
   stream.start();
   try {
-    const [net, sel, width, rightWidth, panels] = await Promise.all([
+    const [net, sel, width, rightWidth, panels, overview] = await Promise.all([
       hub.network(),
       hub.uiGet<AgentTarget>("tree.selected"),
       hub.uiGet<number>("tree.width"),
       hub.uiGet<number>("inspector.width"),
       hub.uiGet<{ tree: boolean; inspector: boolean }>("layout.panels"),
+      hub.uiGet<string>("device.overview"),
     ]);
     if (panels) Object.assign(layout, panels);
     configFile.value = net.configFile;
@@ -130,7 +141,8 @@ export async function boot() {
     expanded.value = new Set();
     if (width) treeWidth.value = width;
     if (rightWidth) inspectorWidth.value = Math.max(320, Math.min(560, rightWidth));
-    if (sel && net.devices.some((d) => d.id === sel.deviceId)) select(sel);
+    if (overview && net.devices.some(d => d.id === overview)) openDevice(overview);
+    else if (sel && net.devices.some((d) => d.id === sel.deviceId)) select(sel);
     else autoSelect(net.devices);
   } catch (e) {
     ui.error = message(e);
@@ -146,13 +158,14 @@ function autoSelect(devices: NetworkDevice[]) {
     const a = s?.agents.find((x) => x.kind === "root") ?? s?.agents[0];
     if (s && a) return select({ deviceId: d.id, sessionId: s.id, agentId: a.id });
   }
+  if (devices[0]) openDevice(devices[0].id);
 }
 
 // The device answered "not found" for the selected agent and its session left the tree: it was archived.
 watch(
   () => [agent.status.value, sessionSummary.value] as const,
   ([status, summary]) => {
-    if (status !== "fault" || summary || !online.value) return;
+    if (!selected.value || status !== "fault" || summary || !online.value) return;
     notify("That session was archived on its device.");
     select(undefined);
   },

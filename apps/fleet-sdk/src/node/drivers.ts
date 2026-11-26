@@ -11,12 +11,16 @@ import { DpiClient } from "../client.js";
 import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./config.js";
 import { NetworkRegistry } from "./registry.js";
 import { exeDev, q, remote, rsync, run, shPath, sleep } from "./ops.js";
+import { requireDockerBuildInputs } from "./docker-build.js";
 
 export interface DriverContext {
   config: NetworkConfig;
   registry: NetworkRegistry;
   args: string[];
   log: (line: string) => void;
+  /** Refuse to adopt resources when provisioning from the hub. */
+  freshOnly?: boolean;
+  desktopPasswordFile?: string;
 }
 
 export type Verb =
@@ -103,6 +107,14 @@ async function deploy(device: NetDevice, ctx: DriverContext) {
   );
   await rsync(device, ["apps/fleet-backend", "apps/fleet-sdk"], `${code}/apps/`, ctx.config.root);
   await rsync(device, ["apps/proactive-dpi-demo/mock-repo-template"], `${code}/apps/proactive-dpi-demo/`, ctx.config.root);
+  const hasUi = await exec(device, `if [ -f "${shPath(device.codeDir)}/apps/fleet-web/package.json" ]; then echo yes; fi`);
+  if (hasUi.stdout.trim() === "yes") {
+    requireDockerBuildInputs(ctx.config.root);
+    ctx.log(`deploy ${device.id}: sync Docker sandbox build inputs for installed Web UI`);
+    await exec(device, `mkdir -p "${shPath(device.codeDir)}/vendor"`);
+    await rsync(device, ["vendor/tuxee"], `${code}/vendor/`, ctx.config.root);
+    await rsync(device, [".dockerignore"], `${code}/`, ctx.config.root);
+  }
   await exec(device, `rm -rf "${shPath(device.codeDir)}/apps/mock-repo-template"`);
   ctx.log(`deploy ${device.id}: npm ci`);
   await exec(
@@ -214,6 +226,7 @@ echo "systemd ok"`;
     const check = await exec(device, "sudo -n true", { allowFail: true });
     if (check.code === 0) await exec(device, `sudo -n sh -c ${q(privileged)}`);
     else {
+      if (ctx.freshOnly) throw Error("Passwordless sudo is required for Web provisioning");
       const password = await readHidden(`sudo password for ${device.ssh ?? "local user"}: `);
       await exec(device, `printf '%s\\n' ${q(password)} | sudo -S -p '' sh -c ${q(privileged)}`);
     }
@@ -244,6 +257,7 @@ systemctl daemon-reload`;
     const check = await exec(device, "sudo -n true", { allowFail: true });
     if (check.code === 0) await exec(device, `sudo -n sh -c ${q(privileged)}`);
     else {
+      if (ctx.freshOnly) throw Error("Passwordless sudo is required for Web provisioning");
       const password = await readHidden(`sudo password for ${device.ssh ?? "local user"}: `);
       await exec(device, `printf '%s\\n' ${q(password)} | sudo -S -p '' sh -c ${q(privileged)}`);
     }
@@ -273,6 +287,7 @@ export async function waitOnline(device: NetDevice, ctx: DriverContext, timeoutM
   while (Date.now() < end) {
     try {
       const info = await client.device({ timeoutMs: 5000 });
+      if (ctx.freshOnly && info.apiVersion !== 1) throw Error("Core API version is incompatible");
       ctx.log(`online ${device.id}: ${device.url} (${info.name}, uid ${info.uid}, ${info.models.length} models)`);
       return info;
     } catch (e) {
@@ -334,14 +349,16 @@ const sshDriver: Driver = {
   },
 };
 
-async function exeVms(): Promise<string[]> {
+export async function exeVms(): Promise<string[]> {
   const out = await exeDev<{ vms?: { vm_name?: string; name?: string; dns_name?: string }[] }>(["ls"]);
-  return (out.vms ?? []).map((v) => v.vm_name ?? v.name ?? (v.dns_name ?? "").replace(/\.exe\.xyz$/, ""));
+  if (!Array.isArray(out.vms)) throw Error("Could not verify exe.dev VM inventory");
+  return out.vms.map((v) => v.vm_name ?? v.name ?? (v.dns_name ?? "").replace(/\.exe\.xyz$/, ""));
 }
 
 async function exeCreate(device: NetDevice, ctx: DriverContext) {
   const vm = device.vm!;
   if ((await exeVms()).includes(vm)) {
+    if (ctx.freshOnly) throw Error("An exe.dev VM already exists with this name");
     ctx.log(`create ${device.id}: VM ${vm} already exists`);
   } else {
     const c = device.create ?? {};
@@ -469,6 +486,9 @@ const urlDriver: Driver = {
     await waitOnline(d, ctx);
   },
 };
+// URL attachment registers and verifies an existing core; it has no install path.
+urlDriver.attach = urlDriver.up;
+
 const dockerName = (d: NetDevice) => `meall-fleet-${d.id}`;
 const dockerImage = (d: NetDevice) => `meall-fleet-sandbox:${d.id}`;
 const dockerDataVolume = (d: NetDevice) => `meall-fleet-${d.id}-data`;
@@ -491,21 +511,28 @@ const dockerDriver: Driver = {
     const found = await run("docker", ["inspect", "--format", "{{ index .Config.Labels \"meall.fleet.device\" }}", container], { allowFail: true });
     let token: string;
     if (found.code === 0) {
+      if (ctx.freshOnly) throw Error("A Docker container already exists with this name");
       if (found.stdout.trim() !== d.id) throw Error(`Docker container ${container} exists but is not managed by Fleet`);
       const state = await run("docker", ["inspect", "--format", "{{.State.Running}}", container]);
       if (state.stdout.trim() !== "true") await run("docker", ["start", container]);
       token = await dockerToken(d, ctx);
       ctx.log(`up ${d.id}: existing Fleet container started`);
     } else {
+      requireDockerBuildInputs(ctx.config.root);
       const image = dockerImage(d);
       const data = dockerDataVolume(d);
       const work = dockerWorkVolume(d);
+      if (ctx.freshOnly) {
+        const volumes = await run("docker", ["volume", "ls", "--format", "{{.Name}}"], { timeoutMs: 15000 });
+        const existing = new Set(volumes.stdout.split(/\r?\n/));
+        if ([data, work, dockerTuxeeStateVolume(d), dockerTuxeeRootVolume(d), dockerTuxeeInitVolume(d)].some((name) => existing.has(name))) {
+          throw Error("Existing Docker data requires explicit recovery or cleanup");
+        }
+      }
       ctx.log(`build ${d.id}: MeAll Fleet Tuxee sandbox image`);
       await run("docker", ["build", "--progress=plain", "-f", "apps/fleet-backend/Dockerfile.tuxee", "-t", image, "."], {
-        cwd: ctx.config.root, timeoutMs: 1_800_000, echo: true,
+        cwd: ctx.config.root, timeoutMs: 1_800_000, echo: !ctx.freshOnly,
       });
-      const tuxeeVolumes = [dockerTuxeeStateVolume(d), dockerTuxeeRootVolume(d), dockerTuxeeInitVolume(d)];
-      for (const volume of tuxeeVolumes) await run("docker", ["volume", "create", volume]);
       for (const volume of [data, work, dockerTuxeeStateVolume(d), dockerTuxeeRootVolume(d), dockerTuxeeInitVolume(d)])
         await run("docker", ["volume", "create", volume]);
       const saved = await run("docker", [
@@ -519,6 +546,7 @@ const dockerDriver: Driver = {
         "--env", `FLEET_DEVICE_NAME=${d.id}`, image, "sh", "-lc",
         "umask 077; F=/var/lib/meall-fleet/backend.env; if [ -f \"$F\" ]; then if grep -q '^FLEET_TOKEN=' \"$F\"; then sed \"s/^FLEET_TOKEN=.*/FLEET_TOKEN=$FLEET_TOKEN/\" \"$F\" > \"$F.tmp\" && mv \"$F.tmp\" \"$F\"; else printf '\\nFLEET_TOKEN=%s\\n' \"$FLEET_TOKEN\" >> \"$F\"; fi; else printf 'FLEET_TOKEN=%s\\nFLEET_PROVIDER=faux\\nFLEET_DEVICE_NAME=%s\\nFLEET_PORT=4780\\nFLEET_HOST=0.0.0.0\\nFLEET_START_DIRS=/workspace\\n' \"$FLEET_TOKEN\" \"$FLEET_DEVICE_NAME\" > \"$F\"; fi; chmod 600 \"$F\"",
       ], { env, timeoutMs: 30_000 });
+      ctx.log(`start ${d.id}: starting Docker container`);
       await run("docker", [
         "run", "--detach", "--name", container, "--label", `meall.fleet.device=${d.id}`,
         "--restart", "unless-stopped",
@@ -528,6 +556,8 @@ const dockerDriver: Driver = {
         "--volume", `${dockerTuxeeStateVolume(d)}:/var/lib/tuxee`,
         "--volume", `${dockerTuxeeRootVolume(d)}:/root`,
         "--volume", `${dockerTuxeeInitVolume(d)}:/init`,
+        ...(ctx.desktopPasswordFile ? ["--mount", `type=bind,src=${ctx.desktopPasswordFile},dst=/run/fleet-desktop-password,readonly`,
+          "--env", "ROOT_PASSWORD_FILE=/run/fleet-desktop-password"] : []),
         "--env", "FLEET_ENV_FILE=/var/lib/meall-fleet/backend.env", image,
       ], { timeoutMs: 60_000 });
       ctx.log(`up ${d.id}: Tuxee desktop http://127.0.0.1:${d.desktopPort}; Fleet API ${d.url}; persistent Fleet/workspace/Tuxee volumes`);
@@ -548,6 +578,7 @@ const dockerDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async update(d, ctx) {
+    requireDockerBuildInputs(ctx.config.root);
     const container = dockerName(d);
     const found = await run("docker", ["inspect", "--format", "{{ index .Config.Labels \"meall.fleet.device\" }}", container], { allowFail: true });
     if (found.code !== 0 || found.stdout.trim() !== d.id) throw Error(`${d.id}: no Fleet-managed Docker core exists to update`);
@@ -583,3 +614,15 @@ export const drivers: Record<DeviceKind, Driver> = {
 
 export const defaultHome = () => homedir();
 export { q };
+
+/** Run an explicit add intent without falling back from attachment to installation. */
+export async function runDeviceAdd(
+  device: NetDevice,
+  intent: "attach" | "provision",
+  ctx: DriverContext,
+): Promise<void> {
+  const run = intent === "attach" ? drivers[device.kind].attach
+    : device.kind === "url" ? undefined : drivers[device.kind].up;
+  if (!run) throw Error(`${device.kind} does not support ${intent}`);
+  await run(device, ctx);
+}

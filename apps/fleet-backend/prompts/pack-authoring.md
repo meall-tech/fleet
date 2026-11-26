@@ -431,6 +431,32 @@ The example illustrates lifecycle signatures, not a completed capability. Replac
 
 Use `fleet-sdk/src/node/job-runtime.ts` (`JobRuns`, `startJobRun`) for atomic durable tasks plus standard job-run UI records. Keep task kinds/versions and document token kinds stable across upgrades. Register each task once. Mark truly replay-safe reads `safe`; external mutations require an honest unsafe/reconciliation boundary and durable receipts. Do not label a non-idempotent click/deploy/upload safe merely to avoid a pending decision.
 
+### Operator input and privileged commands
+
+An approved pack can request human input through `host.inputs.ask(spec, context)`. Check that `host.inputs` exists before starting work on older cores. Requests belong to a real session UUID and numeric conversation ID, and are visible across that session so the main conversation can handle a subagent's prompt.
+
+```ts
+import { randomUUID } from "node:crypto";
+
+if (!host.inputs) throw new Error("Update this core: operator input is unavailable.");
+const reply = await host.inputs.ask({
+  requestKey: `deployment:${task.id}:${randomUUID()}`,
+  sessionId: session.id,
+  agentId: String(task.conversationId),
+  title: "Authorize service restart",
+  prompt: "Enter the sudo password for the target device.",
+  secret: true
+}, context);
+// Feed reply directly to the reviewed child process's stdin. Never checkpoint or report it.
+```
+
+Use `secret: false` for ordinary text, or add a nonempty `choices: ["Continue", "Stop"]` for a choice. Titles, prompts and choices are public request metadata: never put credentials in them. Replies are limited to 4000 characters. WebUI cards and TUI `/inputs` submit/cancel through operator endpoints; there is no model reply tool. Do not use shell tools to answer on the user's behalf.
+
+Fleet persists request metadata, not replies. Values exist transiently in the approved pack/process; reviewed JavaScript is trusted, not sandboxed. Never put a reply in task input, memo, checkpoints, documents, logs, error messages, argv, artifacts or model results. Cancellation rejects the waiting call. A backend restart interrupts pending requests; an interrupted/answered/cancelled key cannot replay a secret. A new invocation needs a new key and a new operator response, plus reconciliation of any command that may already have run.
+
+For headless Fleet CLI commands, `fleet-sdk/src/node/operator-input-bridge.ts` exports `createOperatorInputBridge({ directory, ask, signal })`. Its `ask(prompt, secret, requestSignal)` callback receives cancellation when the child disconnects; pass `withAbortSignal(requestSignal, context)` from `@earendil-works/chord/context` to `host.inputs.ask`. Use a short private temporary directory; pass only its returned `env` to the child, and close the bridge and remove the directory when the child settles or is cancelled. Fleet's `readHidden()` detects that socket and routes its sudo prompt to the operator. This is not generic terminal automation: other programs need an explicit reviewed stdin/askpass adapter. Do not promise that arbitrary interactive commands will work automatically.
+
+
 ### Complete per-session durable job pattern
 
 `RunningTask` has **no `cwd`, `sessionId` or `agentId` properties**. Close over the public `PackSession` in `session(session)`: use `session.id` for artifact session scope, `task.conversationId` for conversation documents and artifact agent scope, and `(await runtime.agent(context)).cwd ?? session.cwd` for the effective conversation agent's workspace. An agent may override the session cwd. Do not read the backend process cwd or invent properties/default paths to hide a contract error.

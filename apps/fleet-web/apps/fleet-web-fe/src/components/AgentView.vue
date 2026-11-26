@@ -18,6 +18,7 @@ import { lineage } from "@sdk/models";
 import TranscriptItem from "./TranscriptItem.vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import Composer from "./Composer.vue";
+import OperatorInputPanel from "./OperatorInputPanel.vue";
 import {
   activeLineage,
   agent,
@@ -340,6 +341,11 @@ watch(
         <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
       </template>
     </div>
+    <OperatorInputPanel
+      :device-id="selected?.deviceId"
+      :session-id="selected?.sessionId"
+      :supported="!!device?.info?.capabilities?.includes('operator-input')"
+    />
     <Composer />
   </section>
 </template>

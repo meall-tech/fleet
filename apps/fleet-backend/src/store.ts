@@ -88,6 +88,8 @@ import { Artifacts, ArtifactStore } from "./artifacts.js";
 import { createArtifactTools } from "./artifact-tools.js";
 import { PackWorkflow } from "./pack-workflow.js";
 import { createPackAuthoringTools } from "./pack-authoring-tools.js";
+import { OperatorInputs } from "./operator-inputs.js";
+import type { OperatorInputSpec, OperatorInputRequest } from "../../fleet-sdk/src/operator-input.js";
 import { PackReviewReceipts, appendPackReview } from "./pack-review.js";
 
 
@@ -218,6 +220,7 @@ export class Store {
   private unlockCatalog: () => void;
   private unlockShared?: () => void;
   private readonly credentials: SqliteCredentialStore;
+  private readonly operatorInputs: OperatorInputs;
   private listeners = new Set<() => void>();
   /** Saved thresholds per session; null when the session uses the defaults for its model. */
   private compactions = new Map<string, Partial<CompactionSettings> | null>();
@@ -256,6 +259,7 @@ export class Store {
     if (options.provider === "faux") installFaux(this.models);
     this.packs = new PackRegistry(join(options.dataDir, "packs"), options.dataDir, this);
     this.unlockCatalog = lockFile(`${this.catalogPath}.lock`);
+    this.operatorInputs = new OperatorInputs(join(options.dataDir, "operator-inputs.sqlite"));
     this.catalog = new DatabaseSync(this.catalogPath);
     this.catalog.exec(`PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,name TEXT NOT NULL,cwd TEXT NOT NULL,dbPath TEXT NOT NULL UNIQUE,createdAt INTEGER NOT NULL,model TEXT NOT NULL,provider TEXT NOT NULL);
@@ -389,7 +393,7 @@ export class Store {
       defaultModel: this.defaultModel(),
       storage: { dataDir: this.options.dataDir, catalogPath: this.catalogPath, appStatePath: this.sharedStatePath },
       codeDir: CODE_DIR,
-      capabilities: ["events", "docs", "jobs", "packs", "artifacts", "pack-authoring", "continue", "max-turns", "parked-tools", "nested-tools"],
+      capabilities: ["events", "docs", "jobs", "packs", "artifacts", "pack-authoring", "continue", "max-turns", "parked-tools", "nested-tools", "operator-input"],
       jobs: [...new Map([...JOB_DEFS, ...[...this.opened.values()].flatMap(({ jobs }) => jobs.defs)].map((def) => [def.id, def])).values()],
       packs: [
         ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
@@ -580,7 +584,23 @@ export class Store {
       durable: { open: (key, options, context) => this.openPackService(id, key, dataDir, options, context) },
       events: { notify: this.notify, subscribe: (listener) => this.subscribe(listener) },
       artifacts: { publish: (input, context) => this.publishArtifact(input, context) },
+      inputs: { ask: (spec, context) => this.askOperatorInput(spec, context) },
     };
+  }
+  operatorInputsFor(sessionId: string): OperatorInputRequest[] {
+    return this.operatorInputs.list(sessionId, true);
+  }
+  replyOperatorInput(sessionId: string, id: string, value: unknown) {
+    this.operatorInputs.reply(sessionId, id, value);
+  }
+  cancelOperatorInput(sessionId: string, id: string) {
+    this.operatorInputs.cancel(sessionId, id);
+  }
+  private async askOperatorInput(spec: OperatorInputSpec, context: Context): Promise<string> {
+    context.abortSignal?.throwIfAborted();
+    const { row, c } = await this.resolveAgent(spec.sessionId, spec.agentId);
+    if (row.id !== spec.sessionId || String(c.id) !== spec.agentId) throw invalid("Operator input agent does not belong to session");
+    return this.operatorInputs.ask(spec, context);
   }
   private async prepareSessionCreate(body: CreateSessionBody): Promise<PreparedSessionCreate> {
     if (typeof body?.name !== "string") throw invalid("name is required");
@@ -2080,6 +2100,7 @@ export class Store {
     try { await this.packs.close(); } catch (error) { errors.push(error); }
     try { await this.shared?.close(); } catch (error) { errors.push(error); }
     this.unlockShared?.();
+    try { this.operatorInputs.close(); } catch (error) { errors.push(error); }
     this.catalog.close();
     this.unlockCatalog();
     this.credentials.close();
