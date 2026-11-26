@@ -57,8 +57,8 @@ export class OperatorInputs {
     return promise;
   }
 
-  list(sessionId: string): OperatorInputRequest[] {
-    const rows = this.db.prepare("SELECT * FROM operator_inputs WHERE sessionId=? ORDER BY createdAt,id").all(sessionId) as Row[];
+  list(sessionId: string, pendingOnly = false): OperatorInputRequest[] {
+    const rows = this.db.prepare(`SELECT * FROM operator_inputs WHERE sessionId=? ${pendingOnly ? "AND state='pending'" : ""} ORDER BY createdAt,id`).all(sessionId) as Row[];
     return rows.map((row) => ({ id: row.id, requestKey: row.requestKey, sessionId: row.sessionId, agentId: row.agentId,
       title: row.title, prompt: row.prompt, secret: Boolean(row.secret), ...(row.choices ? { choices: JSON.parse(row.choices) as string[] } : {}),
       state: row.state, createdAt: row.createdAt }));

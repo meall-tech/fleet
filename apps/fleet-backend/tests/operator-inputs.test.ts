@@ -22,6 +22,7 @@ test("operator input delivers one reply without persisting its value and rejects
     inputs.reply(spec.sessionId, request.id, "secret-value");
     assert.equal(await waiting, "secret-value");
     assert.equal(inputs.list(spec.sessionId)[0]?.state, "answered");
+    assert.deepEqual(inputs.list(spec.sessionId, true), []);
     assert.throws(() => inputs.reply(spec.sessionId, request.id, "twice"));
     for (const file of await readdir(dir))
       assert.ok(!(await readFile(join(dir, file))).includes(Buffer.from("secret-value")), "Reply must not be stored in database or sidecars");
@@ -48,6 +49,22 @@ test("operator input restart interrupts requests and context cancellation settle
     controller.abort();
     await assert.rejects(cancellable);
     assert.equal(inputs.list(spec.sessionId).find((item) => item.requestKey === "cancel-me")?.state, "cancelled");
+  } finally {
+    inputs.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("operator choices reject an unoffered reply without consuming the request", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fleet-inputs-"));
+  const inputs = new OperatorInputs(join(dir, "inputs.sqlite"));
+  try {
+    const waiting = inputs.ask({ ...spec, secret: false, choices: ["Continue", "Stop"] }, BACKGROUND_CONTEXT);
+    const request = inputs.list(spec.sessionId, true)[0]!;
+    assert.throws(() => inputs.reply(spec.sessionId, request.id, "Different"));
+    assert.equal(inputs.list(spec.sessionId, true)[0]?.id, request.id);
+    inputs.reply(spec.sessionId, request.id, "Continue");
+    assert.equal(await waiting, "Continue");
   } finally {
     inputs.close();
     await rm(dir, { recursive: true, force: true });

@@ -162,7 +162,7 @@ The core stores metadata and status, **not replies**. The approved pack receives
 
 Cancellation rejects the waiting call. Restart interrupts pending requests; an answered, cancelled or interrupted request key cannot recover a secret. Reconcile the previous command before issuing a new request with a new key.
 
-`apps/fleet-sdk/src/node/operator-input-bridge.ts` provides `createOperatorInputBridge({ directory, ask, signal })` for headless Fleet CLI commands. Create a short private temporary directory, adapt `ask` to the host service, pass the returned `env` to the child, and always close the bridge and remove the directory. Fleet's password reader uses this socket for sudo prompts. Other interactive programs require an explicit stdin or askpass adapter; this is not a general remote terminal.
+`apps/fleet-sdk/src/node/operator-input-bridge.ts` provides `createOperatorInputBridge({ directory, ask, signal })` for headless Fleet CLI commands. Create a short private temporary directory, pass the returned `env` to the child, and always close the bridge and remove the directory. Adapt its `ask(prompt, secret, requestSignal)` callback to the host service using `withAbortSignal(requestSignal, context)` from `@earendil-works/chord/context`: a disconnected child must cancel its pending prompt. Fleet's password reader uses this socket for sudo prompts. Other interactive programs require an explicit stdin or askpass adapter; this is not a general remote terminal.
 
 
 ## Per-session contributions

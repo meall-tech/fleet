@@ -588,7 +588,7 @@ export class Store {
     };
   }
   operatorInputsFor(sessionId: string): OperatorInputRequest[] {
-    return this.operatorInputs.list(sessionId);
+    return this.operatorInputs.list(sessionId, true);
   }
   replyOperatorInput(sessionId: string, id: string, value: unknown) {
     this.operatorInputs.reply(sessionId, id, value);

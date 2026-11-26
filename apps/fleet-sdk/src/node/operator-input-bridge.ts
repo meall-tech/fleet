@@ -12,6 +12,7 @@ export async function requestOperatorInput(prompt: string, secret = true): Promi
   if (!path || !token) throw Error("No operator-input bridge is available.");
   return new Promise((resolve, reject) => {
     const socket = createConnection(path);
+    socket.setEncoding("utf8");
     let body = "", complete = false;
     socket.on("connect", () => socket.write(JSON.stringify({ token, prompt, secret }) + "\n"));
     socket.on("data", chunk => {
@@ -33,7 +34,7 @@ export async function requestOperatorInput(prompt: string, secret = true): Promi
 
 export async function createOperatorInputBridge(options: {
   directory: string;
-  ask(prompt: string, secret: boolean): Promise<string>;
+  ask(prompt: string, secret: boolean, signal: AbortSignal): Promise<string>;
   signal?: AbortSignal;
 }): Promise<{ env: Record<string, string>; close(): Promise<void> }> {
   if (options.signal?.aborted) throw Error("Operator-input bridge was cancelled.");
@@ -44,6 +45,9 @@ export async function createOperatorInputBridge(options: {
   const sockets = new Set<Socket>();
   const server = createServer(socket => {
     sockets.add(socket);
+    socket.setEncoding("utf8");
+    const requestController = new AbortController();
+    socket.once("close", () => requestController.abort());
     socket.on("error", () => {});
     socket.on("close", () => sockets.delete(socket));
     let request = "", admitted = false;
@@ -58,7 +62,7 @@ export async function createOperatorInputBridge(options: {
           const input = JSON.parse(request.slice(0, request.indexOf("\n")));
           request = "";
           if (input.token !== token || typeof input.prompt !== "string" || !input.prompt || input.prompt.length > 4096 || typeof input.secret !== "boolean") throw Error("Invalid input request.");
-          const value = await options.ask(input.prompt, input.secret);
+          const value = await options.ask(input.prompt, input.secret, requestController.signal);
           if (typeof value !== "string" || value.length > 65536) throw Error("Invalid input reply.");
           if (!socket.destroyed) socket.end(JSON.stringify({ value }) + "\n");
         } catch { if (!socket.destroyed) socket.end('{"cancelled":true}\n'); }
