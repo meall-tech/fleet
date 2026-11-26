@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 // every machine-specific fact comes from fleet-network.yaml.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { readHidden } from "./secret-prompt.js";
 import type { DeviceKind } from "../api.js";
@@ -69,10 +69,10 @@ function localEnv(config: NetworkConfig): Record<string, string> {
 
 async function facts(device: NetDevice) {
   const out = (
-    await exec(device, `echo "HOME=$HOME"; echo "USER=$(id -un)"; echo "NODE=$(nvm which ${device.node} 2>/dev/null || command -v node || true)"`)
+    await exec(device, `echo "HOME=$HOME"; echo "USER=$(id -un)"; echo "NODE=$(nvm which ${device.node} 2>/dev/null || command -v node || true)"; printf 'TOOL_PATH=%s\\n' "$PATH"`)
   ).stdout;
   const get = (k: string) => out.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1]?.trim() ?? "";
-  return { home: get("HOME"), user: get("USER"), node: get("NODE") };
+  return { home: get("HOME"), user: get("USER"), node: get("NODE"), path: get("TOOL_PATH") };
 }
 
 const abs = (p: string, home: string) => (p === "~" ? home : p.startsWith("~/") ? `${home}/${p.slice(2)}` : p);
@@ -168,6 +168,11 @@ async function installService(device: NetDevice, ctx: DriverContext) {
   const app = device.kind === "local" ? join(ctx.config.root, "apps/fleet-backend") : `${abs(device.codeDir, f.home)}/apps/fleet-backend`;
   const fleetHome = abs(device.homeDir, f.home);
   const nodeDir = f.node.replace(/\/node$/, "");
+  // Preserve the operator's tool managers and user bins, but pin Fleet's Node first.
+  // Empty/relative entries would let a workspace impersonate installed commands.
+  const commandPath = [...new Set([
+    nodeDir, ...f.path.split(":"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
+  ].filter(isAbsolute))].join(":");
   const values = {
     LABEL: SERVICE_LABEL,
     UNIT: SYSTEMD_UNIT,
@@ -177,11 +182,13 @@ async function installService(device: NetDevice, ctx: DriverContext) {
     USER: f.user,
     FLEET_HOME: fleetHome,
     LOG: `${fleetHome}/backend.log`,
-    PATH: `${nodeDir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
+    PATH: commandPath,
   };
   const deployDir = join(ctx.config.root, "apps/fleet-backend/deploy");
   if (device.service === "launchd") {
-    const plist = fill(readFileSync(join(deployDir, "fleet-backend.plist"), "utf8"), values);
+    const plist = fill(readFileSync(join(deployDir, "fleet-backend.plist"), "utf8"), {
+      ...values, PATH: commandPath.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+    });
     await exec(
       device,
       `P="$HOME/Library/LaunchAgents/${SERVICE_LABEL}.plist"
@@ -194,7 +201,9 @@ for i in 1 2 3 4 5; do launchctl bootstrap gui/$(id -u) "$P" 2>/dev/null && brea
 launchctl print gui/$(id -u)/${SERVICE_LABEL} >/dev/null && echo "launchd ok"`,
     );
   } else {
-    const unit = fill(readFileSync(join(deployDir, "fleet-backend.service"), "utf8"), values);
+    const unit = fill(readFileSync(join(deployDir, "fleet-backend.service"), "utf8"), {
+      ...values, PATH: commandPath.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%"),
+    });
     const privileged = `cat > /etc/systemd/system/${SYSTEMD_UNIT}.service <<'FLEET_UNIT_EOF'
 ${unit}
 FLEET_UNIT_EOF

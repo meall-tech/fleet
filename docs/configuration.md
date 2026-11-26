@@ -64,6 +64,12 @@ For local/SSH/exe.dev, the environment writer retains an existing token and unre
 
 New YAML writes are private and existing files get timestamped `.backup-*` copies. Backups may contain old secrets too.
 
+### Commands available to agents and packs
+
+Managed Linux/macOS services capture the installing user's command `PATH`, with Fleet's pinned Node directory first. This keeps user-installed tools and version-manager shims available to both agent shell tools and pack processes. Empty and relative PATH entries are excluded so project files cannot impersonate installed commands.
+
+A system service does not otherwise run your interactive shell startup files or inherit aliases/functions. Changing your shell's PATH later requires refreshing the core service with `npm --prefix apps/fleet-sdk run net -- service DEVICE` (from the checkout root) or `./fleet device update DEVICE`. Installing another executable into an already-captured directory needs no service update. Provider credentials stay core-local; this does not copy your shell's secrets into agent subprocesses.
+
 ## Authenticate providers
 
 For an installed local core:
