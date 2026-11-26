@@ -215,10 +215,12 @@ async function provision(event: SubmitEvent) {
     operation,
     kind,
     id: String(fields.get("id")),
-    port: Number(fields.get("port")),
-    desktopPort: Number(fields.get("desktopPort")),
+    ...(fields.get("port") ? { port: Number(fields.get("port")) } : {}),
+    ...(kind === "docker" && fields.get("desktopPort")
+      ? { desktopPort: Number(fields.get("desktopPort")) } : {}),
   };
   form.reset();
+  provisionKind.value = "docker";
   lastProvision.value = operation;
   localStorage.setItem("fleet.last-provision", operation);
   polling.value = true;
@@ -477,13 +479,15 @@ function keydown(e: KeyboardEvent) {
                       </select>
                     </label>
                     <label>Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}" /></label>
-                    <label>Fleet API port <input name="port" type="number" min="1" max="65535" required /></label>
-                    <label v-if="provisionKind === 'docker'">Desktop port <input name="desktopPort" type="number" min="1" max="65535" required /></label>
+                    <label>Fleet API port (optional) <input name="port" type="number" min="1" max="65535" :placeholder="provisionKind === 'docker' ? 'Automatic — available port' : '4780 on the new VM'" /></label>
+                    <label v-if="provisionKind === 'docker'">Desktop port (optional) <input name="desktopPort" type="number" min="1" max="65535" placeholder="Automatic — available port" /></label>
+                    <p class="muted">Leave ports blank for automatic selection at provisioning time. Enter a port only to override it.</p>
                     <button class="primary small" type="submit">{{ polling ? "Provisioning…" : "Provision device" }}</button>
                   </fieldset>
                 </form>
                 <p v-if="provisionStatus" class="management-status" role="status">
                   {{ provisionStatus.input.id }}: {{ provisionStatus.state }}<template v-if="provisionStatus.message">. {{ provisionStatus.message }}</template>
+                  <template v-if="provisionStatus.ports"> · API {{ provisionStatus.ports.port }}<template v-if="provisionStatus.ports.desktopPort"> · Desktop {{ provisionStatus.ports.desktopPort }}</template></template>
                 </p>
                 <button
                   v-if="lastProvision && !polling"

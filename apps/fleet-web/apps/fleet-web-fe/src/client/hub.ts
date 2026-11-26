@@ -32,6 +32,7 @@ export interface ProvisionStatus {
   state: string;
   definitionSaved: boolean;
   message?: string;
+  ports?: { port: number; desktopPort?: number };
 }
 
 export const hub = {

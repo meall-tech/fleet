@@ -174,6 +174,14 @@ other device kinds are not stopped or detached as a fallback.
 access to the local Docker daemon, two distinct free loopback ports, and Fleet
 storage outside the image build context. exe.dev requires a working account,
 trusted SSH host keys, non-interactive SSH, and passwordless sudo on the VM.
+
+Port fields are optional. Blank Docker ports are chosen from available loopback
+ports when provisioning starts, avoiding configured device ports and each other.
+Blank exe.dev API ports default to `4780` on the new VM; no desktop port is needed.
+The operation status shows the chosen ports. Explicit values are overrides, and
+Docker ports are checked again before creating the container. Another program
+can still claim a port between checking it and Docker binding it.
+
 The Web UI does not prompt for SSH or sudo credentials. Local-service and SSH
 provisioning and destructive removal are not exposed in the Web UI.
 

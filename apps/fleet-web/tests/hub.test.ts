@@ -17,6 +17,7 @@ import {
 import { readSse } from "../../fleet-sdk/src/sse.js";
 import { NetworkRegistry } from "../../fleet-sdk/src/node/registry.js";
 import type { MuxFrame, NetworkDevice } from "../../fleet-sdk/src/api.js";
+import { parseNetworkConfig } from "../../fleet-sdk/src/node/config.js";
 
 async function bootHub(home: string, networkFile: string, env: Record<string, string>) {
   const port = await freePort();
@@ -495,6 +496,7 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 `, { mode: 0o700 });
+  writeFileSync(join(bin, "ssh"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
   writeFileSync(file, "devices: {}\n");
   const hub = await bootHub(join(t.root, "hub"), file, {
     FLEET_HUB_OPERATOR_KEY: key, FAKE_DOCKER_LOG: log, PATH: `${bin}:${process.env.PATH}`,
@@ -507,7 +509,7 @@ esac
       method: "POST", headers: { "content-type": "application/json", authorization, origin: hub.base }, body: JSON.stringify(body),
     });
     const terminal = async (operation: string) => {
-      let status: { state?: string; definitionSaved?: boolean; message?: string } = {};
+      let status: { state?: string; definitionSaved?: boolean; message?: string; ports?: { port: number; desktopPort?: number } } = {};
       await until(async () => {
         status = await (await post("provision-status", { operation })).json();
         return status.state === "failed" || status.state === "complete";
@@ -541,6 +543,35 @@ esac
     const duplicate = { ...build, operation: "4".repeat(36) };
     assert.equal((await post("provision", duplicate)).status, 202);
     assert.match((await terminal(duplicate.operation)).message ?? "", /ID already exists/);
+    const automatic = { operation: "5".repeat(36), id: "auto-ports", kind: "docker" };
+    assert.equal((await post("provision", automatic)).status, 202);
+    const automaticStatus = await terminal(automatic.operation);
+    assert.equal(automaticStatus.definitionSaved, true);
+    assert.ok(automaticStatus.ports);
+    const chosen = automaticStatus.ports;
+    assert.notEqual(chosen.port, chosen.desktopPort);
+    for (const selected of [chosen.port, chosen.desktopPort]) {
+      assert.ok(Number.isInteger(selected) && selected! > 0 && selected! <= 65535);
+      assert.ok(![address.port, build.port, build.desktopPort].includes(selected!));
+    }
+    const saved = parseNetworkConfig(readFileSync(file, "utf8"), file).devices[automatic.id]!;
+    assert.equal(saved.port, chosen.port);
+    assert.equal(saved.desktopPort, chosen.desktopPort);
+    assert.equal((await post("provision", automatic)).status, 202);
+    assert.deepEqual((await terminal(automatic.operation)).ports, chosen);
+    const partial = { operation: "6".repeat(36), id: "auto-desktop", kind: "docker", port: await freePort() };
+    assert.equal((await post("provision", partial)).status, 202);
+    const partialStatus = await terminal(partial.operation);
+    assert.equal(partialStatus.definitionSaved, true);
+    assert.equal(partialStatus.ports?.port, partial.port);
+    assert.ok(partialStatus.ports?.desktopPort);
+    assert.notEqual(partialStatus.ports.desktopPort, partial.port);
+    const remote = { operation: "7".repeat(36), id: "remote-default", kind: "exe-dev" };
+    assert.equal((await post("provision", remote)).status, 202);
+    assert.deepEqual((await terminal(remote.operation)).ports, { port: 4780 });
+    for (const invalid of [0, -1, 65536, null, "4780"]) {
+      assert.equal((await post("provision", { ...automatic, port: invalid })).status, 400);
+    }
   } finally {
     blocker.close();
     await hub.stop();
@@ -568,17 +599,16 @@ test("real Docker: provision, reveal, pause, resume and detach a Tuxee device", 
     };
     const network = async () => (await (await fetch(`${hub.base}/api/network`)).json()).devices as NetworkDevice[];
     const waitStatus = (status: string) => until(async () => (await network()).find((device) => device.id === id)?.status === status, 15_000, status);
-    const port = await freePort();
-    let desktopPort = await freePort();
-    while (port === desktopPort) desktopPort = await freePort();
     const operation = "3".repeat(36);
-    assert.equal((await post("provision", { operation, id, kind: "docker", port, desktopPort })).status, 202);
+    assert.equal((await post("provision", { operation, id, kind: "docker" })).status, 202);
     let result;
     await until(async () => {
       result = (await post("provision-status", { operation })).data;
       return result.state === "failed" || result.state === "complete";
     }, 180_000, "provisioning terminal state");
     assert.equal(result!.state, "complete", JSON.stringify(result));
+    const { port, desktopPort } = result!.ports;
+    assert.ok(port > 0 && desktopPort > 0 && port !== desktopPort);
     await waitStatus("online");
     await until(async () => (await post("desktop", { id, reveal: false })).status === 200, 25_000, "Tuxee ready");
     const desktop = await post("desktop", { id, reveal: false });

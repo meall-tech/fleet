@@ -16,7 +16,7 @@ import type { DeviceMonitor } from "./monitor.js";
 export type ProvisionInput = {
   id: string;
   kind: "docker" | "exe-dev";
-  port: number;
+  port?: number;
   desktopPort?: number;
 };
 type State =
@@ -32,6 +32,7 @@ export type ProvisionRecord = {
   state: State;
   definitionSaved: boolean;
   message?: string;
+  ports?: { port: number; desktopPort?: number };
 };
 const active = new Set<string>();
 const location = (id: string) => join(fleetHome(), "device-operations", `${id}.json`);
@@ -55,11 +56,15 @@ export function readProvision(id: string): ProvisionRecord | undefined {
   }
 }
 
-async function checkPort(port: number) {
+async function checkPort(port: number): Promise<number> {
   const socket = createServer();
-  await new Promise<void>((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     socket.once("error", () => reject(Error(`Loopback port ${port} is unavailable.`)));
-    socket.listen(port, "127.0.0.1", () => socket.close(() => resolve()));
+    socket.listen(port, "127.0.0.1", () => {
+      const address = socket.address();
+      const selected = address && typeof address === "object" ? address.port : 0;
+      socket.close(() => selected ? resolve(selected) : reject(Error("Could not select a port.")));
+    });
   });
 }
 
@@ -96,12 +101,32 @@ export function submitProvision(
     try {
       await withNetworkMutation(file, async () => {
         save("validating");
-        const { id, kind, port, desktopPort } = input;
+        const { id, kind } = input;
         const doc = readNetworkDocument(file);
         if (Object.hasOwn(doc.devices!, id) || registry.get(id)) {
           failure = "Device ID already exists. Use a different ID or recover the existing device.";
           throw Error();
         }
+        const configured = parseNetworkConfig(JSON.stringify(doc), file);
+        const reserved = new Set<number>(Object.values(configured.devices).flatMap(device =>
+          [device.port, ...(device.kind === "docker" && device.desktopPort !== undefined ? [device.desktopPort] : [])]));
+        if (input.port !== undefined) reserved.add(input.port);
+        if (input.desktopPort !== undefined) reserved.add(input.desktopPort);
+        const freePort = async () => {
+          for (let attempt = 0; attempt < 32; attempt++) {
+            const candidate = await checkPort(0);
+            if (!reserved.has(candidate)) {
+              reserved.add(candidate);
+              return candidate;
+            }
+          }
+          throw Error("Could not find an available port.");
+        };
+        failure = "Could not select available ports. Choose explicit ports and retry.";
+        const port = input.port ?? (kind === "docker" ? await freePort() : 4780);
+        reserved.add(port);
+        const desktopPort = kind === "docker" ? (input.desktopPort ?? await freePort()) : undefined;
+        record.ports = { port, ...(desktopPort === undefined ? {} : { desktopPort }) };
         const entry =
           kind === "docker"
             ? {

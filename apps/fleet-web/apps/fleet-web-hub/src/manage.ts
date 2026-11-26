@@ -309,9 +309,10 @@ export function mountManagement(
       !validOperation(operation) ||
       typeof id !== "string" ||
       !DEVICE_ID.test(id) ||
-      !validPort(port) ||
+      (port !== undefined && !validPort(port)) ||
       (kind !== "docker" && kind !== "exe-dev") ||
-      (kind === "docker" && (!validPort(desktopPort) || desktopPort === port))
+      (kind === "docker" && desktopPort !== undefined &&
+        (!validPort(desktopPort) || desktopPort === port))
     )
       return res.status(400).json({ error: { message: "Invalid provision request." } });
     try {
