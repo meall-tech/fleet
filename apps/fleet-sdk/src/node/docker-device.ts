@@ -1,6 +1,9 @@
+import { join } from "node:path";
+import { fleetHome } from "./registry.js";
 import { run } from "./ops.js";
 import type { NetDevice } from "./config.js";
 
+export const desktopSecretPath = (id: string) => join(fleetHome(), "desktop-secrets", `${id}.password`);
 export const dockerContainer = (id: string) => `meall-fleet-${id}`;
 
 export async function inspectDockerDevice(device: NetDevice) {

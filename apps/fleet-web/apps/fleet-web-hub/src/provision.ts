@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { exeVms, runDeviceAdd } from "../../../../fleet-sdk/src/node/drivers.js";
-import { inspectDockerDevice } from "../../../../fleet-sdk/src/node/docker-device.js";
+import { desktopSecretPath, inspectDockerDevice } from "../../../../fleet-sdk/src/node/docker-device.js";
 import {
   readNetworkDocument,
   withNetworkMutation,
@@ -35,8 +35,7 @@ export type ProvisionRecord = {
 };
 const active = new Set<string>();
 const location = (id: string) => join(fleetHome(), "device-operations", `${id}.json`);
-export const desktopSecretPath = (id: string) =>
-  join(fleetHome(), "desktop-secrets", `${id}.password`);
+
 
 export function readProvision(id: string): ProvisionRecord | undefined {
   try {

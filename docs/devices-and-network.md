@@ -146,8 +146,7 @@ checks the token against the core before writing a definition. No service is
 installed or started. The core token goes in the local registry, not in YAML.
 If registration fails after saving, use the CLI to register the existing
 ID instead of adding it again. A failed verification does not save anything.
-Provisioning, desktop access, and lifecycle actions still require the CLI or
-other existing tools.
+
 
 The same **Manage devices** panel can detach a device. This removes its
 network definition and registration without stopping or deleting the core
@@ -177,7 +176,8 @@ Provisioning continues when you close the page. Reopen **Manage devices** and
 use **Check last provisioning operation** with the operator key to see the
 recorded result. For failures before saving, correct the problem and submit a
 new operation. For failures after saving, check for partially created resources
-before CLI recovery or cleanup. Repeating an operation ID does not create a
+before using `fleet device start <id>` or CLI cleanup. Docker recovery
+reuses the protected first-boot password file when the hub already created it. Repeating an operation ID does not create a
 second device. A hub restart interrupts the background worker; it does not
 blindly replay a provider operation.
 
@@ -196,3 +196,7 @@ password using a read-only file backed by private host storage. Use **Reveal
 password** and then **Copy** deliberately; passwords changed in Tuxee are not
 tracked. Attach does not recover an unmanaged password. Detach leaves the
 desktop and the private password file intact.
+
+To run the real Docker hub regression test, install the repository dependencies
+and run `FLEET_TEST_DOCKER=1 npm --prefix apps/fleet-web test`. The test creates
+and cleans up its own container, named volumes, and image.

@@ -60,6 +60,7 @@ COPY vendor/tuxee/docker/build-audio.sh /build-audio.sh
 RUN sh /build-audio.sh /output
 
 FROM agent0ai/tuxee:v1.6.1 AS tuxee-runtime
+COPY --chmod=0755 vendor/tuxee/docker/entrypoint.sh /opt/tuxee/entrypoint.sh
 COPY --from=tuxee-backend /tuxee /usr/local/lib/tuxee/tuxee
 COPY --from=tuxee-gui /output/ /
 COPY --from=tuxee-audio /output/ /

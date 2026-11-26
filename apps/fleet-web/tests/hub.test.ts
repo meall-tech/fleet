@@ -436,7 +436,7 @@ test("provisioning rejects port conflicts and records a replay-safe failure afte
   writeFileSync(docker, `#!/bin/sh
 printf '%s\n' "$1 $2" >> "$FAKE_DOCKER_LOG"
 case "$1 $2" in
-  'container ls'|'volume ls') exit 0 ;;
+  'container ls'|'volume ls') test ! -f "$FAKE_DOCKER_LOG.unavailable" ;;
   *) exit 1 ;;
 esac
 `, { mode: 0o700 });
@@ -459,6 +459,12 @@ esac
       });
       return status;
     };
+    writeFileSync(`${log}.unavailable`, "");
+    const missing = { operation: "0".repeat(36), id: "missing-docker", kind: "docker", port: await freePort(), desktopPort: await freePort() };
+    assert.equal((await post("provision", missing)).status, 202);
+    assert.match((await terminal(missing.operation)).message ?? "", /Docker access/);
+    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+    await import("node:fs/promises").then(({ unlink }) => unlink(`${log}.unavailable`));
     const port = await freePort();
     const address = blocker.address();
     assert.ok(address && typeof address === "object");
@@ -477,9 +483,82 @@ esac
     assert.ok(!(await (await post("provision-status", { operation: build.operation })).text()).includes(secret));
     assert.ok(!hub.output().includes(secret));
     assert.ok(!readFileSync(file, "utf8").includes(secret));
+    const duplicate = { ...build, operation: "4".repeat(36) };
+    assert.equal((await post("provision", duplicate)).status, 202);
+    assert.match((await terminal(duplicate.operation)).message ?? "", /ID already exists/);
   } finally {
     blocker.close();
     await hub.stop();
+    await t.cleanup();
+  }
+});
+
+test("real Docker: provision, reveal, pause, resume and detach a Tuxee device", {
+  skip: process.env.FLEET_TEST_DOCKER !== "1", timeout: 240_000,
+}, async () => {
+  const t = await tempStore();
+  const key = "c".repeat(64);
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, "devices: {}\n");
+  const id = `issue5-e2e-${process.pid}`;
+  const name = `meall-fleet-${id}`;
+  const hub = await bootHub(join(t.root, "hub"), file, { FLEET_HUB_OPERATOR_KEY: key });
+  const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const post = async (path: string, body: unknown, authorization = `Bearer ${key}`) => {
+      const response = await fetch(`${hub.base}/api/network/management/${path}`, {
+        method: "POST", headers: { "content-type": "application/json", authorization, origin: hub.base }, body: JSON.stringify(body),
+      });
+      return { status: response.status, cache: response.headers.get("cache-control"), data: await response.json() };
+    };
+    const network = async () => (await (await fetch(`${hub.base}/api/network`)).json()).devices as NetworkDevice[];
+    const waitStatus = (status: string) => until(async () => (await network()).find((device) => device.id === id)?.status === status, 15_000, status);
+    const port = await freePort();
+    let desktopPort = await freePort();
+    while (port === desktopPort) desktopPort = await freePort();
+    const operation = "3".repeat(36);
+    assert.equal((await post("provision", { operation, id, kind: "docker", port, desktopPort })).status, 202);
+    let result;
+    await until(async () => {
+      result = (await post("provision-status", { operation })).data;
+      return result.state === "failed" || result.state === "complete";
+    }, 180_000, "provisioning terminal state");
+    assert.equal(result!.state, "complete", JSON.stringify(result));
+    await waitStatus("online");
+    await until(async () => (await post("desktop", { id, reveal: false })).status === 200, 25_000, "Tuxee ready");
+    const desktop = await post("desktop", { id, reveal: false });
+    assert.deepEqual(desktop.data, { url: `http://127.0.0.1:${desktopPort}`, passwordAvailable: true });
+    assert.equal((await post("desktop", { id, reveal: true }, "")).status, 403);
+    const reveal = await post("desktop", { id, reveal: true });
+    assert.equal(reveal.cache, "no-store");
+    const password = reveal.data.password;
+    assert.match(password, /^[A-Za-z0-9_-]{32}$/);
+    assert.ok(!docker("logs", name).includes(password));
+    assert.ok(!docker("inspect", name).includes(password));
+    assert.ok(!JSON.stringify(await network()).includes(password));
+    assert.ok(!JSON.stringify((await post("provision-status", { operation })).data).includes(password));
+    assert.equal((await post("docker-power", { id, paused: true })).status, 200);
+    await waitStatus("paused");
+    assert.equal((await post("docker-power", { id, paused: false })).status, 200);
+    await waitStatus("online");
+    assert.equal((await post("detach", { id })).status, 200);
+    assert.equal(docker("inspect", "--format", "{{.State.Running}}", name).trim(), "true");
+    assert.deepEqual(await network(), []);
+    assert.equal((await post("attach-docker", { id, port: port === 1 ? 2 : 1, desktopPort })).status, 422);
+    docker("stop", name);
+    assert.equal((await post("attach-docker", { id, port, desktopPort })).status, 422);
+    assert.equal(docker("inspect", "--format", "{{.State.Running}}", name).trim(), "false");
+    docker("start", name);
+    await until(async () => (await fetch(`http://127.0.0.1:${port}/healthz`).catch(() => undefined))?.ok === true, 30_000);
+    assert.equal((await post("attach-docker", { id, port, desktopPort })).status, 201);
+    await waitStatus("online");
+  } finally {
+    await hub.stop();
+    const cleanup = (...args: string[]) => { try { docker(...args); } catch {} };
+    cleanup("unpause", name);
+    cleanup("rm", "-f", name);
+    cleanup("volume", "rm", ...["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"].map((suffix) => `${name}-${suffix}`));
+    cleanup("image", "rm", `meall-fleet-sandbox:${id}`);
     await t.cleanup();
   }
 });

@@ -13,12 +13,13 @@ import { DEVICE_ID, type NetworkRegistry } from "../../../../fleet-sdk/src/node/
 import type { DeviceMonitor } from "./monitor.js";
 
 import {
+  desktopSecretPath,
   inspectDockerDevice,
   readRunningDockerToken,
   setDockerPaused,
 } from "../../../../fleet-sdk/src/node/docker-device.js";
 
-import { desktopSecretPath, readProvision, submitProvision } from "./provision.js";
+import { readProvision, submitProvision } from "./provision.js";
 const validPort = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 65535;
 const validOperation = (value: unknown): value is string =>

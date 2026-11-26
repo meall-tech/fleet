@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { stringify } from "yaml";
 import { parseNetworkConfig, loadNetworkConfig, tryLoadNetworkConfig, syncConfigToRegistry, DEFAULT_START_DIR } from "../src/node/config.js";
 import { detachNetworkDevice, readNetworkDocument, withNetworkMutation, writeNetworkDocument } from "../src/node/config-file.js";
 import { NetworkRegistry } from "../src/node/registry.js";
+import { desktopSecretPath } from "../src/node/docker-device.js";
 import { drivers, runDeviceAdd } from "../src/node/drivers.js";
 import { readHidden } from "../src/node/secret-prompt.js";
 import { run, SSH_OPTS } from "../src/node/ops.js";
@@ -255,7 +256,9 @@ async function start(id: string) {
   const registry = new NetworkRegistry();
   try {
     syncConfigToRegistry(config, registry);
-    await drivers[device.kind].up?.(device, { config, registry, args: [], log: console.log });
+    const secret = resolve(desktopSecretPath(id));
+    const desktopPasswordFile = device.kind === "docker" && existsSync(secret) ? secret : undefined;
+    await drivers[device.kind].up?.(device, { config, registry, args: [], log: console.log, desktopPasswordFile });
   } finally { registry.close(); }
 }
 async function update(id: string) {
