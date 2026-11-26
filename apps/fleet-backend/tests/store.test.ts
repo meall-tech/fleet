@@ -458,3 +458,35 @@ test("owned subagents retain core after Safety is disabled and survive recovery"
     await t.cleanup();
   }
 });
+
+for (const kind of ["subagent", "job"] as const) {
+  test(`opted-in ${kind} completion wakes the requesting thread exactly once`, async () => {
+    const t = await tempStore();
+    let store = await t.open();
+    try {
+      const session = await store.create({ name: "Completion follow-up", cwd: t.work, model: faux });
+      let main = await store.resolveAgent(session.id, "main");
+      installFaux(store.models).setResponses([
+        fauxAssistantMessage(kind === "subagent"
+          ? fauxToolCall("subagent", { task: "Inspect workspace", wake_on_completion: true })
+          : fauxToolCall("run_durable_job", { job: "workspace-snapshot", wake_on_completion: true }), { stopReason: "toolUse" }),
+        fauxAssistantMessage("Work in progress or worker complete."),
+        fauxAssistantMessage("Work in progress or worker complete."),
+        fauxAssistantMessage("Parent reacted to completion."),
+      ]);
+      const initial = await store.send(main.c, { content: "Start the work and react automatically when done.", requestId: `test-${kind}` });
+      assert.equal((await store.settled(main.h, initial.id as number, 15000)).status, "done");
+      const inputs = async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.user" && JSON.stringify(e).includes("Fleet completion follow-up"));
+      await until(async () => (await inputs()).length === 1);
+      await until(async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.assistant").length >= 3);
+      assert.match(JSON.stringify(await inputs()), kind === "job" ? /check_durable_job/ : /conversationId/);
+      await store.close();
+      store = await t.open();
+      main = await store.resolveAgent(session.id, "main");
+      assert.equal((await inputs()).length, 1);
+    } finally {
+      await store.close();
+      await t.cleanup();
+    }
+  });
+}
