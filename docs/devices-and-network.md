@@ -147,4 +147,12 @@ installed or started. The core token goes in the local registry, not in YAML.
 If registration fails after saving, use the CLI to register the existing
 ID instead of adding it again. A failed verification does not save anything.
 Provisioning, desktop access, and lifecycle actions still require the CLI or
-other existing tools; this Web UI flow only attaches URL devices.
+other existing tools.
+
+The same **Manage devices** panel can detach a device. This removes its
+network definition and registration without stopping or deleting the core
+or its data. Retrying detach is safe.
+
+The device CLI and hub reject concurrent writes against the same configuration
+file. If a crashed process leaves a `.mutation-lock` beside the network file,
+verify that no device change is running before removing that marker and retrying.

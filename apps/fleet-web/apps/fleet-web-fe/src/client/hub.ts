@@ -29,6 +29,8 @@ async function call<T>(method: string, path: string, body?: unknown, key?: strin
 
 export const hub = {
   management: () => call<{ enabled: boolean }>("GET", "/network/management"),
+  detach: (id: string, key: string) =>
+    call<{ id: string }>("POST", "/network/management/detach", { id }, key),
   attachUrl: (id: string, url: string, token: string, key: string) =>
     call<{ id: string }>("POST", "/network/management/attach-url", { id, url, token }, key),
   network: () => call<{ configFile?: string; devices: NetworkDevice[] }>("GET", "/network"),

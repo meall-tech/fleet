@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { stringify } from "yaml";
 import { parseNetworkConfig, loadNetworkConfig, tryLoadNetworkConfig, syncConfigToRegistry, DEFAULT_START_DIR } from "../src/node/config.js";
-import { readNetworkDocument, writeNetworkDocument } from "../src/node/config-file.js";
+import { detachNetworkDevice, readNetworkDocument, withNetworkMutation, writeNetworkDocument } from "../src/node/config-file.js";
 import { NetworkRegistry } from "../src/node/registry.js";
 import { drivers, runDeviceAdd } from "../src/node/drivers.js";
 import { readHidden } from "../src/node/secret-prompt.js";
@@ -178,6 +178,11 @@ async function remove(id: string, parsed: ParsedArgs) {
     const purge = parsed.switches.has("purge");
     if (purge && !destroy && !uninstall) throw Error("--purge requires --destroy or --uninstall");
     if ([destroy, uninstall, stop].filter(Boolean).length > 1) throw Error("Choose only one of --stop, --uninstall, or --destroy");
+    if (!destroy && !uninstall && !stop) {
+      if (!detachNetworkDevice(file, registry, id)) throw Error(`Unknown device: ${id}`);
+      console.log(`Removed ${id} from this Fleet network; running core and data were left intact.`);
+      return;
+    }
     if (destroy) {
       if (!device || !(device.kind === "docker" || device.kind === "exe-dev"))
         throw Error("--destroy is supported only for Docker and exe.dev managed devices");
@@ -326,6 +331,10 @@ async function removeLocalDevice(requested?: string, purge = false) {
 
 
 export async function deviceCommand(args: string[]) {
+  return withNetworkMutation(networkFile(), () => dispatchDeviceCommand(args));
+}
+
+async function dispatchDeviceCommand(args: string[]) {
   const [action, ...rest] = args;
   const parsed = parseArgs(rest);
   if (action === "ensure-local") {

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { parse, stringify } from "yaml";
@@ -39,4 +39,30 @@ export function writeNetworkDocument(file: string, document: Document, backup = 
     throw error;
   }
   return backupPath;
+}
+
+/** Serialize cooperating CLI and hub mutations, including their registry writes. */
+export async function withNetworkMutation<T>(file: string, action: () => T | Promise<T>): Promise<T> {
+  const path = resolve(file);
+  mkdirSync(dirname(path), { recursive: true });
+  const lock = `${path}.mutation-lock`;
+  let fd: number;
+  try { fd = openSync(lock, "wx", 0o600); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    throw Object.assign(Error("Another Fleet network change is in progress."), { code: "NETWORK_BUSY" });
+  }
+  try { return await action(); }
+  finally { closeSync(fd); unlinkSync(lock); }
+}
+
+/** Remove only the network definition and registry entry; never call a driver. */
+export function detachNetworkDevice(file: string, registry: import("./registry.js").NetworkRegistry, id: string): boolean {
+  const document = readNetworkDocument(file);
+  const defined = Object.hasOwn(document.devices!, id);
+  if (defined) {
+    delete document.devices![id];
+    writeNetworkDocument(file, document);
+  }
+  return registry.remove(id) || defined;
 }

@@ -44,6 +44,23 @@ async function attachUrl(event: SubmitEvent) {
   }
 }
 
+const detaching = ref(false);
+async function detach(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form);
+  const id = String(fields.get("id"));
+  const key = String(fields.get("key"));
+  form.reset();
+  if (!window.confirm(`Detach ${id}? The core will keep running and its data will be retained.`))
+    return;
+  detaching.value = true;
+  try {
+    if (await attempt(() => hub.detach(id, key))) notify(`Detached ${id}.`);
+  } finally {
+    detaching.value = false;
+  }
+}
+
 interface Row {
   node: TreeNode;
   depth: number;
@@ -205,7 +222,26 @@ function keydown(e: KeyboardEvent) {
             <button type="submit">{{ attaching ? "Verifying…" : "Attach" }}</button>
           </fieldset>
         </form>
-        <p>Provisioning and lifecycle actions are not available in this view.</p>
+        <form
+          v-if="managementEnabled && network.devices.value.length"
+          autocomplete="off"
+          @submit.prevent="detach"
+        >
+          <fieldset :disabled="detaching">
+            <legend>Detach device</legend>
+            <label
+              >Device
+              <select name="id" required>
+                <option v-for="device in network.devices.value" :key="device.id" :value="device.id">
+                  {{ device.id }}
+                </option>
+              </select></label
+            >
+            <label>Operator key <input name="key" type="password" required /></label>
+            <button type="submit">Detach</button>
+          </fieldset>
+        </form>
+        <p>Provisioning and managed lifecycle actions are not available in this view.</p>
       </section>
       <div
         ref="list"

@@ -1,7 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
-import type { Express } from "express";
+import type { Express, RequestHandler } from "express";
 import {
+  detachNetworkDevice,
   readNetworkDocument,
+  withNetworkMutation,
   writeNetworkDocument,
 } from "../../../../fleet-sdk/src/node/config-file.js";
 import { parseNetworkConfig } from "../../../../fleet-sdk/src/node/config.js";
@@ -19,9 +21,7 @@ export function mountManagement(
   const enabled = host === "127.0.0.1" && !!key && /^[a-f0-9]{64}$/.test(key);
   const path = "/api/network/management";
   app.get(path, (_req, res) => res.json({ enabled }));
-  app.post(`${path}/attach-url`, async (req, res) => {
-    const fail = (status: number, message: string) =>
-      res.status(status).json({ error: { message } });
+  const authorize: RequestHandler = (req, res, next) => {
     const credential = req.get("authorization") ?? "";
     if (
       !enabled ||
@@ -31,8 +31,14 @@ export function mountManagement(
       !/^Bearer [a-f0-9]{64}$/.test(credential) ||
       !timingSafeEqual(Buffer.from(credential.slice(7)), Buffer.from(key!))
     ) {
-      return fail(403, "Local operator authorization required.");
+      res.status(403).json({ error: { message: "Local operator authorization required." } });
+      return;
     }
+    next();
+  };
+  app.post(`${path}/attach-url`, authorize, async (req, res) => {
+    const fail = (status: number, message: string) =>
+      res.status(status).json({ error: { message } });
     const { id, url, token } = req.body ?? {};
     if (
       typeof id !== "string" ||
@@ -84,35 +90,57 @@ export function mountManagement(
     }
     let saved = false;
     try {
-      const doc = readNetworkDocument(file);
-      if (Object.hasOwn(doc.devices!, id) || registry.get(id))
-        return fail(409, "Device ID already exists.");
-      const next = {
-        ...doc,
-        devices: { ...doc.devices, [id]: { kind: "url", url: endpoint.origin } },
-      };
-      const config = parseNetworkConfig(JSON.stringify(next), file);
-      writeNetworkDocument(file, next);
-      saved = true;
-      const device = config.devices[id]!;
-      registry.upsert({
-        id,
-        name: device.name,
-        kind: "url",
-        url: device.url,
-        source: "config",
-        token,
+      return await withNetworkMutation(file, () => {
+        const doc = readNetworkDocument(file);
+        if (Object.hasOwn(doc.devices!, id) || registry.get(id))
+          return fail(409, "Device ID already exists.");
+        const next = {
+          ...doc,
+          devices: { ...doc.devices, [id]: { kind: "url", url: endpoint.origin } },
+        };
+        const config = parseNetworkConfig(JSON.stringify(next), file);
+        writeNetworkDocument(file, next);
+        saved = true;
+        const device = config.devices[id]!;
+        registry.upsert({
+          id,
+          name: device.name,
+          kind: "url",
+          url: device.url,
+          source: "config",
+          token,
+        });
+        registry.learnUid(id, uid);
+        monitor.check(id);
+        return res.status(201).json({ id });
       });
-      registry.learnUid(id, uid);
-      monitor.check(id);
-      return res.status(201).json({ id });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
+        return fail(409, "Another Fleet network change is in progress.");
       return fail(
         500,
         saved
           ? "Definition saved, but registration failed. Recover it with Fleet CLI."
           : "Could not save the network definition.",
       );
+    }
+  });
+  app.post(`${path}/detach`, authorize, async (req, res) => {
+    const { id } = req.body ?? {};
+    const fail = (status: number, message: string) =>
+      res.status(status).json({ error: { message } });
+    if (typeof id !== "string" || !DEVICE_ID.test(id))
+      return fail(400, "A valid device ID is required.");
+    try {
+      await withNetworkMutation(file, () => {
+        detachNetworkDevice(file, registry, id);
+        monitor.forget(id);
+      });
+      return res.json({ id });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
+        return fail(409, "Another Fleet network change is in progress.");
+      return fail(500, "Could not complete detachment. Retry detaching the device.");
     }
   });
 }

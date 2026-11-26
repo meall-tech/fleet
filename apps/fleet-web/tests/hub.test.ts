@@ -406,6 +406,18 @@ test("URL attachment checks local operator authorization and verifies the core b
     assert.ok(!readFileSync(file, "utf8").includes(token));
     assert.ok(!(await (await fetch(`${hub.base}/api/network`)).text()).includes(token));
     assert.ok(!hub.output().includes(token));
+    const detach = (authorization: string) => fetch(`${hub.base}/api/network/management/detach`, {
+      method: "POST", headers: { "content-type": "application/json", authorization, origin: hub.base },
+      body: JSON.stringify({ id: "attached" }),
+    });
+    assert.equal((await detach("")).status, 403);
+    assert.equal((await detach(`Bearer ${key}`)).status, 200);
+    assert.equal((await detach(`Bearer ${key}`)).status, 200);
+    assert.doesNotMatch(readFileSync(file, "utf8"), /attached/);
+    assert.deepEqual((await (await fetch(`${hub.base}/api/network`)).json()).devices, []);
+    assert.equal((await fetch(`http://127.0.0.1:${address.port}/v1/device`, {
+      headers: { authorization: `Bearer ${token}` },
+    })).status, 200);
   } finally {
     await hub.stop();
     core.close();
