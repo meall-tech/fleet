@@ -134,18 +134,23 @@ For a managed local, SSH, or Docker device, update its core with `./fleet device
 
 ### Attach a URL device from the Web UI
 
-For a hub bound to `127.0.0.1`, set `FLEET_HUB_OPERATOR_KEY` in the hub's
-launch environment to a private random 64-character lowercase hexadecimal
-value (generate one with `openssl rand -hex 32`). This key keeps other local
-processes that can reach the hub from making device changes merely by knowing
-its port. Do not use it on a shared reverse proxy or expose the hub port.
+For a hub bound to a loopback address (such as `127.0.0.1` or `::1`), the
+Web UI automatically receives a cryptographically random operator key from
+the running hub. It is private to that process and is not persisted; restarting
+the hub creates a new key. `FLEET_HUB_OPERATOR_KEY` can optionally provide a
+private random 64-character lowercase hexadecimal key instead. A malformed
+explicit key disables management rather than being replaced. Management stays
+disabled when the hub binds to a non-loopback address; do not expose the hub
+port through a shared reverse proxy.
 
-From **Network → Manage devices**, enter a device ID, the core's HTTPS origin
-(or a loopback HTTP origin), its Fleet token, and the operator key. The hub
-checks the token against the core before writing a definition. No service is
-installed or started. The core token goes in the local registry, not in YAML.
-If registration fails after saving, use the CLI to register the existing
-ID instead of adding it again. A failed verification does not save anything.
+From **Network → Manage devices**, enter a device ID, the core's HTTPS or HTTP
+origin, its Fleet token, and (when prompted) the operator key. HTTP sends the
+Fleet token in plaintext: use HTTPS or a trusted encrypted/private tunnel for
+non-loopback endpoints. The hub checks the token against the core before
+writing a definition. No service is installed or started. The core token goes
+in the local registry, not in YAML. If registration fails after saving, use
+the CLI to register the existing ID instead of adding it again. A failed
+verification does not save anything.
 
 
 The same **Manage devices** panel can detach a device. This removes its
@@ -172,9 +177,10 @@ trusted SSH host keys, non-interactive SSH, and passwordless sudo on the VM.
 The Web UI does not prompt for SSH or sudo credentials. Local-service and SSH
 provisioning and destructive removal are not exposed in the Web UI.
 
-Provisioning continues when you close the page. Reopen **Manage devices** and
-use **Check last provisioning operation** with the operator key to see the
-recorded result. For failures before saving, correct the problem and submit a
+Provisioning continues when you close the page. Reopen **Manage devices** to
+use **Check last provisioning operation**; the local Web UI supplies the
+process-private operator key automatically. For failures before saving, correct
+the problem and submit a
 new operation. For failures after saving, check for partially created resources
 before using `fleet device start <id>` or CLI cleanup. Docker recovery
 reuses the protected first-boot password file when the hub already created it. Repeating an operation ID does not create a

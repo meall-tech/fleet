@@ -69,6 +69,7 @@ function openNewSession() {
 }
 
 function keydown(e: KeyboardEvent) {
+  if (e.defaultPrevented || document.querySelector("dialog:modal")) return;
   const panel = ui.dialog ? undefined : panelHotkey(e);
   if (panel) {
     e.preventDefault();

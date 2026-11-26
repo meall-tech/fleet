@@ -1,6 +1,7 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { timingSafeEqual } from "node:crypto";
 import type { Express, RequestHandler } from "express";
 import {
   detachNetworkDevice,
@@ -54,6 +55,36 @@ export async function dockerIsPaused(file: string, id: string) {
   return device ? (await inspectDockerDevice(device))?.paused === true : false;
 }
 
+const loopbackHost = (host: string) => {
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  const unwrapped = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  if (isIP(unwrapped) === 4) return unwrapped.startsWith("127.");
+  return unwrapped === "::1";
+};
+
+const loopbackAddress = (address: string | undefined) => {
+  if (!address) return false;
+  const normalized = address.startsWith("::ffff:") ? address.slice(7) : address;
+  return loopbackHost(normalized);
+};
+
+const requestUsesLoopbackHost = (host: string | undefined) => {
+  if (!host) return false;
+  try {
+    const parsed = new URL(`http://${host}`);
+    return (
+      !parsed.username &&
+      !parsed.password &&
+      parsed.pathname === "/" &&
+      !parsed.search &&
+      !parsed.hash &&
+      loopbackHost(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+};
+
 export function mountManagement(
   app: Express,
   file: string,
@@ -62,19 +93,30 @@ export function mountManagement(
   monitor: DeviceMonitor,
   root: string,
 ) {
-  const key = process.env.FLEET_HUB_OPERATOR_KEY;
-  const enabled = host === "127.0.0.1" && !!key && /^[a-f0-9]{64}$/.test(key);
+  const configuredKey = process.env.FLEET_HUB_OPERATOR_KEY;
+  const validConfiguredKey = configuredKey === undefined || /^[a-f0-9]{64}$/.test(configuredKey);
+  const key =
+    configuredKey === undefined ? randomBytes(32).toString("hex") : configuredKey;
+  const enabled = loopbackHost(host) && validConfiguredKey;
   const path = "/api/network/management";
-  app.get(path, (_req, res) => res.json({ enabled }));
+  app.get(path, (req, res) => {
+    res.set("cache-control", "no-store");
+    const localRequest =
+      enabled &&
+      loopbackAddress(req.socket.remoteAddress) &&
+      requestUsesLoopbackHost(req.get("host"));
+    res.json(localRequest ? { enabled, operatorKey: key } : { enabled: false });
+  });
   const authorize: RequestHandler = (req, res, next) => {
     const credential = req.get("authorization") ?? "";
     if (
       !enabled ||
-      req.socket.remoteAddress !== "127.0.0.1" ||
+      !loopbackAddress(req.socket.remoteAddress) ||
+      !requestUsesLoopbackHost(req.get("host")) ||
       req.get("origin") !== `http://${req.get("host")}` ||
       credential.length !== 71 ||
       !/^Bearer [a-f0-9]{64}$/.test(credential) ||
-      !timingSafeEqual(Buffer.from(credential.slice(7)), Buffer.from(key!))
+      !timingSafeEqual(Buffer.from(credential.slice(7)), Buffer.from(key))
     ) {
       res.status(403).json({ error: { message: "Local operator authorization required." } });
       return;
@@ -103,14 +145,13 @@ export function mountManagement(
         endpoint.search ||
         endpoint.hash ||
         endpoint.pathname !== "/" ||
-        (endpoint.protocol !== "https:" &&
-          !(endpoint.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(endpoint.hostname)))
+        (endpoint.protocol !== "https:" && endpoint.protocol !== "http:")
       )
         throw Error();
     } catch {
       return fail(
         400,
-        "Use an HTTPS origin or a loopback HTTP origin, without credentials or a path.",
+        "Use an HTTP or HTTPS origin, without credentials or a path.",
       );
     }
     let uid: string;

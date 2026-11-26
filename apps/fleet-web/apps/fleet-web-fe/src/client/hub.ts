@@ -46,7 +46,7 @@ export const hub = {
     call<ProvisionStatus>("POST", "/network/management/provision", body, key),
   provisionStatus: (operation: string, key: string) =>
     call<ProvisionStatus>("POST", "/network/management/provision-status", { operation }, key),
-  management: () => call<{ enabled: boolean }>("GET", "/network/management"),
+  management: () => call<{ enabled: boolean; operatorKey?: string }>("GET", "/network/management"),
   attachDocker: (id: string, port: number, desktopPort: number, key: string) =>
     call<{ id: string }>(
       "POST",

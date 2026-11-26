@@ -34,6 +34,8 @@ async function bootHub(home: string, networkFile: string, env: Record<string, st
     {
       env: {
         ...process.env,
+        FLEET_HUB_HOST: "127.0.0.1",
+        FLEET_HUB_OPERATOR_KEY: undefined,
         ...env,
         FLEET_HOME: home,
         FLEET_NETWORK_FILE: networkFile,
@@ -373,10 +375,9 @@ test("incompatible cores remain listed and cannot receive proxied operations", a
   }
 });
 
-test("URL attachment checks local operator authorization and verifies the core before saving", async () => {
+test("URL attachment bootstraps a local operator key and enforces authorization", async () => {
   const t = await tempStore();
   const token = newToken();
-  const key = "a".repeat(64);
   const core = createServer((req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
     res.setHeader("content-type", "application/json");
@@ -388,15 +389,22 @@ test("URL attachment checks local operator authorization and verifies the core b
   assert.ok(address && typeof address === "object");
   const file = join(t.root, "fleet-network.yaml");
   writeFileSync(file, "devices: {}\n");
-  const hub = await bootHub(join(t.root, "hub"), file, { FLEET_HUB_OPERATOR_KEY: key });
+  const hub = await bootHub(join(t.root, "hub"), file, {});
   try {
-    const attach = (authorization: string, coreToken = token, origin = hub.base) => fetch(`${hub.base}/api/network/management/attach-url`, {
+    const bootstrap = await fetch(`${hub.base}/api/network/management`);
+    assert.equal(bootstrap.headers.get("cache-control"), "no-store");
+    const management = await bootstrap.json() as { enabled: boolean; operatorKey?: string };
+    assert.equal(management.enabled, true);
+    assert.match(management.operatorKey ?? "", /^[a-f0-9]{64}$/);
+    const key = management.operatorKey!;
+    const attach = (authorization: string, coreToken = token, origin = hub.base, url = `http://localhost:${address.port}`) => fetch(`${hub.base}/api/network/management/attach-url`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization, origin },
-      body: JSON.stringify({ id: "attached", token: coreToken, url: `http://127.0.0.1:${address.port}` }),
+      body: JSON.stringify({ id: "attached", token: coreToken, url }),
     });
     assert.equal((await attach("")).status, 403);
     assert.equal((await attach(`Bearer ${key}`, token, "https://elsewhere.invalid")).status, 403);
+    assert.equal((await attach(`Bearer ${key}`, token, hub.base, `ftp://localhost:${address.port}`)).status, 400);
     assert.equal((await attach(`Bearer ${key}`, newToken())).status, 422);
     assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
     const response = await attach(`Bearer ${key}`);
@@ -421,6 +429,53 @@ test("URL attachment checks local operator authorization and verifies the core b
   } finally {
     await hub.stop();
     core.close();
+    await t.cleanup();
+  }
+});
+
+test("remote-bound hubs never disclose the operator key", async () => {
+  const t = await tempStore();
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, "devices: {}\n");
+  const key = "c".repeat(64);
+  const hub = await bootHub(join(t.root, "hub"), file, {
+    FLEET_HUB_OPERATOR_KEY: key,
+    FLEET_HUB_HOST: "0.0.0.0",
+  });
+  try {
+    const response = await fetch(`${hub.base}/api/network/management`);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { enabled: false });
+    const blocked = await fetch(`${hub.base}/api/network/management/detach`, {
+      ...json({ id: "anything" }),
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}`, origin: hub.base },
+    });
+    assert.equal(blocked.status, 403);
+  } finally {
+    await hub.stop();
+    await t.cleanup();
+  }
+});
+
+test("malformed explicit operator keys fail closed", async () => {
+  const t = await tempStore();
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, "devices: {}\n");
+  const hub = await bootHub(join(t.root, "hub"), file, { FLEET_HUB_OPERATOR_KEY: "not-a-key" });
+  try {
+    const response = await fetch(`${hub.base}/api/network/management`);
+    assert.deepEqual(await response.json(), { enabled: false });
+    const blocked = await fetch(`${hub.base}/api/network/management/detach`, {
+      ...json({ id: "anything" }),
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${"a".repeat(64)}`,
+        origin: hub.base,
+      },
+    });
+    assert.equal(blocked.status, 403);
+  } finally {
+    await hub.stop();
     await t.cleanup();
   }
 });
