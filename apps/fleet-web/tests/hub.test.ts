@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   bootServer,
@@ -369,6 +369,46 @@ test("incompatible cores remain listed and cannot receive proxied operations", a
     const closed = once(core, "close");
     core.close();
     await closed;
+    await t.cleanup();
+  }
+});
+
+test("URL attachment checks local operator authorization and verifies the core before saving", async () => {
+  const t = await tempStore();
+  const token = newToken();
+  const key = "a".repeat(64);
+  const core = createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ apiVersion: 1, uid: "attached-core", name: "Attached", models: [] }));
+  });
+  core.listen(0, "127.0.0.1");
+  await once(core, "listening");
+  const address = core.address();
+  assert.ok(address && typeof address === "object");
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, "devices: {}\n");
+  const hub = await bootHub(join(t.root, "hub"), file, { FLEET_HUB_OPERATOR_KEY: key });
+  try {
+    const attach = (authorization: string, coreToken = token, origin = hub.base) => fetch(`${hub.base}/api/network/management/attach-url`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization, origin },
+      body: JSON.stringify({ id: "attached", token: coreToken, url: `http://127.0.0.1:${address.port}` }),
+    });
+    assert.equal((await attach("")).status, 403);
+    assert.equal((await attach(`Bearer ${key}`, token, "https://elsewhere.invalid")).status, 403);
+    assert.equal((await attach(`Bearer ${key}`, newToken())).status, 422);
+    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+    const response = await attach(`Bearer ${key}`);
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), { id: "attached" });
+    assert.equal((await attach(`Bearer ${key}`)).status, 409);
+    assert.ok(!readFileSync(file, "utf8").includes(token));
+    assert.ok(!(await (await fetch(`${hub.base}/api/network`)).text()).includes(token));
+    assert.ok(!hub.output().includes(token));
+  } finally {
+    await hub.stop();
+    core.close();
     await t.cleanup();
   }
 });

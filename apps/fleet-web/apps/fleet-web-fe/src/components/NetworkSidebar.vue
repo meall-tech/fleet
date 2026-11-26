@@ -18,6 +18,32 @@ import {
   panelKeys,
 } from "../client/store";
 
+const manageOpen = ref(false);
+const managementEnabled = ref(false);
+const attaching = ref(false);
+async function toggleManagement() {
+  manageOpen.value = !manageOpen.value;
+  if (manageOpen.value) managementEnabled.value = (await attempt(hub.management))?.enabled ?? false;
+}
+async function attachUrl(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form);
+  const id = String(fields.get("id"));
+  const url = String(fields.get("url"));
+  const token = String(fields.get("token"));
+  const key = String(fields.get("key"));
+  form.reset();
+  attaching.value = true;
+  try {
+    if (await attempt(() => hub.attachUrl(id, url, token, key))) {
+      manageOpen.value = false;
+      notify(`Attached ${id}.`);
+    }
+  } finally {
+    attaching.value = false;
+  }
+}
+
 interface Row {
   node: TreeNode;
   depth: number;
@@ -164,6 +190,23 @@ function keydown(e: KeyboardEvent) {
           <PanelLeftClose :size="18" />
         </button>
       </header>
+      <button type="button" @click="toggleManagement">Manage devices</button>
+      <section v-if="manageOpen" aria-label="Manage devices">
+        <p v-if="!managementEnabled">
+          Device changes require a loopback hub with an operator key configured.
+        </p>
+        <form v-else autocomplete="off" @submit.prevent="attachUrl">
+          <fieldset :disabled="attaching">
+            <legend>Attach existing Fleet endpoint</legend>
+            <label>Device ID <input name="id" required pattern="[a-z0-9][a-z0-9\-]{0,31}" /></label>
+            <label>Endpoint <input name="url" type="url" required /></label>
+            <label>Fleet token <input name="token" type="password" required /></label>
+            <label>Operator key <input name="key" type="password" required /></label>
+            <button type="submit">{{ attaching ? "Verifying…" : "Attach" }}</button>
+          </fieldset>
+        </form>
+        <p>Provisioning and lifecycle actions are not available in this view.</p>
+      </section>
       <div
         ref="list"
         class="tree-list"
@@ -188,7 +231,8 @@ function keydown(e: KeyboardEvent) {
         />
         <p v-if="!rows.length" class="hint tree-empty">
           No devices yet. Declare them in <code>fleet-network.yaml</code> (start from
-          <code>fleet-network.example.yaml</code>), then run <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
+          <code>fleet-network.example.yaml</code>), then run
+          <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
         </p>
       </div>
     </template>

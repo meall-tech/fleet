@@ -131,3 +131,20 @@ Different Pi engine releases do not by themselves make devices incompatible. Fle
 A core with an unsupported API version stays in the network list with an `incompatible` status. The Web UI explains that compatible client/core versions are required, and blocks operations against that device. `./fleet status` shows the same status and diagnostic. Other compatible devices remain usable.
 
 For a managed local, SSH, or Docker device, update its core with `./fleet device update DEVICE`. A URL-only core must be upgraded at its installation. If the core is newer than the client, update the client checkout and rebuild its UI instead.
+
+### Attach a URL device from the Web UI
+
+For a hub bound to `127.0.0.1`, set `FLEET_HUB_OPERATOR_KEY` in the hub's
+launch environment to a private random 64-character lowercase hexadecimal
+value (generate one with `openssl rand -hex 32`). This key keeps other local
+processes that can reach the hub from making device changes merely by knowing
+its port. Do not use it on a shared reverse proxy or expose the hub port.
+
+From **Network → Manage devices**, enter a device ID, the core's HTTPS origin
+(or a loopback HTTP origin), its Fleet token, and the operator key. The hub
+checks the token against the core before writing a definition. No service is
+installed or started. The core token goes in the local registry, not in YAML.
+If registration fails after saving, use the CLI to register the existing
+ID instead of adding it again. A failed verification does not save anything.
+Provisioning, desktop access, and lifecycle actions still require the CLI or
+other existing tools; this Web UI flow only attaches URL devices.

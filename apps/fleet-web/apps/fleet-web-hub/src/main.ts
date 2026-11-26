@@ -11,6 +11,7 @@ import { StreamMux } from "./mux.js";
 import { proxy } from "./proxy.js";
 import { guard } from "./guard.js";
 import { seedFromConfig } from "./seed.js";
+import { mountManagement } from "./manage.js";
 
 const args = process.argv.slice(2);
 const option = (key: string, fallback: string) => {
@@ -63,7 +64,13 @@ app.disable("x-powered-by");
 app.use("/api", guard(allowedHosts), express.json({ limit: "256kb" }));
 
 app.get("/api/network", (_req, res) => res.json({ configFile, devices: monitor.network() }));
-// Devices are configured in fleet-network.yaml and registered with fleet-sdk; the hub only reads them.
+mountManagement(
+  app,
+  configFile ?? resolve(process.env.FLEET_NETWORK_FILE ?? "fleet-network.yaml"),
+  host,
+  registry,
+  monitor,
+);
 app.post(
   "/api/devices/:id/check",
   safe(async (req, res) => {

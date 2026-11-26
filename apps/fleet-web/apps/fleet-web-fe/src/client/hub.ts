@@ -6,10 +6,13 @@ import type { ErrorCode, NetworkDevice } from "@sdk/api";
 
 export const deviceClient = (id: string) => new DpiClient(`/api/devices/${encodeURIComponent(id)}`);
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, key?: string): Promise<T> {
   const r = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: {
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      ...(key ? { authorization: `Bearer ${key}` } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await r.json().catch(() => undefined);
@@ -25,6 +28,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const hub = {
+  management: () => call<{ enabled: boolean }>("GET", "/network/management"),
+  attachUrl: (id: string, url: string, token: string, key: string) =>
+    call<{ id: string }>("POST", "/network/management/attach-url", { id, url, token }, key),
   network: () => call<{ configFile?: string; devices: NetworkDevice[] }>("GET", "/network"),
   /** Probe a device now. Devices themselves are configured in fleet-network.yaml, not here. */
   check: (id: string) =>
