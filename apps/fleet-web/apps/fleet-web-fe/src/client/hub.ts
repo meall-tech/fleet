@@ -27,7 +27,25 @@ async function call<T>(method: string, path: string, body?: unknown, key?: strin
   return data as T;
 }
 
+export interface ProvisionStatus {
+  input: { id: string; kind: "docker" | "exe-dev" };
+  state: string;
+  definitionSaved: boolean;
+  message?: string;
+}
+
 export const hub = {
+  desktop: (id: string, key: string, reveal: boolean) =>
+    call<{ url?: string; password?: string; passwordAvailable?: boolean }>(
+      "POST",
+      "/network/management/desktop",
+      { id, reveal },
+      key,
+    ),
+  provision: (body: unknown, key: string) =>
+    call<ProvisionStatus>("POST", "/network/management/provision", body, key),
+  provisionStatus: (operation: string, key: string) =>
+    call<ProvisionStatus>("POST", "/network/management/provision-status", { operation }, key),
   management: () => call<{ enabled: boolean }>("GET", "/network/management"),
   attachDocker: (id: string, port: number, desktopPort: number, key: string) =>
     call<{ id: string }>(

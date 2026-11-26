@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onUnmounted, ref } from "vue";
 import { Network, PanelLeftClose, PanelLeftOpen } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import TreeRow from "./TreeRow.vue";
-import { deviceClient, hub } from "../client/hub";
+import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import {
   attempt,
   expanded,
@@ -23,6 +23,8 @@ const managementEnabled = ref(false);
 const attaching = ref(false);
 async function toggleManagement() {
   manageOpen.value = !manageOpen.value;
+  desktopPassword.value = "";
+  desktopUrl.value = "";
   if (manageOpen.value) managementEnabled.value = (await attempt(hub.management))?.enabled ?? false;
 }
 async function attachUrl(event: SubmitEvent) {
@@ -97,6 +99,78 @@ async function dockerPower(event: SubmitEvent) {
   } finally {
     changingPower.value = false;
   }
+}
+
+const desktopUrl = ref("");
+const desktopPassword = ref("");
+const desktopPasswordAvailable = ref<boolean>();
+const copyDesktopPassword = () =>
+  attempt(() => navigator.clipboard.writeText(desktopPassword.value));
+async function desktop(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form, event.submitter);
+  const id = String(fields.get("id"));
+  const key = String(fields.get("key"));
+  const reveal = fields.get("action") === "reveal";
+  form.reset();
+  desktopPassword.value = "";
+  desktopUrl.value = "";
+  desktopPasswordAvailable.value = undefined;
+  const result = await attempt(() => hub.desktop(id, key, reveal));
+  desktopUrl.value = result?.url ?? "";
+  desktopPassword.value = result?.password ?? "";
+  desktopPasswordAvailable.value = result?.passwordAvailable;
+}
+
+const lastProvision = ref(localStorage.getItem("fleet.last-provision") ?? "");
+const provisionKind = ref("docker");
+const provisionStatus = ref<ProvisionStatus>();
+const polling = ref(false);
+let disposed = false;
+onUnmounted(() => {
+  disposed = true;
+});
+async function followProvision(operation: string, key: string, initial?: ProvisionStatus) {
+  polling.value = true;
+  try {
+    let status = initial;
+    while (!disposed) {
+      status ??= await attempt(() => hub.provisionStatus(operation, key));
+      provisionStatus.value = status;
+      if (!status || status.state === "complete" || status.state === "failed") break;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      status = undefined;
+    }
+  } finally {
+    polling.value = false;
+  }
+}
+async function provision(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form);
+  const operation = crypto.randomUUID();
+  const key = String(fields.get("key"));
+  const kind = String(fields.get("kind"));
+  const body = {
+    operation,
+    kind,
+    id: String(fields.get("id")),
+    port: Number(fields.get("port")),
+    desktopPort: Number(fields.get("desktopPort")),
+  };
+  form.reset();
+  lastProvision.value = operation;
+  localStorage.setItem("fleet.last-provision", operation);
+  polling.value = true;
+  const status = await attempt(() => hub.provision(body, key));
+  if (status) await followProvision(operation, key, status);
+  else polling.value = false;
+}
+async function resumeProvisionStatus(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const key = String(new FormData(form).get("key"));
+  form.reset();
+  await followProvision(lastProvision.value, key);
 }
 
 interface Row {
@@ -315,9 +389,73 @@ function keydown(e: KeyboardEvent) {
             <button type="submit" name="action" value="resume">Resume</button>
           </fieldset>
         </form>
+        <form v-if="managementEnabled" autocomplete="off" @submit.prevent="provision">
+          <fieldset :disabled="polling">
+            <legend>Provision new device</legend>
+            <label
+              >Provider
+              <select v-model="provisionKind" name="kind">
+                <option value="docker">Local Docker</option>
+                <option value="exe-dev">exe.dev</option>
+              </select></label
+            >
+            <label>Device ID <input name="id" required /></label>
+            <label
+              >Fleet API port <input name="port" type="number" min="1" max="65535" required
+            /></label>
+            <label v-if="provisionKind === 'docker'"
+              >Desktop port <input name="desktopPort" type="number" min="1" max="65535" required
+            /></label>
+            <label>Operator key <input name="key" type="password" required /></label>
+            <button type="submit">Provision</button>
+          </fieldset>
+        </form>
+        <p v-if="provisionStatus" role="status">
+          {{ provisionStatus.input.id }}: {{ provisionStatus.state }}. {{ provisionStatus.message }}
+        </p>
+        <form
+          v-if="managementEnabled && lastProvision && !polling"
+          autocomplete="off"
+          @submit.prevent="resumeProvisionStatus"
+        >
+          <label>Operator key <input name="key" type="password" required /></label>
+          <button type="submit">Check last provisioning operation</button>
+        </form>
+        <form
+          v-if="managementEnabled && dockerDevices.length"
+          autocomplete="off"
+          @submit.prevent="desktop"
+        >
+          <fieldset>
+            <legend>Tuxee desktop</legend>
+            <label
+              >Device
+              <select name="id" required>
+                <option v-for="device in dockerDevices" :key="device.id" :value="device.id">
+                  {{ device.id }}
+                </option>
+              </select></label
+            >
+            <label>Operator key <input name="key" type="password" required /></label>
+            <button type="submit" name="action" value="open">Check desktop</button>
+            <button type="submit" name="action" value="reveal">Reveal password</button>
+            <p>
+              On a remote computer, forward the hub and the desktop port over SSH before opening.
+            </p>
+            <a v-if="desktopUrl" :href="desktopUrl" target="_blank" rel="noopener noreferrer"
+              >Open Tuxee UI</a
+            >
+            <p v-if="desktopPasswordAvailable === false">Password unavailable.</p>
+            <template v-if="desktopPassword">
+              <output>{{ desktopPassword }}</output>
+              <button type="button" @click="copyDesktopPassword">Copy</button>
+              <button type="button" @click="desktopPassword = ''">Hide</button>
+            </template>
+          </fieldset>
+        </form>
         <p>
-          Pause and resume require a matching loopback Docker container. Provisioning is not
-          available in this view.
+          Pause and resume require a matching loopback Docker container. Local services and SSH
+          provisioning are not supported here.
         </p>
       </section>
       <div

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import type { Express, RequestHandler } from "express";
 import {
@@ -15,6 +17,12 @@ import {
   readRunningDockerToken,
   setDockerPaused,
 } from "../../../../fleet-sdk/src/node/docker-device.js";
+
+import { desktopSecretPath, readProvision, submitProvision } from "./provision.js";
+const validPort = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 65535;
+const validOperation = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-f0-9-]{36}$/.test(value);
 
 async function verifyCore(endpoint: string | URL, token: string): Promise<string> {
   const response = await fetch(new URL("/v1/device", endpoint), {
@@ -51,6 +59,7 @@ export function mountManagement(
   host: string,
   registry: NetworkRegistry,
   monitor: DeviceMonitor,
+  root: string,
 ) {
   const key = process.env.FLEET_HUB_OPERATOR_KEY;
   const enabled = host === "127.0.0.1" && !!key && /^[a-f0-9]{64}$/.test(key);
@@ -250,6 +259,85 @@ export function mountManagement(
           ? "Definition saved but registration failed. Recover with the Fleet CLI."
           : "Could not attach. Check Docker access, container ownership, running state, and both published ports.",
       );
+    }
+  });
+  app.post(`${path}/provision`, authorize, (req, res) => {
+    const { operation, id, kind, port, desktopPort } = req.body ?? {};
+    if (
+      !validOperation(operation) ||
+      typeof id !== "string" ||
+      !DEVICE_ID.test(id) ||
+      !validPort(port) ||
+      (kind !== "docker" && kind !== "exe-dev") ||
+      (kind === "docker" && (!validPort(desktopPort) || desktopPort === port))
+    )
+      return res.status(400).json({ error: { message: "Invalid provision request." } });
+    try {
+      const status = submitProvision(
+        operation,
+        { id, kind, port, ...(kind === "docker" ? { desktopPort } : {}) },
+        file,
+        root,
+        registry,
+        monitor,
+      );
+      if (!status)
+        return res.status(409).json({ error: { message: "Operation ID already used." } });
+      return res.status(202).json(status);
+    } catch {
+      return res
+        .status(500)
+        .json({ error: { message: "Could not record provisioning operation." } });
+    }
+  });
+  app.post(`${path}/provision-status`, authorize, (req, res) => {
+    const { operation } = req.body ?? {};
+    res.set("Cache-Control", "no-store");
+    try {
+      const status = validOperation(operation) ? readProvision(operation) : undefined;
+      if (status) return res.json(status);
+      return res.status(404).json({ error: { message: "Operation not found." } });
+    } catch {
+      return res.status(500).json({ error: { message: "Could not read provisioning status." } });
+    }
+  });
+  app.post(`${path}/desktop`, authorize, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const { id, reveal } = req.body ?? {};
+    if (typeof id !== "string" || !DEVICE_ID.test(id) || typeof reveal !== "boolean") {
+      return res.status(400).json({ error: { message: "Invalid desktop request." } });
+    }
+    try {
+      const device = managedDocker(file, id);
+      const row = registry.get(id);
+      if (!device || row?.kind !== "docker" || row.url !== device.url) throw Error();
+      const container = await inspectDockerDevice(device);
+      if (!container?.running || container.paused) throw Error();
+      const secret = resolve(desktopSecretPath(id));
+      if (reveal) {
+        if (container.secretSource !== secret) throw Error();
+        const password = readFileSync(secret, "utf8");
+        if (!/^[A-Za-z0-9_-]{32}$/.test(password)) throw Error();
+        return res.json({ password });
+      }
+      const url = `http://127.0.0.1:${device.desktopPort}`;
+      const response = await fetch(url, {
+        method: "HEAD",
+        redirect: "manual",
+        signal: AbortSignal.timeout(3000),
+      });
+      if (response.status >= 500) throw Error();
+      return res.json({ url, passwordAvailable: container.secretSource === secret });
+    } catch {
+      return res
+        .status(404)
+        .json({
+          error: {
+            message: reveal
+              ? "Password unavailable."
+              : "Desktop unavailable. Check the local Docker container and desktop port.",
+          },
+        });
     }
   });
 }

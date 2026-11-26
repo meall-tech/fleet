@@ -165,3 +165,34 @@ replace a mismatched container. Existing desktop passwords are not imported.
 Matching registered Docker devices can be **Paused** and **Resumed** with
 Docker's native operations. These actions preserve the registration and data;
 other device kinds are not stopped or detached as a fallback.
+
+**Provision new device** supports local Docker and exe.dev. Docker requires
+access to the local Docker daemon, two distinct free loopback ports, and Fleet
+storage outside the image build context. exe.dev requires a working account,
+trusted SSH host keys, non-interactive SSH, and passwordless sudo on the VM.
+The Web UI does not prompt for SSH or sudo credentials. Local-service and SSH
+provisioning and destructive removal are not exposed in the Web UI.
+
+Provisioning continues when you close the page. Reopen **Manage devices** and
+use **Check last provisioning operation** with the operator key to see the
+recorded result. For failures before saving, correct the problem and submit a
+new operation. For failures after saving, check for partially created resources
+before CLI recovery or cleanup. Repeating an operation ID does not create a
+second device. A hub restart interrupts the background worker; it does not
+blindly replay a provider operation.
+
+**Check desktop** verifies the configured loopback desktop port before showing
+**Open Tuxee UI**. For remote access, use SSH local forwarding for both the hub
+and desktop ports, preserving the desktop port number on the client. For
+example, with hub port 4781 and desktop port 4790:
+
+```sh
+ssh -N -L 127.0.0.1:4781:127.0.0.1:4781 -L 127.0.0.1:4790:127.0.0.1:4790 fleet-host
+```
+
+Visit the forwarded hub at `http://127.0.0.1:4781`. Do not publish the
+loopback ports. For new Docker devices, Fleet supplies a random first-boot
+password using a read-only file backed by private host storage. Use **Reveal
+password** and then **Copy** deliberately; passwords changed in Tuxee are not
+tracked. Attach does not recover an unmanaged password. Detach leaves the
+desktop and the private password file intact.

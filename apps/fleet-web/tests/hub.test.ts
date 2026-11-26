@@ -424,3 +424,62 @@ test("URL attachment checks local operator authorization and verifies the core b
     await t.cleanup();
   }
 });
+
+test("provisioning rejects port conflicts and records a replay-safe failure after save", async () => {
+  const t = await tempStore();
+  const key = "b".repeat(64);
+  const file = join(t.root, "fleet-network.yaml");
+  const bin = join(t.root, "bin");
+  mkdirSync(bin);
+  const docker = join(bin, "docker");
+  const log = join(t.root, "docker.log");
+  writeFileSync(docker, `#!/bin/sh
+printf '%s\n' "$1 $2" >> "$FAKE_DOCKER_LOG"
+case "$1 $2" in
+  'container ls'|'volume ls') exit 0 ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 });
+  writeFileSync(file, "devices: {}\n");
+  const hub = await bootHub(join(t.root, "hub"), file, {
+    FLEET_HUB_OPERATOR_KEY: key, FAKE_DOCKER_LOG: log, PATH: `${bin}:${process.env.PATH}`,
+  });
+  const blocker = createServer();
+  blocker.listen(0, "127.0.0.1");
+  await once(blocker, "listening");
+  try {
+    const post = (path: string, body: unknown, authorization = `Bearer ${key}`) => fetch(`${hub.base}/api/network/management/${path}`, {
+      method: "POST", headers: { "content-type": "application/json", authorization, origin: hub.base }, body: JSON.stringify(body),
+    });
+    const terminal = async (operation: string) => {
+      let status: { state?: string; definitionSaved?: boolean; message?: string } = {};
+      await until(async () => {
+        status = await (await post("provision-status", { operation })).json();
+        return status.state === "failed" || status.state === "complete";
+      });
+      return status;
+    };
+    const port = await freePort();
+    const address = blocker.address();
+    assert.ok(address && typeof address === "object");
+    const conflict = { operation: "1".repeat(36), id: "conflict", kind: "docker", port: address.port, desktopPort: port };
+    assert.equal((await post("provision", conflict)).status, 202);
+    assert.match((await terminal(conflict.operation)).message ?? "", /ports are already in use/);
+    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+    const build = { operation: "2".repeat(36), id: "build-fail", kind: "docker", port, desktopPort: await freePort() };
+    assert.equal((await post("provision", build)).status, 202);
+    assert.equal((await terminal(build.operation)).definitionSaved, true);
+    assert.equal((await post("provision", build)).status, 202);
+    assert.equal((await terminal(build.operation)).state, "failed");
+    assert.equal(readFileSync(log, "utf8").split("\n").filter((line) => line.startsWith("build ")).length, 1);
+    assert.equal((await post("desktop", { id: build.id, reveal: true }, "")).status, 403);
+    const secret = readFileSync(join(t.root, "hub", "desktop-secrets", `${build.id}.password`), "utf8");
+    assert.ok(!(await (await post("provision-status", { operation: build.operation })).text()).includes(secret));
+    assert.ok(!hub.output().includes(secret));
+    assert.ok(!readFileSync(file, "utf8").includes(secret));
+  } finally {
+    blocker.close();
+    await hub.stop();
+    await t.cleanup();
+  }
+});

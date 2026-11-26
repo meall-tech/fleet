@@ -22,7 +22,9 @@ export async function inspectDockerDevice(device: NetDevice) {
       !matches("4780/tcp", device.port) || !matches("80/tcp", device.desktopPort)) {
     throw Error("Docker container ownership or loopback port mappings do not match the device.");
   }
-  return { id: String(container.Id), running: container.State?.Running === true, paused: container.State?.Paused === true };
+  const secretSource = (container.Mounts ?? []).find((mount: { Type: string; Destination: string; RW: boolean }) =>
+    mount.Type === "bind" && mount.Destination === "/run/fleet-desktop-password" && mount.RW === false)?.Source;
+  return { id: String(container.Id), secretSource, running: container.State?.Running === true, paused: container.State?.Paused === true };
 }
 
 export async function setDockerPaused(device: NetDevice, paused: boolean) {

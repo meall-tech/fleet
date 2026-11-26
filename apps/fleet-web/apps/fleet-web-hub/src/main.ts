@@ -66,7 +66,7 @@ app.disable("x-powered-by");
 app.use("/api", guard(allowedHosts), express.json({ limit: "256kb" }));
 
 app.get("/api/network", (_req, res) => res.json({ configFile, devices: monitor.network() }));
-mountManagement(app, managementFile, host, registry, monitor);
+mountManagement(app, managementFile, host, registry, monitor, resolve(appDir, "../.."));
 app.post(
   "/api/devices/:id/check",
   safe(async (req, res) => {
