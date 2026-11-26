@@ -75,6 +75,12 @@ Fleet keeps its v1 HTTP/SSE API while using Pi 1.6 internally:
 
 The underlying storage migration is one-way. Use the [upgrade backup procedure](install-and-upgrade.md#pi-103-to-16-back-up-before-the-first-start) before starting this version against an existing core.
 
+## GitHub issue and PR workflow pack
+
+The repo-local [GitHub workflow pack README](https://github.com/meall-tech/fleet/blob/main/.fleet/github-issues/README.md)
+covers both jobs, credential-free build and validation checks, and manual review
+before installation and explicit activation.
+
 ## Run a core locally
 
 After backend dependencies are installed:

@@ -1,0 +1,46 @@
+# GitHub issue and PR workflow pack
+
+## Build and test from a fresh clone
+
+Use the Node.js version in `apps/fleet-backend/.nvmrc`. Run these commands
+from the repository root:
+
+```sh
+npm --prefix apps/fleet-backend ci
+node --test .fleet/github-issues/backend/*.test.mjs
+(
+  cd apps/fleet-backend
+  node --import tsx scripts/build-pack.ts ../../.fleet/github-issues
+  node --import tsx scripts/validate-pack.ts ../../.fleet/github-issues/dist/fleet-project-github-issues-1.1.0.zip --runtime --json
+)
+```
+
+No GitHub credentials, existing workflow state, or live Fleet core are needed.
+The ZIP is generated under the ignored pack-local `dist/` directory. Runtime
+validation requires Docker and the trusted validator image (build it with
+`node --import tsx scripts/build-pack-validator.ts` from `apps/fleet-backend`
+if needed). Check the JSON runtime status: `not-run` is not a runtime pass.
+The disposable smoke check does not run either job against GitHub.
+
+## Review and run on a Fleet core
+
+Building and validating do not install or activate the pack on a live core.
+Review the exact ZIP and its access before manually approving installation.
+Explicitly activate `fleet-project-github-issues` on the target core only after
+review and installation. See [Fleet's pack installation and activation guide](../../docs/packs.md#install-review-then-activate).
+The pack uses filesystem and subprocess access and can write to GitHub using
+the core's credentials. Review does not sandbox the pack.
+
+### Create an issue
+
+Install and authenticate `gh` **on that core**, with access to read and create issues and apply labels. Run `github-issue-create` with `theme`; `repository` defaults to `meall-tech/fleet`. Use an agent whose workspace is the target checkout. Starting this job authorizes publication if no overlap is found. Do not include secrets in the request.
+
+The job scans open and closed issues, ranks candidates by shared terms, and asks a worker to assess the shortlist. A match ends the job with links and a question for the coordinator to relay. No match is not proof that there are no duplicates. A task-owned worker inspects the workspace and drafts the issue. Its read-only scope is an instruction, not a sandbox; workers inherit available agent tools. Only existing labels are passed to GitHub. No commits, pushes, comments, or PRs are part of this workflow.
+
+An issue marker helps reconcile interrupted writes. Ambiguous writes are not automatically repeated. Concurrent independent runs can still race; do not start the same request twice at once. After an ambiguous result, check GitHub before starting a new run.
+
+### Implement an issue
+
+Run `github-issue-implement` with `issue`, optional `repository`, and optional `instructions`. The selected workspace's `origin` must match the GitHub repository, and Git push credentials are required separately from the core’s authenticated `gh`, which needs issue/PR read and draft PR creation access. Starting the job authorizes focused commits, pushes to the issue branch, and a draft PR when no matching PR exists. The job looks for open PRs linked by branch, issue reference, or GitHub timeline. It stops on multiple matches or a fork PR rather than opening a replacement. If the branch is already checked out, continue in the existing worker instead of starting another run.
+
+Implementation takes place in a separate worktree under the checkout parent's `.fleet-worktrees/`. The worker makes and pushes focused commits; the job rechecks GitHub before opening a draft PR and never merges. Worktrees and worker conversations are retained for follow-up. Do not start concurrent runs for the same issue. Both jobs report open questions and expose the worker thread; task-owned conversations use Fleet's default subagent titles.
