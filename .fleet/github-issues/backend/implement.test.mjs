@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { matchingPulls, prepareWorktree, git } from './implement.mjs';
+import { matchingPulls, prepareWorktree, git, linkIssue } from './implement.mjs';
 
 test('matches issue references and stable branch without matching longer issue numbers', () => {
   const prs = [{title:'Fix #54'}, {body:'Refs acme/fleet#5'}, {body:'https://github.com/acme/fleet/issues/5'}, {head:{ref:'fleet/issue-5'}}, {body:'Refs other/fleet#5'}];
@@ -29,4 +29,11 @@ test('isolates new branches, reuses a replayed worktree, and starts existing PR 
     assert.equal(await git(existing,undefined,'branch','--show-current'),'existing');
     assert.equal(await g('branch','--show-current'),'main');
   } finally { await rm(area,{recursive:true,force:true}); }
+});
+
+test('adds a closing reference without replacing an existing PR description', () => {
+  assert.equal(linkIssue('## Notes',6,'acme/fleet',true),'Closes #6\n\n## Notes');
+  assert.equal(linkIssue('Fixes acme/fleet#6\n\nNotes',6,'acme/fleet',true),'Fixes acme/fleet#6\n\nNotes');
+  assert.equal(linkIssue('Refs #6',6,'acme/fleet',true),'Closes #6\n\nRefs #6');
+  assert.equal(linkIssue('',6,'acme/fleet',false),'Refs #6');
 });

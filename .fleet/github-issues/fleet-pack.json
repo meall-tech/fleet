@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "fleet-project-github-issues",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "title": "Fleet project GitHub issues",
   "description": "Check for overlap, investigate the workspace, and file a GitHub issue.",
   "activation": "core",
@@ -40,7 +40,7 @@
     },
     {
       "kind": "network",
-      "description": "Looks up and opens pull requests and pushes implementation commits to the selected origin."
+      "description": "Looks up, opens, and links issues in pull requests and pushes implementation commits to the selected origin."
     }
   ],
   "runtime": {
