@@ -74,7 +74,7 @@ export interface DeviceInfo {
   storage: { dataDir: string; catalogPath: string; appStatePath: string };
   /** The checkout the backend runs from (repo root locally, `code_dir` on deployed devices). */
   codeDir?: string;
-  capabilities: Array<"events" | "docs" | "jobs" | "packs" | "artifacts" | "pack-authoring" | "continue" | "max-turns" | "parked-tools" | "nested-tools">;
+  capabilities: Array<"events" | "docs" | "jobs" | "packs" | "artifacts" | "pack-authoring" | "operator-input" | "continue" | "max-turns" | "parked-tools" | "nested-tools">;
   /** Durable jobs available on this core, with task and phase versions for recovery. */
   jobs?: JobDef[];
   /** Versioned core-installed packs and the capabilities they add. */

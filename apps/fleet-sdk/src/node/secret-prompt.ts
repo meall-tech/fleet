@@ -1,4 +1,7 @@
+import { INPUT_SOCKET, requestOperatorInput } from "./operator-input-bridge.js";
+
 export async function readHidden(prompt: string): Promise<string> {
+  if (process.env[INPUT_SOCKET]) return requestOperatorInput(prompt, true);
   if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== "function")
     throw Error("A hidden terminal prompt is unavailable; use --passphrase-file or --token-file instead");
   return new Promise((resolve, reject) => {
