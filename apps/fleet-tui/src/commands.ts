@@ -4,7 +4,9 @@ import { THINKING_LEVELS, type AgentExtensions, type HarnessExtensionInfo, type 
 import type { App } from "./app.ts";
 import type { JobDef } from "../../fleet-sdk/src/jobs.ts";
 import type { InstalledPack } from "../../fleet-sdk/src/packs.ts";
-import { Panel, pickAgent, pickDevice, pickModel, pickSession } from "./pickers.ts";
+import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "./operator-input.ts";
+import type { OperatorInputRequest } from "../../fleet-sdk/src/operator-input.ts";
+import { Panel, Picker, pickAgent, pickDevice, pickModel, pickSession, Prompt, secretPrompt } from "./pickers.ts";
 import { c } from "./theme.ts";
 import { reviewCommand } from "./pack-review.ts";
 
@@ -35,6 +37,7 @@ export const COMMANDS: SlashCommand[] = [
   { name: "artifact", description: "download a private local artifact file, optionally open it", argumentHint: "save|open <artifact-id>" },
   { name: "pack-review", description: "inspect and decide persisted pack reviews", argumentHint: "[list|info ID|approve ID SHA256 [note]|decline ID [note]]" },
   { name: "tasks", description: "live tasks in this session" },
+  { name: "inputs", description: "reply to or cancel pending operator input requests" },
   { name: "help", description: "keys and commands" },
   { name: "quit", description: "exit (the agent keeps running)" },
 ];
@@ -73,6 +76,74 @@ function jobAvailable(job: JobDef, packs: readonly InstalledPack[], state?: Agen
   return pack?.activation === "core" ? !!pack.active : !!state?.packs.find((item) => item.id === job.packId)?.active;
 }
 
+
+async function operatorInputs(app: App) {
+  const sessionId = app.sessionId;
+  if (!sessionId) return app.flash("Pick a session first (/sessions).", true);
+  const requests = (await listOperatorInputs(app, sessionId)).filter((request) => request.state === "pending");
+  if (!requests.length) return app.flash("No pending operator input requests.");
+  app.overlay(new Picker(
+    "Pending operator inputs",
+    requests.map((request) => ({
+      value: request.id,
+      label: request.title,
+      description: `Agent #${request.agentId} · ${request.secret ? "secret" : "reply"} · ${request.prompt}`,
+    })),
+    (item) => {
+      app.closeOverlay();
+      const request = requests.find((candidate) => candidate.id === item.value)!;
+      void operatorInputAction(app, sessionId, request);
+    },
+    () => app.closeOverlay(),
+  ));
+}
+
+async function operatorInputAction(app: App, sessionId: string, request: OperatorInputRequest) {
+  app.overlay(new Picker(
+    request.title,
+    [
+      { value: "reply", label: "Reply", description: request.prompt },
+      { value: "cancel", label: "Cancel request", description: "Stop waiting for this operator input" },
+    ],
+    (item) => {
+      app.closeOverlay();
+      if (item.value === "cancel") {
+        void cancelOperatorInput(app, sessionId, request.id).then(
+          () => app.flash("Operator input request cancelled."),
+          (error) => app.flash((error as Error).message, true),
+        );
+        return;
+      }
+      void (async () => {
+        let value: string | undefined;
+        if (request.choices?.length && !request.secret) {
+          value = await new Promise<string | undefined>((resolve) => {
+            app.overlay(new Picker(
+              request.title,
+              request.choices!.map((choice) => ({ value: choice, label: choice })),
+              (choice) => { app.closeOverlay(); resolve(choice.value); },
+              () => { app.closeOverlay(); resolve(undefined); },
+            ));
+          });
+        } else if (request.secret) {
+          value = await secretPrompt(app, `${request.title} · secret`);
+        } else {
+          value = await app.prompt(`${request.title}: ${request.prompt}`, "");
+        }
+        if (value === undefined) return;
+        try {
+          await replyOperatorInput(app, sessionId, request.id, value);
+          app.flash("Operator input submitted.");
+        } catch (error) {
+          app.flash((error as Error).message, true);
+        } finally {
+          value = "";
+        }
+      })();
+    },
+    () => app.closeOverlay(),
+  ));
+}
 /** Returns false when `text` is not a command, so the caller sends it to the agent. */
 export async function runCommand(app: App, text: string): Promise<boolean> {
   const match = text.match(/^\/(\S+)\s*([\s\S]*)$/);
@@ -340,6 +411,11 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
     }
     case "pack-review":
       await app.run(() => reviewCommand(app, arg));
+      break;
+    case "inputs":
+      if (!app.info.capabilities?.includes("operator-input"))
+        app.flash("This core does not advertise operator input support. Update the core to use operator prompts.", true);
+      else await app.run(() => operatorInputs(app));
       break;
     case "tasks":
       app.overlay(

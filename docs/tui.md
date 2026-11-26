@@ -123,6 +123,12 @@ Jobs persist on the core after the TUI exits. `/jobs` uses the core's advertised
 
 `/proactive` requires `fleet-proactive-ops` to be installed **and active**; enabling its watcher is separate from core pack activation. See [Proactive Ops](proactive-ops-example.md).
 
+### Operator input
+
+Use `/inputs` to list pending requests for the current session, then choose a request to reply or cancel. Secret replies use a masked terminal prompt and are submitted directly to the core; they are not placed in the chat editor or its history. Supported Fleet CLI integrations and explicitly instrumented adapters can request regular, secret, or choice input; this does not make arbitrary terminal applications prompt-aware.
+
+Approved pack JavaScript receives the reply transiently and may use it to send input to its command. The agent model does not receive the reply through a tool or transcript. Treat activated pack code as trusted; see [pack trust boundaries](packs.md#security-trust-and-limitations).
+
 ### Files and operator reviews
 
 | Command | Action |
