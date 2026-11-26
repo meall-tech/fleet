@@ -1,0 +1,91 @@
+#!/bin/sh
+set -eu
+
+export FLEET_HOME=/var/lib/meall-fleet
+export FLEET_DATA_DIR="$FLEET_HOME"
+export FLEET_ENV_FILE="$FLEET_HOME/backend.env"
+export FLEET_NETWORK_FILE=/opt/meall-fleet/fleet-network.yaml
+export FLEET_INVOKE_DIR=/opt/meall-fleet
+BACKEND=/opt/meall-fleet/apps/fleet-backend
+SDK=/opt/meall-fleet/apps/fleet-sdk
+FLEET_TOKEN=$(sed -n 's/^FLEET_TOKEN=//p' "$FLEET_ENV_FILE" | head -n 1)
+export FLEET_TOKEN
+
+reload_core() {
+  old_pid=$(cat "$FLEET_HOME/core.pid")
+  supervisor=$(cat "$FLEET_HOME/core-supervisor.pid")
+  case "$supervisor" in ''|*[!0-9]*) echo 'Invalid core supervisor PID.' >&2; return 1 ;; esac
+  if ! grep -aq '/docker/core-supervisor.sh' "/proc/$supervisor/cmdline"; then
+    echo 'The Fleet core supervisor is not running.' >&2
+    return 1
+  fi
+  kill -USR1 "$supervisor"
+  attempt=0
+  while [ "$attempt" -lt 30 ]; do
+    current_pid=$(cat "$FLEET_HOME/core.pid" 2>/dev/null || true)
+    if [ -n "$current_pid" ] && [ "$current_pid" != "$old_pid" ] && curl -fsS http://127.0.0.1:4780/healthz >/dev/null; then
+      echo "Fleet core restarted (PID $old_pid → $current_pid)."
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    sleep 1
+  done
+  echo 'Fleet core did not restart and become healthy.' >&2
+  return 1
+}
+
+usage() {
+  cat <<'EOF'
+Usage:
+  fleet core login local PROVIDER [oauth|api_key]
+  fleet core providers local [--json]
+  fleet core status local
+  fleet core restart local
+  fleet pack install|list|activate|deactivate|uninstall local [FILE|PACK_ID] [options]
+
+Provider credentials are stored privately in /var/lib/meall-fleet/auth/credentials.sqlite.
+EOF
+}
+
+if [ "$#" -eq 0 ]; then usage; exit 0; fi
+case "$1" in --help|-h|help) usage; exit 0 ;; esac
+if [ "$1" != core ] && [ "$1" != pack ]; then
+  echo "Unsupported sandbox fleet command: $1" >&2
+  usage >&2
+  exit 2
+fi
+command=$1
+shift
+if [ "$command" = core ]; then
+  action=${1:-}; shift || true
+  target=${1:-}; shift || true
+  if [ "$target" != local ]; then echo "Sandbox target must be 'local'" >&2; exit 2; fi
+  case "$action" in
+    providers)
+      exec npm --silent --prefix "$BACKEND" run provider:status -- "$@"
+      ;;
+    status)
+      if [ "$#" -ne 0 ]; then echo 'Usage: fleet core status local' >&2; exit 2; fi
+      exec npm --silent --prefix "$SDK" run net -- status local
+      ;;
+    restart)
+      if [ "$#" -ne 0 ]; then echo 'Usage: fleet core restart local' >&2; exit 2; fi
+      reload_core
+      ;;
+    login)
+      provider=${1:-}; method=${2:-}
+      if [ "$provider" = codex ]; then provider=openai-codex; fi
+      if [ -z "$provider" ] || [ "$#" -gt 2 ]; then echo 'Usage: fleet core login local PROVIDER [oauth|api_key]' >&2; exit 2; fi
+      case "$provider" in *[!a-zA-Z0-9_-]*) echo 'Invalid provider ID' >&2; exit 2 ;; esac
+      if [ -n "$method" ] && [ "$method" != oauth ] && [ "$method" != api_key ]; then echo 'Method must be oauth or api_key' >&2; exit 2; fi
+      cd "$BACKEND"
+      if [ -n "$method" ]; then npm run provider:login -- "$provider" "$method"; else npm run provider:login -- "$provider"; fi
+      FLEET_PROVIDER="$provider" node --input-type=commonjs -e 'const fs=require("node:fs");const p=process.env.FLEET_ENV_FILE;const text=fs.readFileSync(p,"utf8");const lines=text.split(/\r?\n/).filter((line)=>!/^FLEET_PROVIDER=/.test(line));lines.push("FLEET_PROVIDER="+process.env.FLEET_PROVIDER);fs.writeFileSync(p,lines.join("\n").replace(/\n*$/, "\n"),{mode:0o600});'
+      printf 'Provider set to %s; reloading Fleet core…\n' "$provider"
+      reload_core
+      ;;
+    *) echo 'Usage: fleet core login|providers|status|restart local' >&2; exit 2 ;;
+  esac
+else
+  exec npm --silent --prefix "$SDK" run net -- pack "$@"
+fi

@@ -2,6 +2,13 @@
 
 Add a core once, then use its device ID in the Web UI, TUI, and CLI. Definitions live in `fleet-network.yaml`; this client's bearer tokens and cached state live in `network.sqlite`. See [configuration](configuration.md) for paths.
 
+Click a device name in the network sidebar to open its overview. The chevron
+still expands its sessions. Device pages show core identity, connection,
+runtime paths, available models and sessions. Docker pages also offer desktop
+access, the `root` login, password reveal/copy/hide and pause/resume. Controls
+operate on matching containers on the hub's machine; a remote connection alone
+does not grant control of that machine's Docker daemon.
+
 ## Add a device
 
 First run `./fleet setup network`. Choose **one** example below and replace its host/path as needed.
@@ -52,6 +59,43 @@ Fleet builds the Tuxee-based image with Chromium. The add output reports two dif
 Both bind to `127.0.0.1` by default. Set explicit ports with `--port 4782 --desktop-port 4783`. `--bind` takes an IPv4 address; do not expose the desktop to an untrusted network.
 
 Five named volumes retain core data, workspace, Tuxee state, `/root`, and `/init` across normal updates. On initial boot, Tuxee may print its generated root password in container logs. Retrieve it from trusted local logs and change it after login. The image supports `ROOT_PASSWORD`/`ROOT_PASSWORD_FILE`, but `device add` does not expose a pass-through option for them.
+
+#### Fleet CLI inside the desktop
+
+The sandbox image includes a small `fleet` launcher at `/usr/local/bin/fleet`
+(`/opt/meall-fleet/fleet` is an equivalent path). Open a Tuxee terminal and
+sign in as **root**. For a WebUI-provisioned sandbox, select its device page and
+use **Reveal password**. Attached containers may not have a recoverable password;
+use their existing desktop credentials. The desktop account is separate from
+Fleet provider credentials.
+
+Use these commands in that terminal:
+
+```sh
+fleet core providers local
+fleet core status local
+fleet core login local openai-codex oauth
+fleet core login local openai api_key
+fleet core restart local
+fleet pack list local
+fleet pack install local /workspace/my-pack.zip
+```
+
+`fleet core login local PROVIDER [oauth|api_key]` runs the backend's interactive
+provider login; omit the method to choose from the provider's supported login
+methods. Complete the provider's OAuth browser/device-code flow or enter the
+API key when prompted. Credentials are stored in
+`/var/lib/meall-fleet/auth/credentials.sqlite`, shared with the core and
+retained in the core data volume. After login, the launcher updates
+`FLEET_PROVIDER` in `/var/lib/meall-fleet/backend.env` and asks the container's
+core supervisor to gracefully restart the backend, then waits for health.
+`fleet core restart local` uses that same signal/health-checked lifecycle.
+Neither operation requires systemd or access to the Docker socket.
+
+Provider and status commands use the backend and SDK shipped inside the image;
+`fleet pack` dispatches to the SDK network CLI against the sandbox core using
+the same token, registry, and `/var/lib/meall-fleet` home as the backend.
+Workspace pack files are accessible under `/workspace`.
 
 ### An existing API endpoint
 

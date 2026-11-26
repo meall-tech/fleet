@@ -17,6 +17,7 @@ import NetworkSidebar from "./components/NetworkSidebar.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
 import OfflinePanel from "./components/OfflinePanel.vue";
+import DeviceOverview from "./components/DeviceOverview.vue";
 import NewSessionDialog from "./components/NewSessionDialog.vue";
 import PromptDialog from "./components/PromptDialog.vue";
 import ModelPicker from "./components/ModelPicker.vue";
@@ -31,6 +32,7 @@ import {
   online,
   select,
   selected,
+  overviewDeviceId,
   sessionHandle,
   stream,
   streamState,
@@ -65,7 +67,7 @@ async function newAgent() {
 }
 
 function openNewSession() {
-  ui.dialog = { kind: "new-session", deviceId: selected.value?.deviceId };
+  ui.dialog = { kind: "new-session", deviceId: device.value?.id };
 }
 
 function keydown(e: KeyboardEvent) {
@@ -195,7 +197,9 @@ onBeforeUnmount(() => {
         @pointerdown.prevent="resize"
       />
       <div v-if="ui.drawer" class="tree-backdrop" @click="ui.drawer = false" />
-      <template v-if="selected && device && online">
+      <DeviceOverview v-if="overviewDeviceId && device" :key="device.id" :device="device"
+        @select-agent="select" @new-session="openNewSession" />
+      <template v-else-if="selected && device && online">
         <AgentView :key="`${selected.deviceId}/${selected.sessionId}`" />
         <div v-if="ui.inspectorOverlay" class="inspector-backdrop" @click="hideInspector()" />
         <div v-if="layout.inspector && !narrow" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="Resize tabs panel" @pointerdown.prevent="resizeInspector" />

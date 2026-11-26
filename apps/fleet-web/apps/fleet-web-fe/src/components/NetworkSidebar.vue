@@ -13,6 +13,8 @@ import {
   notify,
   select,
   selected,
+  overviewDeviceId,
+  openDevice,
   toggle,
   ui,
   panelKeys,
@@ -260,14 +262,15 @@ const deviceOf = (node: TreeNode) =>
   );
 const isOnline = (node: TreeNode) => deviceOf(node)?.status === "online";
 const isSelected = (node: TreeNode) =>
-  node.type === "agent" &&
+  (node.type === "device" && overviewDeviceId.value === node.device.id) ||
+  (node.type === "agent" &&
   selected.value?.deviceId === node.deviceId &&
   selected.value.sessionId === node.sessionId &&
-  selected.value.agentId === node.agent.id;
+  selected.value.agentId === node.agent.id);
 
 function activate(node: TreeNode) {
   focusKey.value = node.key;
-  if (node.type === "device") return toggle(node.key);
+  if (node.type === "device") return openDevice(node.device.id);
   if (node.type === "agent")
     return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id });
   const root = node.session.agents.find((a) => a.kind === "root") ?? node.session.agents[0];
@@ -570,7 +573,7 @@ function keydown(e: KeyboardEvent) {
         class="rail-device"
         :title="`${d.id} · ${d.status}`"
         :aria-label="`Show ${d.id}`"
-        @click="((layout.tree = true), toggle(d.id, true))"
+        @click="((layout.tree = true), openDevice(d.id))"
       >
         <DeviceIcon :device="d" :size="20" /><i
           class="dot"
