@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "id": "fleet-project-github-issues",
+  "version": "1.1.0",
+  "title": "Fleet project GitHub issues",
+  "description": "Check for overlap, investigate the workspace, and file a GitHub issue.",
+  "activation": "core",
+  "compatibility": {
+    "sdk": 1,
+    "fleetApi": {
+      "min": 1,
+      "max": 1
+    },
+    "piDurable": "^1.6.0"
+  },
+  "access": [
+    {
+      "kind": "filesystem",
+      "description": "Investigating agent reads the selected workspace with inherited Fleet tools."
+    },
+    {
+      "kind": "process",
+      "description": "Runs gh on the core."
+    },
+    {
+      "kind": "credentials",
+      "description": "Uses the core gh login."
+    },
+    {
+      "kind": "network",
+      "description": "Reads GitHub issues and labels and creates issues on the selected repository."
+    },
+    {
+      "kind": "filesystem",
+      "description": "Creates a separate Git worktree for issue implementation; the implementation worker edits and tests code there."
+    },
+    {
+      "kind": "process",
+      "description": "Runs Git to fetch and prepare the worktree. The implementation worker can commit and push the issue branch."
+    },
+    {
+      "kind": "network",
+      "description": "Looks up and opens pull requests and pushes implementation commits to the selected origin."
+    }
+  ],
+  "runtime": {
+    "backendEntry": "backend/index.mjs"
+  },
+  "components": {
+    "extensions": [],
+    "tools": [],
+    "jobs": [
+      {
+        "id": "github-issue-create",
+        "version": 1,
+        "title": "Create GitHub issue",
+        "description": "Check for overlap, investigate the workspace, and file a GitHub issue.",
+        "approval": false,
+        "phases": [
+          {
+            "id": "overlap",
+            "label": "Check overlap",
+            "summary": "Check open and closed issues"
+          },
+          {
+            "id": "investigate",
+            "label": "Investigate",
+            "summary": "Inspect the codebase and draft the issue"
+          },
+          {
+            "id": "publish",
+            "label": "Publish",
+            "summary": "Create the issue on GitHub"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "theme",
+            "type": "string",
+            "description": "Requested change and context",
+            "default": ""
+          },
+          {
+            "name": "repository",
+            "type": "string",
+            "description": "GitHub owner/repo",
+            "default": "meall-tech/fleet"
+          }
+        ]
+      },
+      {
+        "id": "github-issue-implement",
+        "version": 1,
+        "title": "Implement GitHub issue",
+        "description": "Continue a matching open PR or implement in an isolated worktree and open a draft PR.",
+        "approval": false,
+        "phases": [
+          {
+            "id": "prepare",
+            "label": "Prepare",
+            "summary": "Check for existing PRs and prepare a worktree"
+          },
+          {
+            "id": "implement",
+            "label": "Implement",
+            "summary": "Run the implementation worker and push commits"
+          },
+          {
+            "id": "report",
+            "label": "Report",
+            "summary": "Verify GitHub state, open a draft PR if needed and report questions"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "issue",
+            "type": "integer",
+            "description": "Open issue number",
+            "default": 1,
+            "min": 1
+          },
+          {
+            "name": "repository",
+            "type": "string",
+            "description": "GitHub owner/repo",
+            "default": "meall-tech/fleet"
+          },
+          {
+            "name": "instructions",
+            "type": "string",
+            "description": "Implementation instructions",
+            "default": "Follow the issue requirements; ask about unresolved decisions."
+          }
+        ]
+      }
+    ],
+    "ui": [],
+    "triggers": []
+  }
+}

@@ -1,0 +1,32 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { matchingPulls, prepareWorktree, git } from './implement.mjs';
+
+test('matches issue references and stable branch without matching longer issue numbers', () => {
+  const prs = [{title:'Fix #54'}, {body:'Refs acme/fleet#5'}, {body:'https://github.com/acme/fleet/issues/5'}, {head:{ref:'fleet/issue-5'}}, {body:'Refs other/fleet#5'}];
+  assert.deepEqual(matchingPulls(prs,'acme/fleet',5,'fleet/issue-5'),prs.slice(1,4));
+});
+
+test('isolates new branches, reuses a replayed worktree, and starts existing PR branches at remote head', async () => {
+  const area = await mkdtemp(join(tmpdir(),'fleet-implement-'));
+  try {
+    const root = join(area,'checkout');
+    await mkdir(root);
+    const g = (...args) => git(root,undefined,...args);
+    await g('init','-b','main');
+    await g('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','--allow-empty','-m','base');
+    await g('init','--bare',join(area,'remote.git'));
+    await g('remote','add','origin',join(area,'remote.git'));
+    await g('push','origin','main','main:refs/heads/existing');
+    const target = {number:5,branch:'fleet/issue-5',base:'main',pr:null};
+    const path = await prepareWorktree(root,undefined,target,1);
+    assert.equal(await prepareWorktree(root,undefined,target,1),path);
+    assert.equal(await git(path,undefined,'branch','--show-current'),target.branch);
+    const existing = await prepareWorktree(root,undefined,{...target,branch:'existing',pr:'fixture'},2);
+    assert.equal(await git(existing,undefined,'branch','--show-current'),'existing');
+    assert.equal(await g('branch','--show-current'),'main');
+  } finally { await rm(area,{recursive:true,force:true}); }
+});
