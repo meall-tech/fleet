@@ -15,12 +15,14 @@ import {
   AssistantEntry,
   type EntryRecord,
   type ToolExecutionApi,
+  type ToolExecutionResult,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord/context";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { JobRuns, resolveJobInput, type Jobs } from "./jobs.js";
 import { searchHistory } from "./history.js";
+import { CompletionFollowUp } from "./completion-follow-up.js";
 
 export const Workspace = defineDoc<AppState>({
   kind: "demo.workspace",
@@ -201,6 +203,7 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
         description: "The job's inputs by name. Omitted inputs use their defaults.",
       })),
       wait: opt(bool({ description: "Wait for the run to finish, including any approval. Default false." })),
+      wake_on_completion: opt(bool({ description: "Opt in to one queued follow-up turn in this thread after the background job settles. Use only when the operator requests automatic follow-up. Incompatible with wait." })),
     }),
     replay: "safe",
     execute: async (args, api, ctx) => {
@@ -208,6 +211,7 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
       if (!def) throw Error(`Unknown job ${args.job}. Jobs: ${jobs.defs.map((d) => d.id).join(", ")}`);
       const input = resolveJobInput(def, args.input ?? {});
       const wait = args.wait === true;
+      if (wait && args.wake_on_completion) throw Error("wake_on_completion requires a background job (wait must be false)");
       // A replay after a crash finds the run this call started instead of starting another.
       const taskId = await api.commit(async (tx) => {
         const receipt = await tx.doc(Receipt, api.taskId);
@@ -219,6 +223,9 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
           toolCallId: api.callId,
           ...(wait ? { owner: api.taskId } : {}),
           now: Date.now(),
+        });
+        if (args.wake_on_completion) await tx.createTask(CompletionFollowUp, { kind: "job", jobTaskId: id as number }, {
+          conversationId: api.conversationId, ownership: { kind: "conversation" }, background: true,
         });
         receipt.applied = true;
         receipt.result = String(id);
@@ -371,10 +378,23 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
   const subagent = defineTool({
     name: "subagent",
     description:
-      "Delegate a self-contained task to an owned child conversation. Parent interruption also interrupts the child.",
-    parameters: obj({ task: str() }),
+      "Delegate a self-contained task to an owned child conversation. By default this waits, and parent interruption interrupts the child. An opted-in background delegation queues a follow-up turn on completion.",
+    parameters: obj({ task: str(), wake_on_completion: opt(bool({ description: "Run in the background and queue one follow-up turn in this thread on completion. Use only when the operator requests automatic follow-up." })) }),
     replay: "safe",
-    execute: async (args, api, ctx) => {
+    execute: async (args, api, ctx): Promise<ToolExecutionResult> => {
+      if (args.wake_on_completion) {
+        const taskId = await api.commit(async (tx) => {
+          const receipt = await tx.doc(Receipt, api.taskId);
+          if (receipt.applied) return Number(receipt.result);
+          const id = await tx.createTask(CompletionFollowUp, { kind: "subagent", prompt: args.task }, {
+            conversationId: api.conversationId, ownership: { kind: "conversation" }, background: true,
+          });
+          receipt.applied = true;
+          receipt.result = String(id);
+          return id as number;
+        }, ctx);
+        return { output: [{ type: "text", text: `Delegated in background task #${taskId}. This thread will receive a queued follow-up when the worker finishes.` }], details: { taskId } };
+      }
       const parent = await api.agent(ctx);
       const id = await api.commit(async (tx) => {
         const found = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
@@ -458,7 +478,7 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
   });
   return defineExtension({
     ...CodingTools,
-    tasks: [...(CodingTools.tasks ?? []), ...jobs.tasks],
+    tasks: [...(CodingTools.tasks ?? []), ...jobs.tasks, CompletionFollowUp],
     tools: [
       ...(CodingTools.tools ?? []),
       readAppState,
