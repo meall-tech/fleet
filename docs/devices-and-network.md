@@ -9,6 +9,15 @@ access, the `root` login, password reveal/copy/hide and pause/resume. Controls
 operate on matching containers on the hub's machine; a remote connection alone
 does not grant control of that machine's Docker daemon.
 
+Docker pages show **Pause** while running and **Resume** while paused.
+**Delete device permanently** is different from Detach: after you type the exact
+device ID, Fleet stops and removes the verified container, deletes its five
+persistent volumes and stored desktop password, then removes the connection.
+This includes workspace files, conversations, provider credentials and desktop
+data. Unrelated containers, external backups and shared image caches are not
+deleted. If cleanup fails, the connection stays available for recovery rather
+than reporting successful deletion.
+
 ## Add a device
 
 First run `./fleet setup network`. Choose **one** example below and replace its host/path as needed.
@@ -234,7 +243,7 @@ Docker ports are checked again before creating the container. Another program
 can still claim a port between checking it and Docker binding it.
 
 The Web UI does not prompt for SSH or sudo credentials. Local-service and SSH
-provisioning and destructive removal are not exposed in the Web UI.
+provisioning and destructive removal of those device kinds are not exposed in the Web UI.
 
 Provisioning continues when you close the page. Reopen **Manage devices** to
 use **Check last provisioning operation**; the local Web UI supplies the

@@ -665,6 +665,25 @@ test("real Docker: provision, reveal, pause, resume and detach a Tuxee device", 
     await until(async () => (await fetch(`http://127.0.0.1:${port}/healthz`).catch(() => undefined))?.ok === true, 30_000);
     assert.equal((await post("attach-docker", { id, port, desktopPort })).status, 201);
     await waitStatus("online");
+    assert.equal((await post("docker-delete", { id, confirmation: id }, "")).status, 403);
+    assert.equal((await post("docker-delete", { id, confirmation: "wrong-device" })).status, 400);
+    assert.equal(docker("inspect", "--format", "{{.State.Running}}", name).trim(), "true");
+    const holder = `${name}-holder`;
+    docker("create", "--name", holder, "--volume", `${name}-work:/held`,
+      "--entrypoint", "sleep", `meall-fleet-sandbox:${id}`, "600");
+    try {
+      assert.equal((await post("docker-delete", { id, confirmation: id })).status, 409);
+      assert.ok((await network()).some(device => device.id === id));
+      assert.ok(existsSync(join(t.root, "hub", "desktop-secrets", `${id}.password`)));
+    } finally {
+      docker("rm", "-f", holder);
+    }
+    assert.equal((await post("docker-delete", { id, confirmation: id })).status, 200);
+    assert.throws(() => docker("container", "inspect", name));
+    for (const suffix of ["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"])
+      assert.throws(() => docker("volume", "inspect", `${name}-${suffix}`));
+    assert.equal(existsSync(join(t.root, "hub", "desktop-secrets", `${id}.password`)), false);
+    assert.deepEqual(await network(), []);
   } finally {
     await hub.stop();
     const cleanup = (...args: string[]) => { try { docker(...args); } catch {} };

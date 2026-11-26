@@ -6,6 +6,7 @@ import {
 } from "@lucide/vue";
 import type { NetworkDevice, SessionSummary } from "@sdk/api";
 import { hub, message } from "../client/hub";
+import { notify, overviewDeviceId, select } from "../client/store";
 
 const props = defineProps<{ device: NetworkDevice }>();
 const emit = defineEmits<{
@@ -21,6 +22,40 @@ const desktopBusy = ref(false);
 const powerBusy = ref(false);
 const refreshedStatus = ref<NetworkDevice["status"]>();
 const error = ref("");
+const deletionDialog = ref<HTMLDialogElement>();
+const confirmation = ref("");
+const deleting = ref(false);
+const deletionError = ref("");
+function openDeletion() {
+  generation++;
+  desktopBusy.value = false;
+  clearPassword();
+  confirmation.value = "";
+  deletionError.value = "";
+  deletionDialog.value?.showModal();
+}
+function closeDeletion() {
+  if (!deleting.value) {
+    deletionDialog.value?.close();
+    if (!paused.value && !desktopUrl.value) void prefetchDesktop(props.device.id, generation);
+  }
+}
+async function deleteDevice() {
+  const id = props.device.id;
+  if (confirmation.value !== id || deleting.value) return;
+  deleting.value = true;
+  deletionError.value = "";
+  clearPassword();
+  try {
+    const result = await hub.deleteDocker(id, confirmation.value, await operatorKey());
+    notify(result.warnings?.length ? `Deleted ${id}. ${result.warnings.join(" ")}` : `Deleted ${id} and its container data.`);
+    if (overviewDeviceId.value === id) select(undefined);
+  } catch (cause) {
+    deletionError.value = message(cause);
+  } finally {
+    deleting.value = false;
+  }
+}
 let generation = 0;
 let disposed = false;
 const isDocker = computed(() => props.device.kind === "docker");
@@ -73,6 +108,8 @@ watch(() => props.device.id, (id) => {
   if (props.device.kind === "docker") void prefetchDesktop(id, request);
 }, { immediate: true });
 watch(() => props.device.status, () => {
+  if (refreshedStatus.value === "paused" && props.device.status !== "paused") return;
+  if (refreshedStatus.value === "checking" && ["paused", "checking"].includes(props.device.status)) return;
   refreshedStatus.value = undefined;
   if (paused.value) {
     clearPassword();
@@ -134,7 +171,7 @@ async function changePower(pause: boolean) {
     if (!current(id, request)) return;
     await hub.dockerPower(id, pause, key);
     if (!current(id, request)) return;
-    refreshedStatus.value = pause ? "paused" : "checking";
+    refreshedStatus.value = pause ? (props.device.status === "paused" ? undefined : "paused") : "checking";
     if (!pause) {
       const device = await hub.check(id);
       if (!current(id, request)) return;
@@ -191,8 +228,8 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
           <EyeOff v-if="revealed" :size="16" /><Eye v-else :size="16" />{{ revealed ? 'Hide password' : 'Reveal password' }}
         </button>
         <button v-if="revealed && desktopPassword" class="secondary" type="button" @click="copyPassword"><Copy :size="16" />Copy password</button>
-        <button class="secondary power-button" type="button" :disabled="powerBusy || paused || !online" @click="changePower(true)"><Pause :size="16" />{{ powerBusy && !paused ? 'Working…' : 'Pause' }}</button>
-        <button class="secondary power-button" type="button" :disabled="powerBusy || (!paused && online)" @click="changePower(false)"><Play :size="16" />{{ powerBusy && paused ? 'Working…' : 'Resume' }}</button>
+        <button v-if="!paused" class="secondary power-button" type="button" :disabled="powerBusy || !online" @click="changePower(true)"><Pause :size="16" />{{ powerBusy ? 'Pausing…' : 'Pause' }}</button>
+        <button v-else class="secondary power-button" type="button" :disabled="powerBusy" @click="changePower(false)"><Play :size="16" />{{ powerBusy ? 'Resuming…' : 'Resume' }}</button>
       </div>
       <p v-if="revealed && desktopPassword" class="password"><span>Password</span><code>{{ desktopPassword }}</code></p>
       <p v-else-if="passwordAvailable === false" class="muted password-note">No desktop password is available for this device.</p>
@@ -208,6 +245,25 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
 ./fleet core status local</code></pre>
         <p class="muted">Core: <code>/opt/meall-fleet/apps/fleet-backend</code> · Persistent data: <code>/var/lib/meall-fleet</code> · Workspace: <code>/workspace</code></p>
       </details>
+      <div class="delete-zone">
+        <div><strong>Delete this device</strong><p class="muted">Permanently remove this container, its workspaces, conversations, credentials and desktop data.</p></div>
+        <button class="secondary delete-button" type="button" :disabled="powerBusy" @click="openDeletion">Delete device permanently…</button>
+      </div>
+      <Teleport to="body">
+        <dialog ref="deletionDialog" class="device-delete-dialog" aria-labelledby="delete-device-title" @cancel.prevent="closeDeletion">
+          <form @submit.prevent="deleteDevice">
+            <h2 id="delete-device-title">Delete {{ device.id }} permanently?</h2>
+            <p>This stops the container and deletes all five persistent volumes, including workspaces, provider credentials, sessions, desktop settings and root files. Its stored desktop password and Fleet connection are removed too.</p>
+            <p><strong>This cannot be undone. Detach is different: it keeps the device and its data.</strong></p>
+            <label>Type the device ID to confirm
+              <input v-model="confirmation" :disabled="deleting" autocomplete="off" spellcheck="false" :placeholder="device.id" autofocus />
+            </label>
+            <p v-if="deletionError" class="delete-error" role="alert">{{ deletionError }}</p>
+            <p v-if="deleting" role="status">Stopping the container and deleting its data. Keep this window open.</p>
+            <footer><button type="button" class="secondary" :disabled="deleting" @click="closeDeletion">Cancel</button><button type="submit" class="secondary delete-button" :disabled="deleting || confirmation !== device.id">{{ deleting ? 'Deleting…' : 'Delete permanently' }}</button></footer>
+          </form>
+        </dialog>
+      </Teleport>
     </section>
     <section class="overview-grid" aria-label="Device details">
       <article class="card endpoint-card">
@@ -374,4 +430,17 @@ dd { min-width: 0; margin: 0; font-size: 14px; text-align: right; }
   .stats { gap: 6px; }
   .stats > div { padding: 10px 5px; }
 }
+.delete-zone { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; padding-top:16px; margin-top:6px; border-top:1px solid var(--line); }
+.delete-zone p { max-width:65ch; font-size:.875rem; margin-top:5px; }
+.delete-button { color:#ffb0aa !important; border:1px solid #e0807066 !important; border-radius:8px; padding:9px 12px; }
+.delete-button:disabled { opacity:.5; }
+.device-delete-dialog { color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:14px; width:min(560px,calc(100% - 32px)); padding:24px; max-height:90dvh; overflow:auto; }
+.device-delete-dialog::backdrop { background:#000b; }
+.device-delete-dialog form { display:grid; gap:16px; min-width:0; }
+.device-delete-dialog h2 { font:650 1.2rem var(--font-title); overflow-wrap:anywhere; }
+.device-delete-dialog p { line-height:1.6; color:var(--secondary); }
+.device-delete-dialog label { display:grid; gap:8px; font-size:.875rem; }
+.device-delete-dialog footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; }
+.device-delete-dialog button { min-height:40px; padding:8px 12px; }
+.device-delete-dialog .delete-error { color:#ffb0aa; overflow-wrap:anywhere; }
 </style>

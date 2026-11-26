@@ -19,6 +19,7 @@ import {
   readRunningDockerToken,
   setDockerPaused,
 } from "../../../../fleet-sdk/src/node/docker-device.js";
+import { deleteDockerDevice, finishDockerDeletion } from "../../../../fleet-sdk/src/node/docker-delete.js";
 
 import { readProvision, submitProvision } from "./provision.js";
 const validPort = (value: unknown): value is number =>
@@ -342,6 +343,28 @@ export function mountManagement(
       return res.status(404).json({ error: { message: "Operation not found." } });
     } catch {
       return res.status(500).json({ error: { message: "Could not read provisioning status." } });
+    }
+  });
+  app.post(`${path}/docker-delete`, authorize, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const { id, confirmation } = req.body ?? {};
+    if (typeof id !== "string" || !DEVICE_ID.test(id) || confirmation !== id)
+      return res.status(400).json({ error: { message: "Device ID confirmation does not match." } });
+    try {
+      await withNetworkMutation(file, async () => {
+        const device = managedDocker(file, id);
+        const row = registry.get(id);
+        if (!device || row?.kind !== "docker" || row.url !== device.url)
+          throw Error("The registered loopback Docker device does not match.");
+        await deleteDockerDevice(device);
+        detachNetworkDevice(file, registry, id);
+        monitor.forget(id);
+        finishDockerDeletion(id);
+      });
+      return res.json({ id });
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message.slice(0, 1200) : "Unknown cleanup failure.";
+      return res.status(409).json({ error: { message: `Deletion incomplete: ${detail} Refresh before retrying.` } });
     }
   });
   app.post(`${path}/desktop`, authorize, async (req, res) => {

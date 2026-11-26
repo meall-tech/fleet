@@ -62,6 +62,8 @@ export const hub = {
       { id, paused },
       key,
     ),
+  deleteDocker: (id: string, confirmation: string, key: string) =>
+    call<{ id: string; warnings?: string[] }>("POST", "/network/management/docker-delete", { id, confirmation }, key),
   detach: (id: string, key: string) =>
     call<{ id: string }>("POST", "/network/management/detach", { id }, key),
   attachUrl: (id: string, url: string, token: string, key: string) =>
