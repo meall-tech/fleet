@@ -13,6 +13,13 @@ export function matchingPulls(pulls, repo, issue, branch) {
   const ref = new RegExp(`(?:^|[\\s(])(?:${escaped})?#${issue}(?![0-9])|https://github\\.com/${escaped}/issues/${issue}(?![0-9])`, 'i');
   return pulls.filter(pr => pr.head?.ref === branch || ref.test(`${pr.title}\n${pr.body ?? ''}`));
 }
+export function linkIssue(body, issue, repo, closes) {
+  const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const ref = `(?:${escaped})?#${issue}(?![0-9])`;
+  const keyword = closes ? 'clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)' : 'refs?|clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)';
+  if (new RegExp(`^(?:${keyword})[\\s:]+${ref}(?=[\\s.,;]|$)`, 'im').test(body)) return body;
+  return `${closes ? 'Closes' : 'Refs'} #${issue}${body ? `\n\n${body}` : ''}`;
+}
 export async function chooseTarget(cwd, signal, repo, number) {
   const call = args => github(args, cwd, signal);
   const remote = await git(cwd, signal, 'remote', 'get-url', 'origin');
@@ -29,8 +36,8 @@ export async function chooseTarget(cwd, signal, repo, number) {
   if (matches.length > 1) throw new Error(`Multiple open PRs match; which should be continued? ${matches.map(p => p.html_url).join(' ')}`);
   const pr = matches[0];
   if (pr && pr.head?.repo?.full_name?.toLowerCase() !== repo) throw new Error(`Existing PR ${pr.html_url} uses a fork. Which writable checkout should we use? No replacement PR was opened.`);
-  const metadata = pr ? null : await call(['api','--hostname','github.com',`repos/${repo}`]);
-  const target = { number, title:issue.title, body:issue.body ?? '', branch:pr?.head.ref ?? branch, base:pr?.base.ref ?? metadata.default_branch, pr:pr?.html_url ?? null };
+  const metadata = await call(['api','--hostname','github.com',`repos/${repo}`]);
+  const target = { number, title:issue.title, body:issue.body ?? '', branch:pr?.head.ref ?? branch, base:pr?.base.ref ?? metadata.default_branch, pr:pr?.html_url ?? null, prNumber:pr?.number ?? null, defaultBranch:metadata.default_branch };
   if (target.branch === target.base) throw new Error('The implementation branch must not be the PR base branch.');
   for (const ref of [target.branch,target.base]) await git(cwd,signal,'check-ref-format',`refs/heads/${ref}`);
   return target;

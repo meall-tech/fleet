@@ -5,7 +5,7 @@ import { startSubagent, waitForSubagent } from '../../../apps/fleet-sdk/src/node
 import { JobRuns, startJobRun } from '../../../apps/fleet-sdk/src/node/job-runtime.js';
 import { github, list, shortlist, markerFor, findReceipt, draftFrom } from './github.mjs';
 
-import { chooseTarget, prepareWorktree, git } from './implement.mjs';
+import { chooseTarget, prepareWorktree, git, linkIssue } from './implement.mjs';
 
 export async function register() {
   return { async dispose() {}, async quiesce() {}, async session(session) {
@@ -75,6 +75,14 @@ export async function register() {
             const refreshed = await chooseTarget(cwd, runtime.signal, repo, issue);
             if (refreshed.branch !== target.branch) throw new Error(`A matching PR appeared on a different branch: ${refreshed.pr}. Check the worker report before continuing.`);
             let url = refreshed.pr;
+            if (url) {
+              const endpoint = `repos/${repo}/pulls/${refreshed.prNumber}`;
+              const current = await github(['api','--hostname','github.com',endpoint], worktree, runtime.signal);
+              if (current.state !== 'open' || current.head.ref !== target.branch) throw new Error('The pull request changed before it could be linked.');
+              const original = current.body ?? '';
+              const body = linkIssue(original, issue, repo, current.base.ref === refreshed.defaultBranch);
+              if (body !== original) await github(['api','--hostname','github.com','--method','PATCH',endpoint,'-f',`body=${body}`], worktree, runtime.signal);
+            }
             if (!url) {
               const remote = await git(worktree,runtime.signal,'ls-remote','--heads','origin',`refs/heads/${target.branch}`);
               const local = await git(worktree,runtime.signal,'rev-parse',`refs/heads/${target.branch}`);
@@ -83,7 +91,7 @@ export async function register() {
                 if (await runtime.memo('pr-attempted', context)) throw new Error('Previous PR creation could not be confirmed. Check GitHub before retrying.');
                 await runtime.memo('pr-attempted', true, context);
                 try {
-                  const created = await github(['api','--hostname','github.com','--method','POST',`repos/${repo}/pulls`,'-f',`title=${target.title}`,'-f',`body=Refs #${issue}\n\n${report.slice(0,48000)}`,'-f',`head=${target.branch}`,'-f',`base=${target.base}`,'-F','draft=true'], worktree, runtime.signal);
+                  const created = await github(['api','--hostname','github.com','--method','POST',`repos/${repo}/pulls`,'-f',`title=${target.title}`,'-f',`body=${linkIssue(report.slice(0,48000), issue, repo, target.base === refreshed.defaultBranch)}`,'-f',`head=${target.branch}`,'-f',`base=${target.base}`,'-F','draft=true'], worktree, runtime.signal);
                   url = created.html_url;
                 } catch {
                   url = (await chooseTarget(cwd, runtime.signal, repo, issue)).pr;

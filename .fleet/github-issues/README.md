@@ -11,7 +11,7 @@ node --test .fleet/github-issues/backend/*.test.mjs
 (
   cd apps/fleet-backend
   node --import tsx scripts/build-pack.ts ../../.fleet/github-issues
-  node --import tsx scripts/validate-pack.ts ../../.fleet/github-issues/dist/fleet-project-github-issues-1.1.0.zip --runtime --json
+  node --import tsx scripts/validate-pack.ts ../../.fleet/github-issues/dist/fleet-project-github-issues-1.1.1.zip --runtime --json
 )
 ```
 
@@ -44,3 +44,5 @@ An issue marker helps reconcile interrupted writes. Ambiguous writes are not aut
 Run `github-issue-implement` with `issue`, optional `repository`, and optional `instructions`. The selected workspace's `origin` must match the GitHub repository, and Git push credentials are required separately from the core’s authenticated `gh`, which needs issue/PR read and draft PR creation access. Starting the job authorizes focused commits, pushes to the issue branch, and a draft PR when no matching PR exists. The job looks for open PRs linked by branch, issue reference, or GitHub timeline. It stops on multiple matches or a fork PR rather than opening a replacement. If the branch is already checked out, continue in the existing worker instead of starting another run.
 
 Implementation takes place in a separate worktree under the checkout parent's `.fleet-worktrees/`. The worker makes and pushes focused commits; the job rechecks GitHub before opening a draft PR and never merges. Worktrees and worker conversations are retained for follow-up. Do not start concurrent runs for the same issue. Both jobs report open questions and expose the worker thread; task-owned conversations use Fleet's default subagent titles.
+
+PRs targeting the default branch include `Closes #<issue>` so merging closes the issue. PRs targeting other branches get a reference only. Closing a PR without merging does not close the issue.
