@@ -12,6 +12,7 @@ import {
 import { parseNetworkConfig, syncConfigToRegistry } from "../../../../fleet-sdk/src/node/config.js";
 import { fleetHome, type NetworkRegistry } from "../../../../fleet-sdk/src/node/registry.js";
 import type { DeviceMonitor } from "./monitor.js";
+import { missingDockerBuildInputs } from "../../../../fleet-sdk/src/node/docker-build.js";
 
 export type ProvisionInput = {
   id: string;
@@ -143,6 +144,11 @@ export function submitProvision(
         const device = config.devices[id]!;
         let desktopPasswordFile: string | undefined;
         if (kind === "docker") {
+          const missing = missingDockerBuildInputs(root);
+          if (missing.length) {
+            failure = `Docker sandbox build files are missing: ${missing.join(", ")}. Update this installation from a complete Fleet checkout.`;
+            throw Error();
+          }
           failure =
             "Docker access or container ownership could not be verified, or a container already exists.";
           if (await inspectDockerDevice(device)) throw Error();

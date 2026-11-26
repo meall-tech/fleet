@@ -11,6 +11,7 @@ import { DpiClient } from "../client.js";
 import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./config.js";
 import { NetworkRegistry } from "./registry.js";
 import { exeDev, q, remote, rsync, run, shPath, sleep } from "./ops.js";
+import { requireDockerBuildInputs } from "./docker-build.js";
 
 export interface DriverContext {
   config: NetworkConfig;
@@ -106,6 +107,14 @@ async function deploy(device: NetDevice, ctx: DriverContext) {
   );
   await rsync(device, ["apps/fleet-backend", "apps/fleet-sdk"], `${code}/apps/`, ctx.config.root);
   await rsync(device, ["apps/proactive-dpi-demo/mock-repo-template"], `${code}/apps/proactive-dpi-demo/`, ctx.config.root);
+  const hasUi = await exec(device, `if [ -f "${shPath(device.codeDir)}/apps/fleet-web/package.json" ]; then echo yes; fi`);
+  if (hasUi.stdout.trim() === "yes") {
+    requireDockerBuildInputs(ctx.config.root);
+    ctx.log(`deploy ${device.id}: sync Docker sandbox build inputs for installed Web UI`);
+    await exec(device, `mkdir -p "${shPath(device.codeDir)}/vendor"`);
+    await rsync(device, ["vendor/tuxee"], `${code}/vendor/`, ctx.config.root);
+    await rsync(device, [".dockerignore"], `${code}/`, ctx.config.root);
+  }
   await exec(device, `rm -rf "${shPath(device.codeDir)}/apps/mock-repo-template"`);
   ctx.log(`deploy ${device.id}: npm ci`);
   await exec(
@@ -509,6 +518,7 @@ const dockerDriver: Driver = {
       token = await dockerToken(d, ctx);
       ctx.log(`up ${d.id}: existing Fleet container started`);
     } else {
+      requireDockerBuildInputs(ctx.config.root);
       const image = dockerImage(d);
       const data = dockerDataVolume(d);
       const work = dockerWorkVolume(d);
@@ -568,6 +578,7 @@ const dockerDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async update(d, ctx) {
+    requireDockerBuildInputs(ctx.config.root);
     const container = dockerName(d);
     const found = await run("docker", ["inspect", "--format", "{{ index .Config.Labels \"meall.fleet.device\" }}", container], { allowFail: true });
     if (found.code !== 0 || found.stdout.trim() !== d.id) throw Error(`${d.id}: no Fleet-managed Docker core exists to update`);

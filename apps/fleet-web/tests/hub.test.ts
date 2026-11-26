@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   bootServer,
@@ -18,6 +18,8 @@ import { readSse } from "../../fleet-sdk/src/sse.js";
 import { NetworkRegistry } from "../../fleet-sdk/src/node/registry.js";
 import type { MuxFrame, NetworkDevice } from "../../fleet-sdk/src/api.js";
 import { parseNetworkConfig } from "../../fleet-sdk/src/node/config.js";
+import { submitProvision, readProvision } from "../apps/fleet-web-hub/src/provision.js";
+import type { DeviceMonitor } from "../apps/fleet-web-hub/src/monitor.js";
 
 async function bootHub(home: string, networkFile: string, env: Record<string, string>) {
   const port = await freePort();
@@ -477,6 +479,32 @@ test("malformed explicit operator keys fail closed", async () => {
     assert.equal(blocked.status, 403);
   } finally {
     await hub.stop();
+    await t.cleanup();
+  }
+});
+
+test("missing sandbox build inputs fail before saving a device or desktop secret", async () => {
+  const t = await tempStore();
+  const home = join(t.root, "hub");
+  const file = join(t.root, "fleet-network.yaml");
+  const previous = process.env.FLEET_HOME;
+  const registry = new NetworkRegistry(join(t.root, "network.sqlite"));
+  try {
+    process.env.FLEET_HOME = home;
+    writeFileSync(file, "devices: {}\n");
+    const operation = crypto.randomUUID();
+    const monitor = { check() { assert.fail("Missing build inputs must not register a core"); } } as unknown as DeviceMonitor;
+    submitProvision(operation, { id: "missing-inputs", kind: "docker" }, file,
+      join(t.root, "incomplete-install"), registry, monitor);
+    await until(async () => readProvision(operation)?.state === "failed");
+    const result = readProvision(operation)!;
+    assert.equal(result.definitionSaved, false);
+    assert.match(result.message ?? "", /build files are missing:.*vendor\/tuxee\/go\.mod/);
+    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+    assert.equal(existsSync(join(home, "desktop-secrets", "missing-inputs.password")), false);
+  } finally {
+    if (previous === undefined) delete process.env.FLEET_HOME; else process.env.FLEET_HOME = previous;
+    registry.close();
     await t.cleanup();
   }
 });

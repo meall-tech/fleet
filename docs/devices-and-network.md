@@ -175,6 +175,13 @@ access to the local Docker daemon, two distinct free loopback ports, and Fleet
 storage outside the image build context. exe.dev requires a working account,
 trusted SSH host keys, non-interactive SSH, and passwordless sudo on the VM.
 
+The hub also needs the complete sandbox build inputs: `.dockerignore`, backend
+and SDK sources, the mock workspace template, and `vendor/tuxee`. SSH core updates
+include these inputs when that installation has a Web UI; core-only installations
+do not need the vendored desktop. Missing build files are reported before a new
+device definition or desktop password is created. Docker updates check them
+before removing an existing container.
+
 Port fields are optional. Blank Docker ports are chosen from available loopback
 ports when provisioning starts, avoiding configured device ports and each other.
 Blank exe.dev API ports default to `4780` on the new VM; no desktop port is needed.
