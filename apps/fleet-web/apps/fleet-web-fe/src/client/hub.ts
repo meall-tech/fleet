@@ -29,6 +29,20 @@ async function call<T>(method: string, path: string, body?: unknown, key?: strin
 
 export const hub = {
   management: () => call<{ enabled: boolean }>("GET", "/network/management"),
+  attachDocker: (id: string, port: number, desktopPort: number, key: string) =>
+    call<{ id: string }>(
+      "POST",
+      "/network/management/attach-docker",
+      { id, port, desktopPort },
+      key,
+    ),
+  dockerPower: (id: string, paused: boolean, key: string) =>
+    call<{ id: string; paused: boolean }>(
+      "POST",
+      "/network/management/docker-power",
+      { id, paused },
+      key,
+    ),
   detach: (id: string, key: string) =>
     call<{ id: string }>("POST", "/network/management/detach", { id }, key),
   attachUrl: (id: string, url: string, token: string, key: string) =>

@@ -43,6 +43,8 @@ const statusText = computed(() => {
   switch (d.status) {
     case "online":
       return `${count} session${count === 1 ? "" : "s"}`;
+    case "paused":
+      return "Paused";
     case "checking":
       return "checking…";
     case "unauthorized":

@@ -12,6 +12,7 @@ export const API_VERSION = 1 as const;
 
 export type DeviceKind = "local" | "ssh" | "exe-dev" | "docker" | "url";
 export type DeviceStatus =
+  | "paused"
   | "checking"
   | "online"
   | "offline"

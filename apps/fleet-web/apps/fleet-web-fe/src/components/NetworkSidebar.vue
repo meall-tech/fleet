@@ -61,6 +61,44 @@ async function detach(event: SubmitEvent) {
   }
 }
 
+const attachingDocker = ref(false);
+async function attachDocker(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form);
+  const id = String(fields.get("id"));
+  const port = Number(fields.get("port"));
+  const desktopPort = Number(fields.get("desktopPort"));
+  const key = String(fields.get("key"));
+  form.reset();
+  attachingDocker.value = true;
+  try {
+    if (await attempt(() => hub.attachDocker(id, port, desktopPort, key)))
+      notify(`Attached ${id}.`);
+  } finally {
+    attachingDocker.value = false;
+  }
+}
+
+const changingPower = ref(false);
+const dockerDevices = computed(() =>
+  network.devices.value.filter((device) => device.kind === "docker"),
+);
+async function dockerPower(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement;
+  const fields = new FormData(form, event.submitter);
+  const id = String(fields.get("id"));
+  const key = String(fields.get("key"));
+  const paused = fields.get("action") === "pause";
+  form.reset();
+  changingPower.value = true;
+  try {
+    if (await attempt(() => hub.dockerPower(id, paused, key)))
+      notify(paused ? `Paused ${id}.` : `Resumed ${id}.`);
+  } finally {
+    changingPower.value = false;
+  }
+}
+
 interface Row {
   node: TreeNode;
   depth: number;
@@ -241,7 +279,46 @@ function keydown(e: KeyboardEvent) {
             <button type="submit">Detach</button>
           </fieldset>
         </form>
-        <p>Provisioning and managed lifecycle actions are not available in this view.</p>
+        <form v-if="managementEnabled" autocomplete="off" @submit.prevent="attachDocker">
+          <fieldset :disabled="attachingDocker">
+            <legend>Attach existing local Docker core</legend>
+            <label>Device ID <input name="id" required /></label>
+            <label
+              >Fleet API port <input name="port" type="number" min="1" max="65535" required
+            /></label>
+            <label
+              >Desktop port <input name="desktopPort" type="number" min="1" max="65535" required
+            /></label>
+            <label>Operator key <input name="key" type="password" required /></label>
+            <button type="submit">
+              {{ attachingDocker ? "Verifying…" : "Attach Docker core" }}
+            </button>
+          </fieldset>
+        </form>
+        <form
+          v-if="managementEnabled && dockerDevices.length"
+          autocomplete="off"
+          @submit.prevent="dockerPower"
+        >
+          <fieldset :disabled="changingPower">
+            <legend>Pause or resume a local Docker device</legend>
+            <label
+              >Device
+              <select name="id" required>
+                <option v-for="device in dockerDevices" :key="device.id" :value="device.id">
+                  {{ device.id }}
+                </option>
+              </select></label
+            >
+            <label>Operator key <input name="key" type="password" required /></label>
+            <button type="submit" name="action" value="pause">Pause</button>
+            <button type="submit" name="action" value="resume">Resume</button>
+          </fieldset>
+        </form>
+        <p>
+          Pause and resume require a matching loopback Docker container. Provisioning is not
+          available in this view.
+        </p>
       </section>
       <div
         ref="list"

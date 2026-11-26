@@ -156,3 +156,12 @@ or its data. Retrying detach is safe.
 The device CLI and hub reject concurrent writes against the same configuration
 file. If a crashed process leaves a `.mutation-lock` beside the network file,
 verify that no device change is running before removing that marker and retrying.
+
+**Attach existing local Docker core** requires the Fleet device ID and both
+published ports. The hub checks the Fleet container label, loopback bindings,
+and authenticated core identity. It does not start a stopped container or
+replace a mismatched container. Existing desktop passwords are not imported.
+
+Matching registered Docker devices can be **Paused** and **Resumed** with
+Docker's native operations. These actions preserve the registration and data;
+other device kinds are not stopped or detached as a fallback.

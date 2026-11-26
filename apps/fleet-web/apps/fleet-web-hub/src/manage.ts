@@ -10,6 +10,41 @@ import { parseNetworkConfig } from "../../../../fleet-sdk/src/node/config.js";
 import { DEVICE_ID, type NetworkRegistry } from "../../../../fleet-sdk/src/node/registry.js";
 import type { DeviceMonitor } from "./monitor.js";
 
+import {
+  inspectDockerDevice,
+  readRunningDockerToken,
+  setDockerPaused,
+} from "../../../../fleet-sdk/src/node/docker-device.js";
+
+async function verifyCore(endpoint: string | URL, token: string): Promise<string> {
+  const response = await fetch(new URL("/v1/device", endpoint), {
+    headers: { authorization: `Bearer ${token}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw Error("Core rejected verification");
+  const info = await response.json();
+  if (
+    info?.apiVersion !== 1 ||
+    typeof info.uid !== "string" ||
+    !info.uid ||
+    !Array.isArray(info.models)
+  )
+    throw Error("Invalid core response");
+  return info.uid;
+}
+
+export function managedDocker(file: string, id: string) {
+  const config = parseNetworkConfig(JSON.stringify(readNetworkDocument(file)), file);
+  const device = config.devices[id];
+  return device?.kind === "docker" && device.dockerBind === "127.0.0.1" ? device : undefined;
+}
+
+export async function dockerIsPaused(file: string, id: string) {
+  const device = managedDocker(file, id);
+  return device ? (await inspectDockerDevice(device))?.paused === true : false;
+}
+
 export function mountManagement(
   app: Express,
   file: string,
@@ -70,21 +105,7 @@ export function mountManagement(
     }
     let uid: string;
     try {
-      const response = await fetch(new URL("/v1/device", endpoint), {
-        headers: { authorization: `Bearer ${token}` },
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) throw Error();
-      const info = await response.json();
-      if (
-        info?.apiVersion !== 1 ||
-        typeof info?.uid !== "string" ||
-        !info.uid ||
-        !Array.isArray(info.models)
-      )
-        throw Error();
-      uid = info.uid;
+      uid = await verifyCore(endpoint, token);
     } catch {
       return fail(422, "Fleet core verification failed. Check the endpoint and token.");
     }
@@ -141,6 +162,94 @@ export function mountManagement(
       if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
         return fail(409, "Another Fleet network change is in progress.");
       return fail(500, "Could not complete detachment. Retry detaching the device.");
+    }
+  });
+  app.post(`${path}/docker-power`, authorize, async (req, res) => {
+    const { id, paused } = req.body ?? {};
+    const fail = (status: number, message: string) =>
+      res.status(status).json({ error: { message } });
+    if (typeof id !== "string" || !DEVICE_ID.test(id) || typeof paused !== "boolean")
+      return fail(400, "Invalid Docker power request.");
+    try {
+      return await withNetworkMutation(file, async () => {
+        const device = managedDocker(file, id);
+        const row = registry.get(id);
+        if (!device || row?.kind !== "docker" || row.url !== device.url)
+          return fail(422, "Pause and resume require a registered loopback Fleet Docker device.");
+        await setDockerPaused(device, paused);
+        monitor.check(id);
+        return res.json({ id, paused });
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
+        return fail(409, "Another Fleet network change is in progress.");
+      return fail(
+        422,
+        "Could not change Docker state. Check Docker access and matching container ownership and ports.",
+      );
+    }
+  });
+  app.post(`${path}/attach-docker`, authorize, async (req, res) => {
+    const { id, port, desktopPort } = req.body ?? {};
+    const fail = (status: number, message: string) =>
+      res.status(status).json({ error: { message } });
+    const validPort = (value: unknown) =>
+      typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 65535;
+    if (
+      typeof id !== "string" ||
+      !DEVICE_ID.test(id) ||
+      !validPort(port) ||
+      !validPort(desktopPort) ||
+      port === desktopPort
+    )
+      return fail(400, "A valid ID and distinct API and desktop ports are required.");
+    let saved = false;
+    try {
+      return await withNetworkMutation(file, async () => {
+        const doc = readNetworkDocument(file);
+        if (Object.hasOwn(doc.devices!, id) || registry.get(id))
+          return fail(409, "Device ID already exists.");
+        const next = {
+          ...doc,
+          devices: {
+            ...doc.devices,
+            [id]: {
+              kind: "docker",
+              port,
+              desktop_port: desktopPort,
+              docker_bind: "127.0.0.1",
+              url: `http://127.0.0.1:${port}`,
+              start_dirs: ["/workspace"],
+            },
+          },
+        };
+        const config = parseNetworkConfig(JSON.stringify(next), file);
+        const device = config.devices[id]!;
+        const token = await readRunningDockerToken(device);
+        const uid = await verifyCore(device.url, token);
+        writeNetworkDocument(file, next);
+        saved = true;
+        registry.upsert({
+          id,
+          name: device.name,
+          kind: "docker",
+          url: device.url,
+          source: "config",
+          token,
+        });
+        registry.learnUid(id, uid);
+        monitor.check(id);
+        return res.status(201).json({ id });
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
+        return fail(409, "Another Fleet network change is in progress.");
+      return fail(
+        saved ? 500 : 422,
+        saved
+          ? "Definition saved but registration failed. Recover with the Fleet CLI."
+          : "Could not attach. Check Docker access, container ownership, running state, and both published ports.",
+      );
     }
   });
 }
