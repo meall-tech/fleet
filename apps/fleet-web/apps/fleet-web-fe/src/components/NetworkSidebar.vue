@@ -60,9 +60,11 @@ function closeManagement() {
   void nextTick(() => manageTrigger.value?.focus());
 }
 function trapManagementFocus(event: KeyboardEvent) {
-  const controls = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
-    'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled)',
-  )].filter(element => element.offsetParent !== null);
+  const controls = [
+    ...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
+      "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled)",
+    ),
+  ].filter((element) => element.offsetParent !== null);
   const first = controls[0];
   const last = controls.at(-1);
   if (event.shiftKey && !controls.includes(document.activeElement as HTMLElement)) {
@@ -173,7 +175,10 @@ async function desktop(event: SubmitEvent) {
   const fields = new FormData(form, event.submitter);
   const id = String(fields.get("id"));
   const action = fields.get("action");
-  if (!dockerDevices.value.some((device) => device.id === id) || (action !== "open" && action !== "reveal"))
+  if (
+    !dockerDevices.value.some((device) => device.id === id) ||
+    (action !== "open" && action !== "reveal")
+  )
     return;
   const reveal = action === "reveal";
   desktopPassword.value = "";
@@ -219,7 +224,8 @@ async function provision(event: SubmitEvent) {
     id: String(fields.get("id")),
     ...(fields.get("port") ? { port: Number(fields.get("port")) } : {}),
     ...(kind === "docker" && fields.get("desktopPort")
-      ? { desktopPort: Number(fields.get("desktopPort")) } : {}),
+      ? { desktopPort: Number(fields.get("desktopPort")) }
+      : {}),
   };
   form.reset();
   provisionKind.value = "docker";
@@ -264,9 +270,9 @@ const isOnline = (node: TreeNode) => deviceOf(node)?.status === "online";
 const isSelected = (node: TreeNode) =>
   (node.type === "device" && overviewDeviceId.value === node.device.id) ||
   (node.type === "agent" &&
-  selected.value?.deviceId === node.deviceId &&
-  selected.value.sessionId === node.sessionId &&
-  selected.value.agentId === node.agent.id);
+    selected.value?.deviceId === node.deviceId &&
+    selected.value.sessionId === node.sessionId &&
+    selected.value.agentId === node.agent.id);
 
 function activate(node: TreeNode) {
   focusKey.value = node.key;
@@ -373,6 +379,22 @@ function keydown(e: KeyboardEvent) {
     <template v-if="layout.tree || ui.drawer">
       <header class="tree-head">
         <span><Network :size="16" />NETWORK</span>
+        <span
+          class="network-device-count"
+          :title="`${network.devices.value.length} configured devices`"
+          >{{ network.devices.value.filter((d) => d.status === "online").length }} of
+          {{ network.devices.value.length }} online</span
+        >
+        <button
+          ref="manageTrigger"
+          class="secondary small manage-trigger"
+          type="button"
+          :aria-expanded="manageOpen"
+          aria-haspopup="dialog"
+          @click="toggleManagement"
+        >
+          Manage devices
+        </button>
         <button
           class="icon-button panel-toggle"
           aria-label="Collapse network"
@@ -382,14 +404,6 @@ function keydown(e: KeyboardEvent) {
           <PanelLeftClose :size="18" />
         </button>
       </header>
-      <button
-        ref="manageTrigger"
-        class="secondary manage-trigger"
-        type="button"
-        :aria-expanded="manageOpen"
-        aria-haspopup="dialog"
-        @click="toggleManagement"
-      >Manage devices</button>
       <Teleport to="body">
         <dialog
           v-if="manageOpen"
@@ -400,133 +414,233 @@ function keydown(e: KeyboardEvent) {
           @keydown.tab="trapManagementFocus"
           @click.self="closeManagement"
         >
-            <header class="management-header">
-              <div>
-                <h2 id="management-title" tabindex="-1">Manage devices</h2>
-                <p v-if="managementEnabled">Attach, provision, and control devices from this hub.</p>
-              </div>
-              <button class="icon-button" type="button" aria-label="Close device management" @click="closeManagement">
-                <X :size="18" />
+          <header class="management-header">
+            <div>
+              <h2 id="management-title" tabindex="-1">Manage devices</h2>
+              <p v-if="managementEnabled">Attach, provision, and control devices from this hub.</p>
+            </div>
+            <button
+              class="icon-button"
+              type="button"
+              aria-label="Close device management"
+              @click="closeManagement"
+            >
+              <X :size="18" />
+            </button>
+          </header>
+          <div v-if="managementLoading" class="management-message" role="status">
+            Checking hub management…
+          </div>
+          <div v-else-if="managementMessage" class="management-message" role="alert">
+            {{ managementMessage }}
+          </div>
+          <div v-else-if="!managementEnabled" class="management-disabled" role="status">
+            <strong>Device management is disabled on this hub.</strong>
+            <p>
+              Run the hub on localhost to manage its devices. For remote access, use an SSH tunnel
+              to that local hub.
+            </p>
+          </div>
+          <div v-else class="management-content">
+            <section class="management-card">
+              <h3>Attach an existing endpoint</h3>
+              <p>Connect a Fleet device by its endpoint URL and Fleet token.</p>
+              <form autocomplete="off" @submit.prevent="attachUrl">
+                <fieldset :disabled="attaching">
+                  <label
+                    >Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}"
+                  /></label>
+                  <label
+                    >Endpoint URL <input v-model="attachUrlValue" name="url" type="url" required
+                  /></label>
+                  <p v-if="unencryptedRemoteUrl" class="management-warning" role="note">
+                    This HTTP endpoint is not loopback: its Fleet token will travel unencrypted. Use
+                    only a trusted encrypted network or tunnel, such as Tailscale.
+                  </p>
+                  <label>Fleet token <input name="token" type="password" required /></label>
+                  <button class="primary small" type="submit">
+                    {{ attaching ? "Verifying…" : "Connect endpoint" }}
+                  </button>
+                </fieldset>
+              </form>
+            </section>
+            <section v-if="network.devices.value.length" class="management-card">
+              <h3>Saved connections</h3>
+              <p>Detach a connection without stopping its core or deleting its data.</p>
+              <form autocomplete="off" @submit.prevent="detach">
+                <fieldset :disabled="detaching">
+                  <label
+                    >Device to detach
+                    <select name="id" required>
+                      <option
+                        v-for="device in network.devices.value"
+                        :key="device.id"
+                        :value="device.id"
+                      >
+                        {{ device.id }}
+                      </option>
+                    </select>
+                  </label>
+                  <button class="secondary" type="submit">Detach…</button>
+                </fieldset>
+              </form>
+            </section>
+            <section class="management-card">
+              <h3>Local Docker cores</h3>
+              <p>Attach or control Fleet containers running on this hub's machine.</p>
+              <form autocomplete="off" @submit.prevent="attachDocker">
+                <fieldset :disabled="attachingDocker">
+                  <label
+                    >Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}"
+                  /></label>
+                  <label
+                    >Fleet API port <input name="port" type="number" min="1" max="65535" required
+                  /></label>
+                  <label
+                    >Desktop port
+                    <input name="desktopPort" type="number" min="1" max="65535" required
+                  /></label>
+                  <button class="primary small" type="submit">
+                    {{ attachingDocker ? "Verifying…" : "Attach Docker core" }}
+                  </button>
+                </fieldset>
+              </form>
+              <form v-if="dockerDevices.length" autocomplete="off" @submit.prevent="dockerPower">
+                <fieldset :disabled="changingPower">
+                  <label
+                    >Managed Docker device
+                    <select name="id" required>
+                      <option v-for="device in dockerDevices" :key="device.id" :value="device.id">
+                        {{ device.id }}
+                      </option>
+                    </select>
+                  </label>
+                  <div class="management-actions">
+                    <button class="secondary" type="submit" name="action" value="pause">
+                      Pause
+                    </button>
+                    <button class="secondary" type="submit" name="action" value="resume">
+                      Resume
+                    </button>
+                  </div>
+                </fieldset>
+              </form>
+            </section>
+            <section class="management-card">
+              <h3>Provision a device</h3>
+              <p>Create a local Docker core or an exe.dev device.</p>
+              <form autocomplete="off" @submit.prevent="provision">
+                <fieldset :disabled="polling">
+                  <label
+                    >Provider
+                    <select v-model="provisionKind" name="kind">
+                      <option value="docker">Local Docker</option>
+                      <option value="exe-dev">exe.dev</option>
+                    </select>
+                  </label>
+                  <label
+                    >Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}"
+                  /></label>
+                  <label
+                    >Fleet API port (optional)
+                    <input
+                      name="port"
+                      type="number"
+                      min="1"
+                      max="65535"
+                      :placeholder="
+                        provisionKind === 'docker'
+                          ? 'Automatic — available port'
+                          : '4780 on the new VM'
+                      "
+                  /></label>
+                  <label v-if="provisionKind === 'docker'"
+                    >Desktop port (optional)
+                    <input
+                      name="desktopPort"
+                      type="number"
+                      min="1"
+                      max="65535"
+                      placeholder="Automatic — available port"
+                  /></label>
+                  <p class="muted">
+                    Leave ports blank for automatic selection at provisioning time. Enter a port
+                    only to override it.
+                  </p>
+                  <button class="primary small" type="submit">
+                    {{ polling ? "Provisioning…" : "Provision device" }}
+                  </button>
+                </fieldset>
+              </form>
+              <p v-if="provisionStatus" class="management-status" role="status">
+                {{ provisionStatus.input.id }}: {{ provisionStatus.state
+                }}<template v-if="provisionStatus.message"
+                  >. {{ provisionStatus.message }}</template
+                >
+                <template v-if="provisionStatus.ports">
+                  · API {{ provisionStatus.ports.port
+                  }}<template v-if="provisionStatus.ports.desktopPort">
+                    · Desktop {{ provisionStatus.ports.desktopPort }}</template
+                  ></template
+                >
+              </p>
+              <button
+                v-if="lastProvision && !polling"
+                class="secondary"
+                type="button"
+                @click="resumeProvisionStatus"
+              >
+                Check last provisioning operation
               </button>
-            </header>
-            <div v-if="managementLoading" class="management-message" role="status">Checking hub management…</div>
-            <div v-else-if="managementMessage" class="management-message" role="alert">{{ managementMessage }}</div>
-            <div v-else-if="!managementEnabled" class="management-disabled" role="status">
-              <strong>Device management is disabled on this hub.</strong>
-              <p>Run the hub on localhost to manage its devices. For remote access, use an SSH tunnel to that local hub.</p>
-            </div>
-            <div v-else class="management-content">
-              <section class="management-card">
-                <h3>Attach an existing endpoint</h3>
-                <p>Connect a Fleet device by its endpoint URL and Fleet token.</p>
-                <form autocomplete="off" @submit.prevent="attachUrl">
-                  <fieldset :disabled="attaching">
-                    <label>Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}" /></label>
-                    <label>Endpoint URL <input v-model="attachUrlValue" name="url" type="url" required /></label>
-                    <p v-if="unencryptedRemoteUrl" class="management-warning" role="note">
-                      This HTTP endpoint is not loopback: its Fleet token will travel unencrypted. Use only a trusted encrypted network or tunnel, such as Tailscale.
-                    </p>
-                    <label>Fleet token <input name="token" type="password" required /></label>
-                    <button class="primary small" type="submit">{{ attaching ? "Verifying…" : "Connect endpoint" }}</button>
-                  </fieldset>
-                </form>
-              </section>
-              <section v-if="network.devices.value.length" class="management-card">
-                <h3>Saved connections</h3>
-                <p>Detach a connection without stopping its core or deleting its data.</p>
-                <form autocomplete="off" @submit.prevent="detach">
-                  <fieldset :disabled="detaching">
-                    <label>Device to detach
-                      <select name="id" required>
-                        <option v-for="device in network.devices.value" :key="device.id" :value="device.id">{{ device.id }}</option>
-                      </select>
-                    </label>
-                    <button class="secondary" type="submit">Detach…</button>
-                  </fieldset>
-                </form>
-              </section>
-              <section class="management-card">
-                <h3>Local Docker cores</h3>
-                <p>Attach or control Fleet containers running on this hub's machine.</p>
-                <form autocomplete="off" @submit.prevent="attachDocker">
-                  <fieldset :disabled="attachingDocker">
-                    <label>Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}" /></label>
-                    <label>Fleet API port <input name="port" type="number" min="1" max="65535" required /></label>
-                    <label>Desktop port <input name="desktopPort" type="number" min="1" max="65535" required /></label>
-                    <button class="primary small" type="submit">{{ attachingDocker ? "Verifying…" : "Attach Docker core" }}</button>
-                  </fieldset>
-                </form>
-                <form v-if="dockerDevices.length" autocomplete="off" @submit.prevent="dockerPower">
-                  <fieldset :disabled="changingPower">
-                    <label>Managed Docker device
-                      <select name="id" required>
-                        <option v-for="device in dockerDevices" :key="device.id" :value="device.id">{{ device.id }}</option>
-                      </select>
-                    </label>
-                    <div class="management-actions">
-                      <button class="secondary" type="submit" name="action" value="pause">Pause</button>
-                      <button class="secondary" type="submit" name="action" value="resume">Resume</button>
-                    </div>
-                  </fieldset>
-                </form>
-              </section>
-              <section class="management-card">
-                <h3>Provision a device</h3>
-                <p>Create a local Docker core or an exe.dev device.</p>
-                <form autocomplete="off" @submit.prevent="provision">
-                  <fieldset :disabled="polling">
-                    <label>Provider
-                      <select v-model="provisionKind" name="kind">
-                        <option value="docker">Local Docker</option>
-                        <option value="exe-dev">exe.dev</option>
-                      </select>
-                    </label>
-                    <label>Device ID <input name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}" /></label>
-                    <label>Fleet API port (optional) <input name="port" type="number" min="1" max="65535" :placeholder="provisionKind === 'docker' ? 'Automatic — available port' : '4780 on the new VM'" /></label>
-                    <label v-if="provisionKind === 'docker'">Desktop port (optional) <input name="desktopPort" type="number" min="1" max="65535" placeholder="Automatic — available port" /></label>
-                    <p class="muted">Leave ports blank for automatic selection at provisioning time. Enter a port only to override it.</p>
-                    <button class="primary small" type="submit">{{ polling ? "Provisioning…" : "Provision device" }}</button>
-                  </fieldset>
-                </form>
-                <p v-if="provisionStatus" class="management-status" role="status">
-                  {{ provisionStatus.input.id }}: {{ provisionStatus.state }}<template v-if="provisionStatus.message">. {{ provisionStatus.message }}</template>
-                  <template v-if="provisionStatus.ports"> · API {{ provisionStatus.ports.port }}<template v-if="provisionStatus.ports.desktopPort"> · Desktop {{ provisionStatus.ports.desktopPort }}</template></template>
-                </p>
-                <button
-                  v-if="lastProvision && !polling"
-                  class="secondary"
-                  type="button"
-                  @click="resumeProvisionStatus"
-                >Check last provisioning operation</button>
-              </section>
-              <section v-if="dockerDevices.length" class="management-card">
-                <h3>Workspace desktop</h3>
-                <p>Open a managed Docker device desktop or reveal its password.</p>
-                <form autocomplete="off" @submit.prevent="desktop">
-                  <fieldset>
-                    <label>Docker device
-                      <select name="id" required>
-                        <option v-for="device in dockerDevices" :key="device.id" :value="device.id">{{ device.id }}</option>
-                      </select>
-                    </label>
-                    <div class="management-actions">
-                      <button class="secondary" type="submit" name="action" value="open">Open desktop</button>
-                      <button class="secondary" type="submit" name="action" value="reveal">Reveal password</button>
-                    </div>
-                    <a v-if="desktopUrl" class="management-link" :href="desktopUrl" target="_blank" rel="noopener noreferrer">Open desktop</a>
-                    <p v-if="desktopPasswordAvailable === false" role="status">Password unavailable.</p>
-                    <div v-if="desktopPassword" class="management-password">
-                      <output>{{ desktopPassword }}</output>
-                      <button class="secondary" type="button" @click="copyDesktopPassword">Copy</button>
-                      <button class="secondary" type="button" @click="desktopPassword = ''">Hide</button>
-                    </div>
-                  </fieldset>
-                </form>
-              </section>
-            </div>
-            <footer class="management-footer">
-              <button class="secondary" type="button" @click="closeManagement">Close</button>
-            </footer>
+            </section>
+            <section v-if="dockerDevices.length" class="management-card">
+              <h3>Workspace desktop</h3>
+              <p>Open a managed Docker device desktop or reveal its password.</p>
+              <form autocomplete="off" @submit.prevent="desktop">
+                <fieldset>
+                  <label
+                    >Docker device
+                    <select name="id" required>
+                      <option v-for="device in dockerDevices" :key="device.id" :value="device.id">
+                        {{ device.id }}
+                      </option>
+                    </select>
+                  </label>
+                  <div class="management-actions">
+                    <button class="secondary" type="submit" name="action" value="open">
+                      Open desktop
+                    </button>
+                    <button class="secondary" type="submit" name="action" value="reveal">
+                      Reveal password
+                    </button>
+                  </div>
+                  <a
+                    v-if="desktopUrl"
+                    class="management-link"
+                    :href="desktopUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >Open desktop</a
+                  >
+                  <p v-if="desktopPasswordAvailable === false" role="status">
+                    Password unavailable.
+                  </p>
+                  <div v-if="desktopPassword" class="management-password">
+                    <output>{{ desktopPassword }}</output>
+                    <button class="secondary" type="button" @click="copyDesktopPassword">
+                      Copy
+                    </button>
+                    <button class="secondary" type="button" @click="desktopPassword = ''">
+                      Hide
+                    </button>
+                  </div>
+                </fieldset>
+              </form>
+            </section>
+          </div>
+          <footer class="management-footer">
+            <button class="secondary" type="button" @click="closeManagement">Close</button>
+          </footer>
         </dialog>
       </Teleport>
       <div
@@ -593,8 +707,19 @@ function keydown(e: KeyboardEvent) {
 </template>
 <style scoped>
 .manage-trigger {
-  align-self: stretch;
-  margin: 0 12px 8px;
+  margin: 0;
+  flex-shrink: 0;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+.network-device-count {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tree-head {
+  gap: 6px;
+  flex-wrap: wrap;
 }
 .management-dialog::backdrop {
   background: #000b;

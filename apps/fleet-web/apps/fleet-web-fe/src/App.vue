@@ -4,7 +4,6 @@ import {
   Check,
   CircleHelp,
   Info,
-  Network,
   PanelLeft,
   PanelRight,
   Plus,
@@ -141,11 +140,6 @@ onBeforeUnmount(() => {
           <PanelLeft :size="19" /></button
         ><img class="brandmark" src="/icons/meall-mark.svg" alt="MeAll" /><strong
           >MeAll Fleet</strong
-        ><span
-          class="network-summary"
-          :title="`${onlineCount} of ${network.devices.value.length} devices online`"
-          ><Network :size="16" />{{ onlineCount }} of
-          {{ network.devices.value.length }} online</span
         >
       </div>
       <div class="top-actions">
@@ -186,7 +180,10 @@ onBeforeUnmount(() => {
       <Info :size="18" /><span>{{ ui.error }}</span
       ><button class="icon-button" aria-label="Dismiss error" @click="ui.error = ''">×</button>
     </div>
-    <main class="net-workspace" :style="{ '--tree-w': `${treeWidth}px`, '--inspector-w': `${inspectorWidth}px` }">
+    <main
+      class="net-workspace"
+      :style="{ '--tree-w': `${treeWidth}px`, '--inspector-w': `${inspectorWidth}px` }"
+    >
       <NetworkSidebar />
       <div
         v-if="layout.tree"
@@ -197,12 +194,24 @@ onBeforeUnmount(() => {
         @pointerdown.prevent="resize"
       />
       <div v-if="ui.drawer" class="tree-backdrop" @click="ui.drawer = false" />
-      <DeviceOverview v-if="overviewDeviceId && device" :key="device.id" :device="device"
-        @select-agent="select" @new-session="openNewSession" />
+      <DeviceOverview
+        v-if="overviewDeviceId && device"
+        :key="device.id"
+        :device="device"
+        @select-agent="select"
+        @new-session="openNewSession"
+      />
       <template v-else-if="selected && device && online">
         <AgentView :key="`${selected.deviceId}/${selected.sessionId}`" />
         <div v-if="ui.inspectorOverlay" class="inspector-backdrop" @click="hideInspector()" />
-        <div v-if="layout.inspector && !narrow" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="Resize tabs panel" @pointerdown.prevent="resizeInspector" />
+        <div
+          v-if="layout.inspector && !narrow"
+          class="inspector-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize tabs panel"
+          @pointerdown.prevent="resizeInspector"
+        />
         <Inspector />
       </template>
       <OfflinePanel v-else-if="selected && device" :device="device" />
@@ -281,8 +290,8 @@ onBeforeUnmount(() => {
             <div>
               <strong>Pick a device, start a session</strong>
               <p>
-                Every device in the tree runs the Fleet backend. A session gets its own SQLite database on
-                that device, in the directory you choose.
+                Every device in the tree runs the Fleet backend. A session gets its own SQLite
+                database on that device, in the directory you choose.
               </p>
             </div>
           </li>

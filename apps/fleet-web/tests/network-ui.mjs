@@ -147,7 +147,7 @@ const tab = (name) => page.getByRole("tab", { name, exact: true }).click();
 try {
   await page.goto(base);
   await expect(row("box-a").locator(".dot.on")).toBeVisible({ timeout: 15000 });
-  await expect(page.locator(".network-summary")).toContainText("1 of 2 online");
+  await expect(page.locator(".tree-head .network-device-count")).toContainText("1 of 2 online");
   pass("config device from fleet-network.yaml is online in the tree");
 
   // No device configuration in the UI: box-b is declared in the YAML with a wrong token.
@@ -160,7 +160,7 @@ try {
   pass("YAML device with a bad token: unauthorized, fixed with net register + check");
 
   // New session on box-b through the directory browser.
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
   await page.getByLabel("Device", { exact: true }).selectOption("box-b");
   await page.getByLabel("Session name").fill("UI on B");
   await page.getByRole("option", { name: "project-alpha" }).click();
