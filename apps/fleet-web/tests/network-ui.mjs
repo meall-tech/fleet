@@ -648,7 +648,6 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const width of [360, 390, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    if (process.env.EVIDENCE && [390,768].includes(width)) await page.screenshot({ path: `${process.env.EVIDENCE}-${width}.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.locator(".composer")).toBeVisible();
     if (width > 760 && width <= 1100) {
@@ -677,6 +676,19 @@ try {
   await expect(collapse).toBeHidden();
   await editor.fill("a\nb\nc\nd");
   await expect(collapse).toBeVisible();
+  // Derive soft-wrap boundaries from Chromium's actual layout, not character counts.
+  for (const rows of [3, 4]) {
+    const text = await editor.evaluate((el, rows) => {
+      const clone = el.cloneNode(); el.after(clone); clone.style.height = '0';
+      const css = getComputedStyle(clone);
+      const target = rows * parseFloat(css.lineHeight) + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom);
+      let text = '';
+      while (clone.scrollHeight < target && text.length < 2048) clone.value = text += 'x';
+      clone.remove(); return text;
+    }, rows);
+    await editor.fill(text);
+    if (rows === 3) await expect(collapse).toBeHidden(); else await expect(collapse).toBeVisible();
+  }
   await editor.fill(draft);
   await page.getByRole("button", { name: "Collapse editor" }).click();
   await expect(editor).toBeFocused();
@@ -689,6 +701,10 @@ try {
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({width, height: 700});
     if (!await footer.isVisible()) await page.getByRole('button', {name:'Collapse inspector'}).click();
+    if (process.env.EVIDENCE && width !== 1280) await page.locator('.composer').screenshot({path:`${process.env.EVIDENCE}-${width}.png`});
+    await footer.getByRole('button', {name:'Open Session context and usage'}).click();
+    await expect(footer).toBeHidden();
+    await page.getByRole('button',{name:'Collapse inspector'}).click();
     await footer.locator('.mini-model').focus();
     await page.keyboard.press('Enter');
     await expect(page.getByLabel('Search models')).toBeFocused();

@@ -61,3 +61,12 @@ These are representative stress checks, not a guarantee against every possible l
 ### Stateful resize and provisioning follow-up
 
 `CHROMIUM_PATH=/usr/bin/chromium FLEET_TEST_DOCKER=1 node tests/network-ui.mjs` passed on host Chromium. At 1100px the test opens the inspector, widens to 1101px without reloading, verifies removal of the backdrop, Tabs within the composer, and confirms Escape does not collapse the desktop inspector. After the provider failure/retry and viewport scenarios, the suite creates a unique Docker device through the management dialog, observes its `complete` status and online tree indicator, and cleans up the test resources.
+
+## Composer revision (supersedes the separate telemetry footer and manual resize)
+
+- [x] Input follows draft height; above three rendered lines the upper-right icon switches between natural height and a scrollable three-line view. A viewport-relative ceiling leaves room for actions.
+- [x] Read-only context meter and model shortcut share the action toolbar. The detailed Session inspector remains the only editor for compaction thresholds. The model shortcut opens the same per-agent chooser as the inspector.
+- [x] Chromium checked explicit and soft-wrapped three/four-line boundaries, focus after both size actions, a 240-line draft at 390 × 460, context navigation, model chooser keyboard activation, search focus, Escape, return focus and draft retention at 390, 768 and 1280 pixels. The breakpoint/reduced-motion, provisioning and active/idle scenarios passed in the same suite.
+- [x] Production build and both Web typechecks passed; lint reported warnings but no errors. Docker-enabled Web tests: 30/30. Backend check and runtime-image suite: 100/100. Shipped assets rebuilt.
+
+Composer crops from Chromium: [phone](issue-17/composer-390.png) · [tablet](issue-17/composer-768.png).

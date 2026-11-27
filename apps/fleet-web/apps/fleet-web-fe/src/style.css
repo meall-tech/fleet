@@ -2440,21 +2440,6 @@ button:disabled {
   display: inline;
   white-space: nowrap;
 }
-.composer-telemetry {
-  flex-shrink: 0;
-  padding: 8px 16px;
-  border-top: 1px solid var(--border);
-}
-.composer-telemetry-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  font-size: 12px;
-}
-.composer-telemetry-summary > span:first-child {
-  overflow-wrap: anywhere;
-}
-
 .inspector-body.session-panel {
   padding: 0 0 24px;
 }
@@ -2794,15 +2779,6 @@ textarea::placeholder {
   }
 }
 
-/* Long drafts retain native, keyboard-accessible editing in either mode. */
-.composer textarea {
-  resize: vertical;
-  max-height: 60dvh;
-  min-height: 4rem;
-}
-.composer-expanded textarea {
-  min-height: min(40dvh, 24rem);
-}
 .composer-toolbar,
 .composer-left,
 .composer-right {
@@ -2819,19 +2795,8 @@ textarea::placeholder {
   }
 }
 
-/* Grow from the lower edge of the toolbar; only this footer enters/leaves. */
-.composer .composer-telemetry { display: grid; grid-template-rows: 1fr; padding: 0; border: 0; }
-.usage-clip { min-height: 0; overflow: hidden; }
-.usage-content { border-top: 1px solid var(--line); padding: 6px 12px; }
-.usage-footer-enter-active, .usage-footer-leave-active { transition: grid-template-rows 180ms ease, opacity 180ms ease; }
-.composer .usage-footer-enter-from, .composer .usage-footer-leave-to { grid-template-rows: 0fr; opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .usage-footer-enter-active, .usage-footer-leave-active { transition: none; } }
 :root { scrollbar-color: #798583 #202426; }
 @media (forced-colors: active) { :root { scrollbar-color: auto; } }
-@media (max-height: 550px) { .composer-expanded textarea { min-height: 3rem; max-height: 25dvh; } }
-@media (max-height: 600px) {
-  .composer .usage-content { max-height: 19dvh; overflow: auto; }
-}
 .draft-field { position: relative; }
 .draft-field #message-editor { resize:none; min-height:0; max-height:min(35dvh,22rem); line-height:22px; padding:10px 44px 10px 12px; overflow-y:auto; scrollbar-gutter:stable; }
 .draft-size { position:absolute; inset:4px 5px auto auto; }
