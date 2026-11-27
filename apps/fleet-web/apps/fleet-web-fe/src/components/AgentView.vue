@@ -18,8 +18,13 @@ import { lineage } from "@sdk/models";
 import TranscriptItem from "./TranscriptItem.vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import Composer from "./Composer.vue";
+import ContextBar from "./ContextBar.vue";
 import OperatorInputPanel from "./OperatorInputPanel.vue";
 import {
+  detail,
+  inspectorExpanded,
+  currentModel,
+  usage,
   activeLineage,
   agent,
   agentHandle,
@@ -46,9 +51,14 @@ const liveItem = computed(() => items.value.some((i) => i.kind === "assistant" &
 const runningTool = computed(() =>
   items.value.some(
     (i) =>
-      (i.kind === "tool" && ["pending", "running", "sleeping", "waiting"].includes(i.call.status)) ||
+      (i.kind === "tool" &&
+        ["pending", "running", "sleeping", "waiting"].includes(i.call.status)) ||
       (i.kind === "assistant" &&
-        i.blocks.some((b) => b.type === "tool" && ["pending", "running", "sleeping", "waiting"].includes(b.call.status))),
+        i.blocks.some(
+          (b) =>
+            b.type === "tool" &&
+            ["pending", "running", "sleeping", "waiting"].includes(b.call.status),
+        )),
   ),
 );
 
@@ -91,8 +101,11 @@ async function continueRun() {
   const handle = agentHandle.value;
   if (!handle || continuing.value) return;
   continuing.value = true;
-  try { await attempt(() => handle.continue()); }
-  finally { continuing.value = false; }
+  try {
+    await attempt(() => handle.continue());
+  } finally {
+    continuing.value = false;
+  }
 }
 
 function fork(entryId: number) {
@@ -326,14 +339,23 @@ watch(
           Retrying: {{ agentState.retry.error }}
         </p>
         <div v-if="agentState.runFailure" class="entry" role="status">
-          <p><strong>Run stopped: {{ agentState.runFailure.reason.replaceAll("_", " ") }}</strong></p>
-          <p v-if="agentState.runFailure.detail" class="message-error">{{ agentState.runFailure.detail }}</p>
+          <p>
+            <strong>Run stopped: {{ agentState.runFailure.reason.replaceAll("_", " ") }}</strong>
+          </p>
+          <p v-if="agentState.runFailure.detail" class="message-error">
+            {{ agentState.runFailure.detail }}
+          </p>
           <button
-            v-if="agentState.runFailure.reason !== 'nothing_to_answer' && device?.info?.capabilities?.includes('continue')"
+            v-if="
+              agentState.runFailure.reason !== 'nothing_to_answer' &&
+              device?.info?.capabilities?.includes('continue')
+            "
             class="secondary"
             :disabled="continuing || agentState.running"
             @click="continueRun"
-          >Continue without a new message</button>
+          >
+            Continue without a new message
+          </button>
         </div>
         <p v-if="agentState.compactionFailure" class="message-error" role="alert">
           Context compaction failed: {{ agentState.compactionFailure.error }}
@@ -346,6 +368,19 @@ watch(
       :session-id="selected?.sessionId"
       :supported="!!device?.info?.capabilities?.includes('operator-input')"
     />
+    <section
+      v-if="!(inspectorExpanded && ui.tab === 'session')"
+      class="composer-telemetry"
+      aria-label="Session context and usage"
+    >
+      <div class="composer-telemetry-summary">
+        <span>{{ currentModel?.name ?? currentModel?.id ?? "Model unavailable" }}</span>
+        <span>{{ usage.tokens.toLocaleString() }} tokens</span>
+        <span>${{ usage.cost.toFixed(4) }}</span>
+        <span>{{ detail?.tools.length ?? 0 }} tools</span>
+      </div>
+      <ContextBar />
+    </section>
     <Composer />
   </section>
 </template>

@@ -81,6 +81,12 @@ function keydown(e: KeyboardEvent) {
     ui.dialog = undefined;
     return;
   }
+  if (ui.drawer || ui.inspectorOverlay) {
+    ui.drawer = false;
+    hideInspector();
+    e.preventDefault();
+    return;
+  }
   if (!e.repeat && !e.isComposing && busy.value) {
     e.preventDefault();
     void interrupt();
@@ -141,6 +147,17 @@ onBeforeUnmount(() => {
         ><img class="brandmark" src="/icons/meall-mark.svg" alt="MeAll" /><strong
           >MeAll Fleet</strong
         >
+        <button
+          class="secondary small new-agent-button"
+          :disabled="!selected || !online || creatingAgent"
+          title="Start a fresh agent in this session"
+          @click="newAgent"
+        >
+          <Plus :size="18" />New agent
+        </button>
+        <button class="primary small" @click="openNewSession">
+          <Plus :size="18" />New session
+        </button>
       </div>
       <div class="top-actions">
         <span class="connection"
@@ -153,17 +170,7 @@ onBeforeUnmount(() => {
           aria-label="How this works"
           @click="ui.dialog = { kind: 'help' }"
         >
-          <CircleHelp :size="19" /></button
-        ><button
-          class="secondary small new-agent-button"
-          :disabled="!selected || !online || creatingAgent"
-          title="Start a fresh agent in this session"
-          @click="newAgent"
-        >
-          <Plus :size="18" />New agent
-        </button>
-        <button class="primary small" @click="openNewSession">
-          <Plus :size="18" />New session
+          <CircleHelp :size="19" />
         </button>
         <button
           class="icon-button inspector-toggle"

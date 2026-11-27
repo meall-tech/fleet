@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
 import type { WhenBusy } from "@sdk/api";
 import { newId } from "../client/ids";
@@ -18,6 +18,16 @@ import {
 
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
+const expanded = ref(false);
+const editor = ref<HTMLTextAreaElement>();
+async function toggleExpanded() {
+  const start = editor.value?.selectionStart;
+  const end = editor.value?.selectionEnd;
+  expanded.value = !expanded.value;
+  await nextTick();
+  editor.value?.focus();
+  if (start !== undefined && end !== undefined) editor.value?.setSelectionRange(start, end);
+}
 
 // Typing "/" lists the slash commands; arrows pick, Tab or Enter completes.
 const menuIndex = ref(0);
@@ -127,7 +137,7 @@ function withdraw(id: number) {
         </button>
       </div>
     </div>
-    <div class="composer">
+    <div class="composer" :class="{ 'composer-expanded': expanded }">
       <ul v-if="matches.length" class="slash-menu" role="listbox" aria-label="Slash commands">
         <li
           v-for="(c, i) in matches"
@@ -137,20 +147,29 @@ function withdraw(id: number) {
           :class="{ active: i === menuIndex }"
           @mousedown.prevent="pick(c)"
         >
-          <code>/{{ c.name }}</code
-          ><span v-if="c.args" class="slash-args">{{ c.args }}</span
+          <code>/{{ c.name }}</code><span v-if="c.args" class="slash-args">{{ c.args }}</span
           ><span class="slash-desc">{{ c.description }}</span>
         </li>
       </ul>
       <textarea
+        id="message-editor"
+        ref="editor"
         v-model="ui.composer"
-        rows="2"
+        :rows="expanded ? 12 : 2"
         placeholder="Give your agent something to do, or type / for commands…"
         aria-label="Message your agent"
         @keydown="keydown"
       />
       <div class="composer-toolbar">
         <div class="composer-left">
+          <button
+            class="quiet"
+            :aria-expanded="expanded"
+            aria-controls="message-editor"
+            @click="toggleExpanded"
+          >
+            {{ expanded ? "Collapse editor" : "Expand editor" }}
+          </button>
           <div class="queue-mode">
             <select
               v-model="mode"
@@ -165,6 +184,7 @@ function withdraw(id: number) {
         </div>
         <div class="composer-right">
           <button
+            v-if="busy"
             class="interrupt"
             :disabled="!busy || interrupting"
             title="Stop foreground work and owned subagents (Escape). Background jobs continue."

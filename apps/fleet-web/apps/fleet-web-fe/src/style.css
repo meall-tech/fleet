@@ -2428,10 +2428,33 @@ button:disabled {
   top: 4px;
   right: 4px;
 }
-@container (max-width: 430px) {
-  .inspector-tabs .tab-label { display: none; }
-  .inspector > .inspector-tabs button { gap: 0; }
+.inspector > .inspector-tabs {
+  overflow-x: auto;
+  justify-content: flex-start;
 }
+.inspector > .inspector-tabs button {
+  flex: 0 0 auto;
+  min-width: 64px;
+}
+.inspector-tabs .tab-label {
+  display: inline;
+  white-space: nowrap;
+}
+.composer-telemetry {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+}
+.composer-telemetry-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12px;
+}
+.composer-telemetry-summary > span:first-child {
+  overflow-wrap: anywhere;
+}
+
 .inspector-body.session-panel {
   padding: 0 0 24px;
 }
@@ -2768,5 +2791,30 @@ textarea::placeholder {
   .chat-header-actions {
     width: 100%;
     justify-content: flex-start;
+  }
+}
+
+/* Long drafts retain native, keyboard-accessible editing in either mode. */
+.composer textarea {
+  resize: vertical;
+  max-height: 60dvh;
+  min-height: 4rem;
+}
+.composer-expanded textarea {
+  min-height: min(40dvh, 24rem);
+}
+.composer-toolbar,
+.composer-left,
+.composer-right {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
