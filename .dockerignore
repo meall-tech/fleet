@@ -27,3 +27,8 @@
 **/coverage
 **/test-results
 **/__pycache__
+
+# Runtime credentials and pack state are never sandbox image inputs.
+apps/fleet-backend/auth
+apps/fleet-backend/packs
+apps/fleet-backend/pack-reviews

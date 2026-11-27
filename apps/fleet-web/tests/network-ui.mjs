@@ -93,6 +93,49 @@ for (const [path, body, contentType] of [
   });
   if (!response.ok) throw Error(`Proactive fixture setup failed: ${await response.text()}`);
 }
+// Install a genuine multi-panel pack archive; exercise registry/module loading, not DOM clones.
+const stressPack = join(tmp, "stress-pack");
+mkdirSync(join(stressPack, "ui"), { recursive: true });
+const stressPanels = Array.from({ length: 24 }, (_, i) => ({
+  id: `stress-${i}`, title: `Stress panel ${i} with a deliberately long discoverable label`,
+  description: "Responsive navigation fixture", element: "fleet-stress-panel",
+}));
+writeFileSync(join(stressPack, "fleet-pack.json"), JSON.stringify({
+  schemaVersion: 1, compatibility: { sdk: 1, fleetApi: { min: 1, max: 1 }, piDurable: ">=1.6.0 <1.7.0" },
+  id: "fleet-ui-stress", version: "1.0.0", title: "UI stress fixture", description: "Real panel registry stress",
+  activation: "core", access: [], runtime: { uiEntry: "ui/index.js" }, components: { extensions: [], tools: [], jobs: [], triggers: [], ui: stressPanels },
+}));
+writeFileSync(join(stressPack, "ui/index.js"), `
+class StressPanel extends HTMLElement { connectedCallback() { this.textContent = "Real stress panel loaded"; } }
+customElements.define("fleet-stress-panel", StressPanel);
+export const panels = ${JSON.stringify(Object.fromEntries(stressPanels.map(p => [p.id, p.element])))};
+`);
+// Minimal stored ZIP keeps the fixture independent of host/container zip binaries.
+const records = [], directory = [];
+let zipOffset = 0;
+for (const name of ["fleet-pack.json", "ui/index.js"]) {
+  const data = readFileSync(join(stressPack, name)), filename = Buffer.from(name);
+  let crc = 0xffffffff;
+  for (const byte of data) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
+  crc = (crc ^ 0xffffffff) >>> 0;
+  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20, 4);
+  local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(filename.length, 26);
+  const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(filename.length, 28); central.writeUInt32LE(zipOffset, 42);
+  records.push(local, filename, data); directory.push(central, filename); zipOffset += local.length + filename.length + data.length;
+}
+const centralBytes = Buffer.concat(directory), end = Buffer.alloc(22);
+end.writeUInt32LE(0x06054b50); end.writeUInt16LE(2, 8); end.writeUInt16LE(2, 10); end.writeUInt32LE(centralBytes.length, 12); end.writeUInt32LE(zipOffset, 16);
+writeFileSync(join(tmp, "stress.zip"), Buffer.concat([...records, centralBytes, end]));
+for (const [path, body, type] of [
+  ["packs/install", readFileSync(join(tmp, "stress.zip")), "application/zip"],
+  ["packs/fleet-ui-stress/activate", "{}", "application/json"],
+]) {
+  const response = await fetch(`http://127.0.0.1:${portB}/v1/${path}`, {
+    method: "POST", headers: { authorization: `Bearer ${tokenB}`, "content-type": type }, body,
+  });
+  if (!response.ok) throw Error(`Stress pack setup failed: ${await response.text()}`);
+}
 writeFileSync(
   join(tmp, "fleet-network.yaml"),
   `devices:\n  box-a:\n    kind: url\n    url: http://127.0.0.1:${portA}\n    token_env: TOKEN_A\n` +
@@ -163,6 +206,21 @@ try {
   await expect(row("box-b").locator(".dot.on")).toBeVisible({ timeout: 15000 });
   pass("YAML device with a bad token: unauthorized, fixed with net register + check");
 
+  // A real unavailable exe.dev provider fails asynchronously; a fresh submission
+  // must remain possible, with its own operation rather than stale success UI.
+  await page.getByRole("button", { name: "Manage devices", exact: true }).click();
+  await page.locator(".management-action-grid").getByRole("button").filter({ hasText: "Provision" }).click();
+  const provisionSection = page.locator(".management-card").filter({ has: page.getByRole("heading", { name: "Provision a device", exact: true }) });
+  for (const id of ["unavailable-provider-first", "unavailable-provider-retry"]) {
+    await provisionSection.locator('select[name="kind"]').selectOption("exe-dev");
+    await provisionSection.locator('input[name="id"]').fill(id);
+    await provisionSection.getByRole("button", { name: "Provision device", exact: true }).click();
+    await expect(provisionSection.getByRole("status")).toContainText(`${id}: failed`, { timeout: 60000 });
+    await expect(provisionSection.getByRole("button", { name: "Provision device", exact: true })).toBeEnabled();
+  }
+  await page.getByRole("button", { name: "Close device management" }).click();
+  pass("real provisioning provider failure and fresh-operation retry feedback");
+
   // New session on box-b through the directory browser.
   await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
   await page.getByLabel("Device", { exact: true }).selectOption("box-b");
@@ -178,7 +236,22 @@ try {
   await tab("Proactive Ops");
   await expect(page.getByRole("button", { name: "Activate automation", exact: true })).toBeVisible();
   await expect(page.getByText("No demo log entries yet.")).toBeVisible();
-  pass("installed pack supplies its panel without rebuilding the Web UI");
+  const selectedTab = page.getByRole("tab", { name: "Proactive Ops", exact: true });
+  await selectedTab.focus();
+  for (const key of ["Home", "ArrowRight", "End", "ArrowLeft"]) {
+    await page.keyboard.press(key);
+    await expect(page.locator('[role="tab"]:focus')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+  }
+  await tab("Proactive Ops");
+  expect(await page.getByRole("tab").count()).toBeGreaterThanOrEqual(24);
+  for (const panel of stressPanels) {
+    await tab(panel.title);
+    await expect(page.getByText("Real stress panel loaded", { exact: true })).toBeVisible();
+  }
+  await tab("Proactive Ops");
+  pass("24 real installed long-label pack panels load and remain reachable");
+  pass("installed pack panel and roving keyboard tab navigation");
   await page.getByRole("button", { name: "Open Ops manager agent" }).click();
   await expect(page.locator(".tree-row.agent").filter({ hasText: "Proactive Ops Desk" })).toBeVisible();
   await send("Respond with OPS_DESK_CHAT_TEST.");
@@ -468,6 +541,26 @@ try {
   await expect(page.getByText("A conversation with continuity.")).toBeVisible();
   pass("new agent in the session");
 
+  // Real API-created siblings stress the tree rather than synthetic DOM clones.
+  for (let i = 0; i < 20; i++) {
+    await page.getByRole("button", { name: "New agent", exact: true }).click();
+    await expect(page.getByText("A conversation with continuity.")).toBeVisible();
+  }
+  expect(await page.locator(".tree-row.agent").count()).toBeGreaterThanOrEqual(20);
+  pass("twenty real sibling agents preserve selection and tree rendering");
+
+  await page.getByRole("button", { name: "Rename agent", exact: true }).click();
+  await page.getByLabel("Agent name").fill("Long agent name ".repeat(30));
+  await page.getByRole("button", { name: "Save name" }).click();
+  await send("Long message stress ".repeat(250));
+  await expect(chat().locator(".markdown").last()).toContainText("Long message stress");
+
+  for (let i = 0; i < 12; i++) {
+    await send(`delegate: Child ${i} long nested label ${"stress ".repeat(10)}`);
+    await expect(chat().locator(".entry.pi-assistant").last()).toContainText("Tool finished", { timeout: 15000 });
+  }
+  pass("twelve real task-owned subagents with long labels");
+
   // Reload: selection and fold state come back from the hub's ui_state.
   const selectedKey = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
   await page.reload();
@@ -567,6 +660,20 @@ try {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: "Toggle network" }).click();
   await expect(page.locator(".network-sidebar.open")).toBeVisible();
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press(i % 2 ? "Shift+Tab" : "Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".network-sidebar"))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Toggle network" })).toBeFocused();
+  await page.getByRole("button", { name: "Toggle inspector", exact: true }).click();
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press(i % 2 ? "Shift+Tab" : "Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".inspector"))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Toggle inspector", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Toggle network" }).click();
   await page.screenshot({ path: "/tmp/dpi-net-mobile.png" });
   pass("narrow viewport: drawer tree, no horizontal overflow");
 
