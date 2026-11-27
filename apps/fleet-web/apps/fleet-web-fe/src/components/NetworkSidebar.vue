@@ -21,6 +21,20 @@ import {
 } from "../client/store";
 
 const manageOpen = ref(false);
+const managementSection = ref("");
+const managementActions = [
+  ["attach", "Attach endpoint", "Connect an existing Fleet endpoint securely."],
+  ["saved", "Saved connections", "Detach without deleting device data."],
+  ["docker", "Local Docker", "Attach, pause or resume a local core."],
+  ["provision", "Provision device", "Create a Docker or exe.dev device."],
+  ["desktop", "Workspace desktop", "Open a desktop or manage its password."],
+];
+async function chooseManagementSection(section: string) {
+  managementSection.value = section;
+  desktopPassword.value = "";
+  await nextTick();
+  document.getElementById("management-title")?.focus();
+}
 const managementEnabled = ref(false);
 const managementLoading = ref(false);
 const operatorKey = ref("");
@@ -33,6 +47,7 @@ async function toggleManagement() {
     return;
   }
   manageOpen.value = true;
+  managementSection.value = "";
   managementLoading.value = true;
   managementMessage.value = "";
   desktopPassword.value = "";
@@ -387,7 +402,7 @@ function keydown(e: KeyboardEvent) {
         >
         <button
           ref="manageTrigger"
-          class="secondary small manage-trigger"
+          class="small manage-trigger"
           type="button"
           :aria-expanded="manageOpen"
           aria-haspopup="dialog"
@@ -442,7 +457,28 @@ function keydown(e: KeyboardEvent) {
             </p>
           </div>
           <div v-else class="management-content">
-            <section class="management-card">
+            <button
+              v-if="managementSection"
+              class="secondary small"
+              @click="chooseManagementSection('')"
+            >
+              ← All device actions
+            </button>
+            <nav
+              v-if="!managementSection"
+              class="management-action-grid"
+              aria-label="Device actions"
+            >
+              <button
+                v-for="[key, title, description] in managementActions"
+                :key="key"
+                class="management-card"
+                @click="chooseManagementSection(key)"
+              >
+                <strong>{{ title }}</strong><span>{{ description }}</span>
+              </button>
+            </nav>
+            <section v-show="managementSection === 'attach'" class="management-card">
               <h3>Attach an existing endpoint</h3>
               <p>Connect a Fleet device by its endpoint URL and Fleet token.</p>
               <form autocomplete="off" @submit.prevent="attachUrl">
@@ -464,10 +500,13 @@ function keydown(e: KeyboardEvent) {
                 </fieldset>
               </form>
             </section>
-            <section v-if="network.devices.value.length" class="management-card">
+            <section v-show="managementSection === 'saved'" class="management-card">
               <h3>Saved connections</h3>
               <p>Detach a connection without stopping its core or deleting its data.</p>
-              <form autocomplete="off" @submit.prevent="detach">
+              <p v-if="!network.devices.value.length" role="status">
+                No saved connections yet. Choose Attach a device to add one.
+              </p>
+              <form v-else autocomplete="off" @submit.prevent="detach">
                 <fieldset :disabled="detaching">
                   <label
                     >Device to detach
@@ -485,7 +524,7 @@ function keydown(e: KeyboardEvent) {
                 </fieldset>
               </form>
             </section>
-            <section class="management-card">
+            <section v-show="managementSection === 'docker'" class="management-card">
               <h3>Local Docker cores</h3>
               <p>Attach or control Fleet containers running on this hub's machine.</p>
               <form autocomplete="off" @submit.prevent="attachDocker">
@@ -526,7 +565,7 @@ function keydown(e: KeyboardEvent) {
                 </fieldset>
               </form>
             </section>
-            <section class="management-card">
+            <section v-show="managementSection === 'provision'" class="management-card">
               <h3>Provision a device</h3>
               <p>Create a local Docker core or an exe.dev device.</p>
               <form autocomplete="off" @submit.prevent="provision">
@@ -593,10 +632,13 @@ function keydown(e: KeyboardEvent) {
                 Check last provisioning operation
               </button>
             </section>
-            <section v-if="dockerDevices.length" class="management-card">
+            <section v-show="managementSection === 'desktop'" class="management-card">
               <h3>Workspace desktop</h3>
               <p>Open a managed Docker device desktop or reveal its password.</p>
-              <form autocomplete="off" @submit.prevent="desktop">
+              <p v-if="!dockerDevices.length" role="status">
+                No managed Docker devices yet. Create or provision one first.
+              </p>
+              <form v-else autocomplete="off" @submit.prevent="desktop">
                 <fieldset>
                   <label
                     >Docker device

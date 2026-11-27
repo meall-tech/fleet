@@ -402,15 +402,15 @@ dd { min-width: 0; margin: 0; font-size: 14px; text-align: right; }
 .sessions-heading h2 span { padding: 2px 8px; border-radius: 99px; color: var(--secondary); background: color-mix(in srgb, var(--surface) 40%, transparent); font-size: 13px; font-weight: 600; }
 .empty { padding: 16px 0 4px; color: var(--secondary); }
 .session-list { display: grid; }
-.session-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
+.session-row { flex-wrap: wrap; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
 .session-main { min-width: 0; }
 .session-main h3 { margin-bottom: 4px; font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
 .session-main > p { color: var(--secondary); }
 .session-main .session-meta { margin-top: 6px; font-size: 13px; }
 .session-meta span { padding: 0 3px; }
 .session-main .session-error { margin-top: 5px; color: #e99b86; font-size: 13px; }
-.agent-list { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
-.agent-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
+.agent-list { min-width: 0; max-width: 100%; flex: 1 1 260px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.agent-button { max-width: 100%; overflow-wrap: anywhere; text-align: left; display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
 .agent-button:hover { border-color: var(--accent); }
 @media (max-width: 760px) {
   .device-overview { padding: 20px 15px; gap: 13px; }

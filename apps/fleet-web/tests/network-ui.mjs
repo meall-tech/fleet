@@ -56,6 +56,7 @@ async function backend(name, port, tok) {
     [resolve(backendDir, "src/main.ts"), "--port", String(port), "--host", "127.0.0.1"],
     {
       FLEET_HOME: home,
+      FLEET_DATA_DIR: home,
       FLEET_ENV_FILE: join(home, "none.env"),
       FLEET_TOKEN: tok,
       FLEET_PROVIDER: "faux",
@@ -64,7 +65,10 @@ async function backend(name, port, tok) {
     },
     backendDir,
   );
-  await waitHttp(`http://127.0.0.1:${port}/healthz`);
+  await waitHttp(`http://127.0.0.1:${port}/healthz`).catch((error) => {
+    console.error(child.log());
+    throw error;
+  });
   return child;
 }
 const stop = (child) =>
@@ -109,7 +113,7 @@ const hub = run(
 const base = `http://localhost:${hubPort}`;
 await waitHttp(`${base}/api/network`);
 
-const browser = await chromium.launch({ channel: "chrome", headless: !process.env.HEADED });
+const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }), headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 const errors = [];
 const watch = (p) => p.on("pageerror", (e) => errors.push(e.message));
@@ -545,6 +549,18 @@ try {
   await expect(crumbs.locator(".crumb-kind")).toHaveText(["device", "workspace", "agent"]);
   await expect(crumbs.locator(".device-icon")).toHaveCount(1);
   pass("breadcrumb labels device, workspace and agent");
+
+  // Breakpoints and reduced motion must preserve essential controls and page bounds.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const width of [360, 390, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.locator(".composer")).toBeVisible();
+    if (width > 760 && width <= 1100) {
+      await expect(page.getByRole("button", { name: "Toggle inspector", exact: true })).toBeHidden();
+    }
+  }
+  pass("responsive breakpoint matrix and reduced motion preserve composer and page bounds");
 
   // Narrow screen: no horizontal overflow; the tree is a drawer.
   await page.setViewportSize({ width: 390, height: 844 });
