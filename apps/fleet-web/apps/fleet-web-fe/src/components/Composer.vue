@@ -30,8 +30,7 @@ function measure() {
   const style = getComputedStyle(el);
   const limit = 3 * parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
   multiline.value = height > limit + 1;
-  if (!multiline.value) collapsed.value = false;
-  el.style.height = `${collapsed.value ? limit : height}px`;
+  el.style.height = `${collapsed.value ? Math.min(limit, height) : height}px`;
   el.scrollTop = scroll;
 }
 let observer: ResizeObserver;

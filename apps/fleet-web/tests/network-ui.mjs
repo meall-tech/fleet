@@ -706,6 +706,16 @@ try {
     await editor.fill(text);
     if (rows === 3) await expect(collapse).toBeHidden(); else await expect(collapse).toBeVisible();
   }
+  const expand = page.getByRole('button', {name: 'Expand editor'});
+  await editor.evaluate(el => el.setSelectionRange(2, 9));
+  await collapse.click();
+  await expect(expand).toBeVisible();
+  await page.setViewportSize({width: 600, height: 460});
+  await expect(page.locator('.draft-size')).toBeHidden();
+  await page.setViewportSize({width: 390, height: 460});
+  await expect(expand).toBeVisible();
+  expect(await editor.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([2, 9]);
+  await expand.click();
   await editor.fill(draft);
   await page.getByRole("button", { name: "Collapse editor" }).click();
   await expect(editor).toBeFocused();

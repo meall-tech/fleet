@@ -76,3 +76,5 @@ At 360×460 with a real foreground task active, a nonempty draft and a synthetic
 At 390px Chromium verified that dismissing Session opened from the composer context shortcut returns focus to the remounted shortcut, before any other control is focused.
 
 At 390px the browser suite opens Rename session from the network drawer, checks forward and reverse Tab navigation (including wrapping), and verifies Escape returns focus to Rename without dismissing the drawer. A second Escape returns focus to Toggle network.
+
+Chromium resize regression: select characters 2–9 in a four-line soft-wrapped draft at 390px, collapse, widen to 600px (icon disappears), then return to 390px. The expand icon returns and the selection is unchanged.
