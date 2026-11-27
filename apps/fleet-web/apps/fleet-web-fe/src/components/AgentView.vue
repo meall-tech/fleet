@@ -370,8 +370,8 @@ watch(
     />
     <Composer>
       <div v-if="!(inspectorExpanded && ui.tab === 'session')" class="mini-usage">
-        <button type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" />{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</button>
-        <button type="button" class="mini-model" :aria-label="`Choose model: ${currentModel?.name ?? 'Unavailable'}`" @click="showInspector('session'); ui.dialog = { kind: 'models' }"><img v-if="currentModel" :src="icon(currentModel.id)" alt=""/><span>{{ currentModel?.name ?? currentModel?.id ?? 'Model unavailable' }}</span><ChevronDown :size="14"/></button>
+        <button id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" />{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</button>
+        <button id="composer-model-shortcut" type="button" class="mini-model" :aria-label="`Choose model: ${currentModel?.name ?? 'Unavailable'}`" @click="showInspector('session'); ui.dialog = { kind: 'models' }"><img v-if="currentModel" :src="icon(currentModel.id)" alt=""/><span>{{ currentModel?.name ?? currentModel?.id ?? 'Model unavailable' }}</span><ChevronDown :size="14"/></button>
       </div>
     </Composer>
   </section>

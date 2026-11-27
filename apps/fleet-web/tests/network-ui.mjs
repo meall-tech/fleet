@@ -722,6 +722,7 @@ try {
     await footer.getByRole('button', {name:'Open Session context and usage'}).click();
     await expect(footer).toBeHidden();
     await page.getByRole('button',{name:'Collapse inspector'}).click();
+    if (width === 390) await expect(footer.getByRole('button', {name:'Open Session context and usage'})).toBeFocused();
     await footer.locator('.mini-model').focus();
     await page.keyboard.press('Enter');
     await expect(page.getByLabel('Search models')).toBeFocused();

@@ -72,3 +72,5 @@ These are representative stress checks, not a guarantee against every possible l
 Composer crops from Chromium: [phone](issue-17/composer-390.png) · [tablet](issue-17/composer-768.png).
 
 At 360×460 with a real foreground task active, a nonempty draft and a synthetic 248-character rendered model label, Chromium verified full viewport containment and pointer actionability of context, model, queue mode, Send and Abort together. Trial clicks avoid changing the state between assertions.
+
+At 390px Chromium verified that dismissing Session opened from the composer context shortcut returns focus to the remounted shortcut, before any other control is focused.

@@ -78,8 +78,12 @@ watch(() => ui.drawer || ui.inspectorOverlay, async (open) => {
     const root = document.querySelector<HTMLElement>(ui.drawer ? ".network-sidebar" : ".inspector");
     Array.from(root?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex="0"]') ?? []).find(el => el.getClientRects().length && el.tabIndex >= 0)?.focus();
   } else {
-    overlayReturnFocus?.focus();
+    const trigger = overlayReturnFocus;
     overlayReturnFocus = null;
+    await nextTick();
+    // Session shortcuts are remounted when the inspector closes.
+    const target = trigger?.isConnected ? trigger : document.getElementById(trigger?.id ?? "");
+    target?.focus();
   }
 });
 
