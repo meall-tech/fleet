@@ -737,6 +737,19 @@ try {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: "Toggle network" }).click();
   await expect(page.locator(".network-sidebar.open")).toBeVisible();
+  const rename = page.locator('.network-sidebar button[title="Rename session"]:enabled').first();
+  await page.locator(".network-sidebar .tree-row.session").first().hover();
+  await rename.click();
+  const prompt = page.getByRole('dialog');
+  await expect(prompt.getByLabel('Session name')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(prompt.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(prompt.locator('footer button').last()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(rename).toBeFocused();
   for (let i = 0; i < 80; i++) {
     await page.keyboard.press(i % 2 ? "Shift+Tab" : "Tab");
     expect(await page.evaluate(() => !!document.activeElement?.closest(".network-sidebar"))).toBe(true);

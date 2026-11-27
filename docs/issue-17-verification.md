@@ -74,3 +74,5 @@ Composer crops from Chromium: [phone](issue-17/composer-390.png) · [tablet](iss
 At 360×460 with a real foreground task active, a nonempty draft and a synthetic 248-character rendered model label, Chromium verified full viewport containment and pointer actionability of context, model, queue mode, Send and Abort together. Trial clicks avoid changing the state between assertions.
 
 At 390px Chromium verified that dismissing Session opened from the composer context shortcut returns focus to the remounted shortcut, before any other control is focused.
+
+At 390px the browser suite opens Rename session from the network drawer, checks forward and reverse Tab navigation (including wrapping), and verifies Escape returns focus to Rename without dismissing the drawer. A second Escape returns focus to Toggle network.

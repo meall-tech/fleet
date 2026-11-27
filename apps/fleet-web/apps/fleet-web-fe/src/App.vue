@@ -87,10 +87,18 @@ watch(() => ui.drawer || ui.inspectorOverlay, async (open) => {
   }
 });
 
+watch(() => ui.dialog?.kind === "prompt", (open, _, onCleanup) => {
+  if (!open) return;
+  const trigger = document.activeElement;
+  onCleanup(() => void nextTick(() => {
+    if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+  }));
+}, { flush: "sync" });
+
 function keydown(e: KeyboardEvent) {
   if (e.defaultPrevented || document.querySelector("dialog:modal")) return;
-  if (e.key === "Tab" && (ui.drawer || ui.inspectorOverlay)) {
-    const root = document.querySelector(ui.drawer ? ".network-sidebar" : ".inspector");
+  if (e.key === "Tab" && (ui.dialog || ui.drawer || ui.inspectorOverlay)) {
+    const root = document.querySelector(ui.dialog ? ".modal-backdrop" : ui.drawer ? ".network-sidebar" : ".inspector");
     const items = Array.from(root?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex="0"]') ?? []).filter(el => el.getClientRects().length && el.tabIndex >= 0);
     const first = items[0], last = items[items.length - 1];
     if (first && (e.shiftKey ? document.activeElement === first : document.activeElement === last) || !root?.contains(document.activeElement)) {

@@ -300,6 +300,7 @@ function activate(node: TreeNode) {
 }
 
 async function action(node: TreeNode, name: string) {
+  focusKey.value = node.key;
   const device = deviceOf(node);
   if (!device) return;
   const client = deviceClient(device.id);
