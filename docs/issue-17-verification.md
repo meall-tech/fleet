@@ -70,3 +70,5 @@ These are representative stress checks, not a guarantee against every possible l
 - [x] Production build and both Web typechecks passed; lint reported warnings but no errors. Docker-enabled Web tests: 30/30. Backend check and runtime-image suite: 100/100. Shipped assets rebuilt.
 
 Composer crops from Chromium: [phone](issue-17/composer-390.png) · [tablet](issue-17/composer-768.png).
+
+At 360×460 with a real foreground task active, a nonempty draft and a synthetic 248-character rendered model label, Chromium verified full viewport containment and pointer actionability of context, model, queue mode, Send and Abort together. Trial clicks avoid changing the state between assertions.

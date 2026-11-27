@@ -293,6 +293,23 @@ try {
   pass("follow-up withdraw, reject-if-busy, steer after the tool round");
   await send("!sleep 30");
   await expect(interrupt).toBeEnabled({ timeout: 10000 });
+  await page.setViewportSize({ width: 360, height: 460 });
+  const modelShortcut = page.locator('.mini-model');
+  if (!await modelShortcut.isVisible()) await page.getByRole('button', {name: 'Collapse inspector'}).click();
+  await composer().fill('Unsent toolbar probe');
+  // Stress the rendered label independently of the installed provider catalog.
+  const label = modelShortcut.locator('span');
+  const originalLabel = await label.textContent();
+  await label.evaluate(el => { el.textContent = 'Long-provider-model-identifier-'.repeat(8); });
+  for (const control of [page.getByRole('button', {name: 'Open Session context and usage'}), modelShortcut,
+    page.getByLabel('When busy'), page.getByRole('button', {name: 'Send message'}), interrupt]) {
+    await expect(control).toBeInViewport({ratio: 1});
+    await control.click({trial: true}); // hit test without submitting or interrupting
+  }
+  await label.evaluate((el, text) => { el.textContent = text; }, originalLabel);
+  await composer().fill('');
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  pass('360x460 active toolbar: all five controls fully visible and actionable with long label');
   await page.locator("body").press("Escape");
   await expect(interrupt).toBeDisabled({ timeout: 15000 });
   pass("Escape interrupts foreground work");
