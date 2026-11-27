@@ -193,7 +193,7 @@
   padding: 4px 6px 12px;
   outline: none;
   scrollbar-width: thin;
-  scrollbar-color: #667174 transparent;
+  scrollbar-color: inherit;
 }
 .tree-list:focus-visible {
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -387,7 +387,7 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
-  scrollbar-color: #667174 transparent;
+  scrollbar-color: inherit;
   padding: 2px 0;
 }
 .crumb {
@@ -759,3 +759,9 @@
     padding-left: env(safe-area-inset-left);
   }
 }
+.tree-head .network-device-count { font-size: .75rem; letter-spacing: normal; white-space: nowrap; }
+.tree-head .manage-trigger { margin-inline-start: auto; min-width: 28px; min-height: 28px; color: var(--muted); border-radius: 6px; }
+.tree-head .manage-trigger:is(:hover,:focus-visible) { background: var(--line); color: var(--text); }
+/* Reserve reading space when both resizable panels are at their saved maxima. */
+@media (min-width: 761px) { .net-workspace > .network-sidebar:not(.collapsed) { max-width: 27vw; } }
+@media (min-width: 1101px) { .net-workspace > .inspector:not(.collapsed) { max-width: min(34vw,560px); } }

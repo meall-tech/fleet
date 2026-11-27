@@ -194,7 +194,7 @@ const tab = (name) => page.getByRole("tab", { name, exact: true }).click();
 try {
   await page.goto(base);
   await expect(row("box-a").locator(".dot.on")).toBeVisible({ timeout: 15000 });
-  await expect(page.locator(".tree-head .network-device-count")).toContainText("1 of 2 online");
+  await expect(page.locator(".tree-head .network-device-count")).toContainText("(1 online)");
   pass("config device from fleet-network.yaml is online in the tree");
 
   // No device configuration in the UI: box-b is declared in the YAML with a wrong token.
@@ -647,6 +647,7 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const width of [360, 390, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    if (process.env.EVIDENCE && [390,768].includes(width)) await page.screenshot({ path: `${process.env.EVIDENCE}-${width}.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.locator(".composer")).toBeVisible();
     if (width > 760 && width <= 1100) {
@@ -654,6 +655,22 @@ try {
     }
   }
   pass("responsive breakpoint matrix and reduced motion preserve composer and page bounds");
+
+  // Model a keyboard-shortened viewport with a large draft; the telemetry is a
+  // footer in normal flow, not an overlay. Controls must remain usable.
+  await page.setViewportSize({ width: 390, height: 460 });
+  const editor = page.locator("#message-editor");
+  const draft = "A long draft line.\n".repeat(240);
+  await editor.fill(draft);
+  await page.getByRole("button", { name: "Expand editor" }).click();
+  await expect(editor).toBeFocused();
+  const footer = page.locator(".composer > .composer-telemetry");
+  await expect(footer).toBeVisible();
+  expect((await footer.boundingBox()).y).toBeGreaterThanOrEqual((await editor.boundingBox()).y + (await editor.boundingBox()).height);
+  await expect(page.getByRole("button", { name: "Send message" })).toBeInViewport();
+  await page.getByRole("button", { name: "Collapse editor" }).click();
+  await expect(editor).toHaveValue(draft);
+  await editor.fill("");
 
   // Narrow screen: no horizontal overflow; the tree is a drawer.
   await page.setViewportSize({ width: 390, height: 844 });

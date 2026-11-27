@@ -368,19 +368,26 @@ watch(
       :session-id="selected?.sessionId"
       :supported="!!device?.info?.capabilities?.includes('operator-input')"
     />
-    <section
-      v-if="!(inspectorExpanded && ui.tab === 'session')"
-      class="composer-telemetry"
-      aria-label="Session context and usage"
-    >
-      <div class="composer-telemetry-summary">
-        <span>{{ currentModel?.name ?? currentModel?.id ?? "Model unavailable" }}</span>
-        <span>{{ usage.tokens.toLocaleString() }} tokens</span>
-        <span>${{ usage.cost.toFixed(4) }}</span>
-        <span>{{ detail?.tools.length ?? 0 }} tools</span>
-      </div>
-      <ContextBar />
-    </section>
-    <Composer />
+    <Composer>
+      <Transition name="usage-footer" @before-leave="(el) => (el.setAttribute('inert', ''), el.setAttribute('aria-hidden', 'true'))">
+        <section
+          v-if="!(inspectorExpanded && ui.tab === 'session')"
+          class="composer-telemetry"
+          aria-label="Session context and usage"
+        >
+          <div class="usage-clip">
+            <div class="usage-content">
+              <div class="composer-telemetry-summary">
+                <span>{{ currentModel?.name ?? currentModel?.id ?? "Model unavailable" }}</span>
+                <span>{{ usage.tokens.toLocaleString() }} tokens</span>
+                <span>${{ usage.cost.toFixed(4) }}</span>
+                <span>{{ detail?.tools.length ?? 0 }} tools</span>
+              </div>
+              <ContextBar />
+            </div>
+          </div>
+        </section>
+      </Transition>
+    </Composer>
   </section>
 </template>

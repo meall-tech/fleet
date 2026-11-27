@@ -201,6 +201,7 @@ function withdraw(id: number) {
           </button>
         </div>
       </div>
+      <slot />
     </div>
     <div class="composer-footnote">
       <span><i class="live-dot" />Closing this window never interrupts your agent.</span>

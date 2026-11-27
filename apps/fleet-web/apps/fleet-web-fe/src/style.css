@@ -455,7 +455,7 @@ svg {
   overflow: auto;
   padding: 23px 26px 32px;
   scrollbar-width: thin;
-  scrollbar-color: #4b5558 transparent;
+  scrollbar-color: inherit;
 }
 .panel-heading {
   display: flex;
@@ -902,7 +902,7 @@ svg {
   overflow: auto;
   padding: 32px clamp(24px, 5vw, 88px) 20px;
   scrollbar-width: thin;
-  scrollbar-color: #473537 transparent;
+  scrollbar-color: inherit;
   scroll-behavior: smooth;
 }
 .chat-empty {
@@ -2556,7 +2556,7 @@ textarea::placeholder {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
-  scrollbar-color: #67464c transparent;
+  scrollbar-color: inherit;
 }
 .lineage-crumb {
   flex-shrink: 0;
@@ -2817,4 +2817,18 @@ textarea::placeholder {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Grow from the lower edge of the toolbar; only this footer enters/leaves. */
+.composer .composer-telemetry { display: grid; grid-template-rows: 1fr; padding: 0; border: 0; }
+.usage-clip { min-height: 0; overflow: hidden; }
+.usage-content { border-top: 1px solid var(--line); padding: 6px 12px; }
+.usage-footer-enter-active, .usage-footer-leave-active { transition: grid-template-rows 180ms ease, opacity 180ms ease; }
+.composer .usage-footer-enter-from, .composer .usage-footer-leave-to { grid-template-rows: 0fr; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .usage-footer-enter-active, .usage-footer-leave-active { transition: none; } }
+:root { scrollbar-color: #798583 #202426; }
+@media (forced-colors: active) { :root { scrollbar-color: auto; } }
+@media (max-height: 550px) { .composer-expanded textarea { min-height: 3rem; max-height: 25dvh; } }
+@media (max-height: 600px) {
+  .composer .usage-content { max-height: 19dvh; overflow: auto; }
 }

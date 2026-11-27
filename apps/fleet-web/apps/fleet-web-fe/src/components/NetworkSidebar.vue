@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref } from "vue";
-import { Network, PanelLeftClose, PanelLeftOpen, X } from "@lucide/vue";
+import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import TreeRow from "./TreeRow.vue";
@@ -393,14 +393,17 @@ function keydown(e: KeyboardEvent) {
   >
     <template v-if="layout.tree || ui.drawer">
       <header class="tree-head">
-        <span><Network :size="16" />NETWORK</span>
         <span
-          class="network-device-count"
-          :title="`${network.devices.value.length} configured devices`"
-          >{{ network.devices.value.filter((d) => d.status === "online").length }} of
-          {{ network.devices.value.length }} online</span
+          ><Network :size="16" />NETWORK
+          <span
+            class="network-device-count"
+            :title="`${network.devices.value.length} configured devices`"
+            >({{ network.devices.value.filter((d) => d.status === "online").length }} online)</span
+          ></span
         >
         <button
+          aria-label="Manage devices"
+          title="Manage devices"
           ref="manageTrigger"
           class="small manage-trigger"
           type="button"
@@ -408,7 +411,7 @@ function keydown(e: KeyboardEvent) {
           aria-haspopup="dialog"
           @click="toggleManagement"
         >
-          Manage devices
+          <Settings2 :size="16" aria-hidden="true" />
         </button>
         <button
           class="icon-button panel-toggle"
