@@ -42,6 +42,18 @@ PASS, including:
 - Both mobile overlays: 80 alternating Tab/Shift+Tab assertions each, Escape closure and focus restoration.
 - No browser runtime errors.
 
-Local command logs: `/tmp/issue17-stress-browser.log`, `/tmp/issue17-build-complete.log`, `/tmp/issue17-tests-complete.log`, `/tmp/issue17-lint-complete.log`, `/tmp/issue17-backend-check.log`, `/tmp/issue17-backend-full.log`.
 
 These are representative stress checks, not a guarantee against every possible layout bug. Generated dist changes were deliberately not committed. No known acceptance blocker remains.
+
+## Hands-on feedback pass
+
+- [x] NETWORK count grouped with its heading; named settings action retained.
+- [x] Inspector-dependent usage is inside the composer, below its toolbar. The leaving footer becomes inert and hidden from assistive technology before animation. Reduced motion skips the transition.
+- [x] Short-height footer scrolls independently; expanded draft, editor focus, footer placement and visible Send tested at 390 × 460. This simulates keyboard height, not a physical phone keyboard.
+- [x] Saved side-panel widths capped proportionally so opening both cannot consume the reading column. Scroll surfaces inherit one contrast pair or system colors.
+- [x] Replayed Chromium stress matrix and keyboard navigation, Web build/typechecks and lint, Docker-enabled Web tests (30), backend typecheck and validator-enabled tests (100). No merge or deployment.
+
+| Chromium viewport | Before | After |
+| --- | --- | --- |
+| 390 × 900 | [Mobile before](issue-17/before-390.png) | [Mobile after](issue-17/after-390.png) |
+| 768 × 900 | [Tablet before](issue-17/before-768.png) | [Tablet after](issue-17/after-768.png) |
