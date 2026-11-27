@@ -17,7 +17,8 @@ import {
 import { readSse } from "../../fleet-sdk/src/sse.js";
 import { NetworkRegistry } from "../../fleet-sdk/src/node/registry.js";
 import type { MuxFrame, NetworkDevice } from "../../fleet-sdk/src/api.js";
-import { parseNetworkConfig } from "../../fleet-sdk/src/node/config.js";
+import { parseNetworkConfig, syncConfigToRegistry } from "../../fleet-sdk/src/node/config.js";
+import { drivers } from "../../fleet-sdk/src/node/drivers.js";
 import { submitProvision, readProvision } from "../apps/fleet-web-hub/src/provision.js";
 import type { DeviceMonitor } from "../apps/fleet-web-hub/src/monitor.js";
 
@@ -616,7 +617,8 @@ test("real Docker: provision, reveal, pause, resume and detach a Tuxee device", 
   writeFileSync(file, "devices: {}\n");
   const id = `issue5-e2e-${process.pid}`;
   const name = `meall-fleet-${id}`;
-  const hub = await bootHub(join(t.root, "hub"), file, { FLEET_HUB_OPERATOR_KEY: key });
+  const hubHome = join(t.root, "hub");
+  let hub = await bootHub(hubHome, file, { FLEET_HUB_OPERATOR_KEY: key });
   const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   try {
     const post = async (path: string, body: unknown, authorization = `Bearer ${key}`) => {
@@ -650,6 +652,32 @@ test("real Docker: provision, reveal, pause, resume and detach a Tuxee device", 
     assert.ok(!docker("inspect", name).includes(password));
     assert.ok(!JSON.stringify(await network()).includes(password));
     assert.ok(!JSON.stringify((await post("provision-status", { operation })).data).includes(password));
+
+    // A local deployment stops/restarts the hub while a Docker update recreates the device.
+    // The recreated container must rediscover the hub-owned secret without its value crossing APIs or logs.
+    await hub.stop();
+    const savedHome = process.env.FLEET_HOME;
+    const registry = new NetworkRegistry(join(hubHome, "network.sqlite"));
+    try {
+      process.env.FLEET_HOME = hubHome;
+      const config = {
+        ...parseNetworkConfig(readFileSync(file, "utf8"), file),
+        root: resolve(import.meta.dirname, "../../.."),
+      };
+      syncConfigToRegistry(config, registry);
+      await drivers.docker.update!(config.devices[id]!, { config, registry, args: [], log() {} });
+    } finally {
+      registry.close();
+      if (savedHome === undefined) delete process.env.FLEET_HOME;
+      else process.env.FLEET_HOME = savedHome;
+    }
+    hub = await bootHub(hubHome, file, { FLEET_HUB_OPERATOR_KEY: key });
+    await waitStatus("online");
+    await until(async () => (await post("desktop", { id, reveal: false })).status === 200, 25_000, "Tuxee ready after update");
+    assert.deepEqual((await post("desktop", { id, reveal: true })).data, { password });
+    assert.ok(!docker("logs", name).includes(password));
+    assert.ok(!docker("inspect", name).includes(password));
+
     assert.equal((await post("docker-power", { id, paused: true })).status, 200);
     await waitStatus("paused");
     assert.equal((await post("docker-power", { id, paused: false })).status, 200);
