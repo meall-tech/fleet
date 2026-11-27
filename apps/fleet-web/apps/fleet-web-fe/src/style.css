@@ -455,7 +455,7 @@ svg {
   overflow: auto;
   padding: 23px 26px 32px;
   scrollbar-width: thin;
-  scrollbar-color: #4b5558 transparent;
+  scrollbar-color: inherit;
 }
 .panel-heading {
   display: flex;
@@ -902,7 +902,7 @@ svg {
   overflow: auto;
   padding: 32px clamp(24px, 5vw, 88px) 20px;
   scrollbar-width: thin;
-  scrollbar-color: #473537 transparent;
+  scrollbar-color: inherit;
   scroll-behavior: smooth;
 }
 .chat-empty {
@@ -1036,7 +1036,7 @@ svg {
   font-size: 16px;
   color: #f2eeee;
 }
-.composer-left select {
+.send-actions select {
   font-size: 16px;
   border: 0;
   background: none;
@@ -2347,7 +2347,7 @@ button:disabled {
   .composer-toolbar {
     padding-left: 9px;
   }
-  .composer-left select {
+  .send-actions select {
     max-width: 120px;
     padding-left: 0;
   }
@@ -2428,9 +2428,17 @@ button:disabled {
   top: 4px;
   right: 4px;
 }
-@container (max-width: 430px) {
-  .inspector-tabs .tab-label { display: none; }
-  .inspector > .inspector-tabs button { gap: 0; }
+.inspector > .inspector-tabs {
+  overflow-x: auto;
+  justify-content: flex-start;
+}
+.inspector > .inspector-tabs button {
+  flex: 0 0 auto;
+  min-width: 64px;
+}
+.inspector-tabs .tab-label {
+  display: inline;
+  white-space: nowrap;
 }
 .inspector-body.session-panel {
   padding: 0 0 24px;
@@ -2489,7 +2497,7 @@ button:disabled {
 .message-label > span:not(.mini-pi):not(.streaming),
 .composer-footnote,
 .context-indicator,
-.composer-left select,
+.send-actions select,
 .version,
 .session-model,
 .sessions-drawer footer,
@@ -2533,7 +2541,7 @@ textarea::placeholder {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
-  scrollbar-color: #67464c transparent;
+  scrollbar-color: inherit;
 }
 .lineage-crumb {
   flex-shrink: 0;
@@ -2656,7 +2664,7 @@ textarea::placeholder {
   position: relative;
   min-width: 150px;
 }
-.composer-left .queue-mode select {
+.send-actions .queue-mode select {
   appearance: none;
   width: 100%;
   max-width: none;
@@ -2770,3 +2778,35 @@ textarea::placeholder {
     justify-content: flex-start;
   }
 }
+
+.composer-toolbar,
+.composer-left,
+.composer-right {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:root { scrollbar-color: #798583 #202426; }
+@media (forced-colors: active) { :root { scrollbar-color: auto; } }
+.draft-field { position: relative; }
+.draft-field #message-editor { resize:none; min-height:0; max-height:min(35dvh,22rem); line-height:22px; padding:10px 44px 10px 12px; overflow-y:auto; scrollbar-gutter:stable; }
+.draft-size { position:absolute; inset:4px 5px auto auto; }
+.composer-toolbar,.mini-usage { gap:4px; }
+.mini-usage { display:flex; flex-wrap:wrap; align-items:center; min-width:0; max-width:100%; margin-right:auto; }
+.mini-usage button { display:inline-flex; align-items:center; gap:4px; min-height:32px; max-width:100%; background:transparent; color:inherit; font-size:.75rem; }
+.mini-usage meter { width:2rem; }
+.mini-model img { width:16px; }
+.mini-model span { max-width:14ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.model-dialog[open] { position:fixed; inset:0; margin:auto; padding:0; border:0; background:transparent; color:inherit; max-width:calc(100vw - 24px); }
+.model-dialog::backdrop { background:#000b; backdrop-filter:blur(7px); }
+
+.send-actions { display:flex; align-items:center; flex:none; gap:6px; margin-inline-start:auto; }

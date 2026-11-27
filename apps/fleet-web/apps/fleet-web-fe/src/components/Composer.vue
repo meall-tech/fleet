@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { Minimize2, Maximize2, ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
 import type { WhenBusy } from "@sdk/api";
 import { newId } from "../client/ids";
 import { commands, parseCommand, type SlashCommand } from "../client/commands";
@@ -18,6 +18,38 @@ import {
 
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
+const collapsed = ref(false);
+const multiline = ref(false);
+const editor = ref<HTMLTextAreaElement>();
+function measure() {
+  const el = editor.value;
+  if (!el) return;
+  const scroll = el.scrollTop;
+  el.style.height = '0px';
+  const height = el.scrollHeight;
+  const style = getComputedStyle(el);
+  const limit = 3 * parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  multiline.value = height > limit + 1;
+  el.style.height = `${collapsed.value ? Math.min(limit, height) : height}px`;
+  el.scrollTop = scroll;
+}
+let observer: ResizeObserver;
+onMounted(() => {
+  let width = -1;
+  observer = new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width !== width) { width = entry.contentRect.width; measure(); }
+  });
+  observer.observe(editor.value!);
+  measure();
+});
+onUnmounted(() => observer.disconnect());
+watch(() => ui.composer, measure, { flush: 'post' });
+async function toggleSize() {
+  collapsed.value = !collapsed.value;
+  measure();
+  await nextTick();
+  editor.value?.focus({preventScroll:true});
+}
 
 // Typing "/" lists the slash commands; arrows pick, Tab or Enter completes.
 const menuIndex = ref(0);
@@ -137,20 +169,30 @@ function withdraw(id: number) {
           :class="{ active: i === menuIndex }"
           @mousedown.prevent="pick(c)"
         >
-          <code>/{{ c.name }}</code
-          ><span v-if="c.args" class="slash-args">{{ c.args }}</span
+          <code>/{{ c.name }}</code><span v-if="c.args" class="slash-args">{{ c.args }}</span
           ><span class="slash-desc">{{ c.description }}</span>
         </li>
       </ul>
-      <textarea
+      <div class="draft-field"><textarea
+        id="message-editor"
+        ref="editor"
         v-model="ui.composer"
-        rows="2"
+        rows="1"
         placeholder="Give your agent something to do, or type / for commands…"
         aria-label="Message your agent"
         @keydown="keydown"
       />
-      <div class="composer-toolbar">
-        <div class="composer-left">
+      <button v-if="multiline" type="button" class="icon-button draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></button></div>
+      <div class="composer-toolbar"><slot />
+          <button
+            v-if="busy"
+            class="interrupt"
+            :disabled="!busy || interrupting"
+            title="Stop foreground work and owned subagents (Escape). Background jobs continue."
+            @click="interrupt"
+          >
+            <Octagon :size="24" class="stop-sign" fill="currentColor" />Abort</button>
+        <div class="send-actions">
           <div class="queue-mode">
             <select
               v-model="mode"
@@ -162,16 +204,7 @@ function withdraw(id: number) {
               <option value="reject">Reject if busy</option></select
             ><ChevronDown :size="24" aria-hidden="true" />
           </div>
-        </div>
-        <div class="composer-right">
           <button
-            class="interrupt"
-            :disabled="!busy || interrupting"
-            title="Stop foreground work and owned subagents (Escape). Background jobs continue."
-            @click="interrupt"
-          >
-            <Octagon :size="24" class="stop-sign" fill="currentColor" />Interrupt</button
-          ><button
             class="send"
             aria-label="Send message"
             :disabled="!ui.composer.trim() || pending || !agentState.ready || !online"

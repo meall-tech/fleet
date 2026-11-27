@@ -53,6 +53,7 @@ export function installFaux(models: MutableModels) {
     }
     const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
       fauxAssistantMessage([fauxText(`Calling ${name}.`), fauxToolCall(name, args)], { stopReason: "toolUse" });
+    if (prompt.startsWith("delegate:")) return call("subagent", { task: prompt.slice(9).trim(), title: prompt.slice(9).trim().slice(0, 120) });
     if (prompt === "jobs?") return call("list_durable_jobs", {});
     if (prompt.startsWith("job:")) {
       const m = prompt.slice(4).trim().match(/^(\S+)\s*(\{.*\})?\s*(wait)?$/);

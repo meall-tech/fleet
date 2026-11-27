@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 import {
   Check,
   CircleHelp,
   Info,
-  Network,
   PanelLeft,
   PanelRight,
   Plus,
@@ -70,8 +69,43 @@ function openNewSession() {
   ui.dialog = { kind: "new-session", deviceId: device.value?.id };
 }
 
+let overlayReturnFocus: HTMLElement | null = null;
+watch(() => ui.drawer || ui.inspectorOverlay, async (open) => {
+  if (open) {
+    overlayReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    await nextTick();
+    if (ui.dialog) return;
+    const root = document.querySelector<HTMLElement>(ui.drawer ? ".network-sidebar" : ".inspector");
+    Array.from(root?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex="0"]') ?? []).find(el => el.getClientRects().length && el.tabIndex >= 0)?.focus();
+  } else {
+    const trigger = overlayReturnFocus;
+    overlayReturnFocus = null;
+    await nextTick();
+    // Session shortcuts are remounted when the inspector closes.
+    const target = trigger?.isConnected ? trigger : document.getElementById(trigger?.id ?? "");
+    target?.focus();
+  }
+});
+
+watch(() => ui.dialog?.kind === "prompt", (open, _, onCleanup) => {
+  if (!open) return;
+  const trigger = document.activeElement;
+  onCleanup(() => void nextTick(() => {
+    if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+  }));
+}, { flush: "sync" });
+
 function keydown(e: KeyboardEvent) {
   if (e.defaultPrevented || document.querySelector("dialog:modal")) return;
+  if (e.key === "Tab" && (ui.dialog || ui.drawer || ui.inspectorOverlay)) {
+    const root = document.querySelector(ui.dialog ? ".modal-backdrop" : ui.drawer ? ".network-sidebar" : ".inspector");
+    const items = Array.from(root?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex="0"]') ?? []).filter(el => el.getClientRects().length && el.tabIndex >= 0);
+    const first = items[0], last = items[items.length - 1];
+    if (first && (e.shiftKey ? document.activeElement === first : document.activeElement === last) || !root?.contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  }
   const panel = ui.dialog ? undefined : panelHotkey(e);
   if (panel) {
     e.preventDefault();
@@ -80,6 +114,12 @@ function keydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
   if (ui.dialog) {
     ui.dialog = undefined;
+    return;
+  }
+  if (ui.drawer || ui.inspectorOverlay) {
+    ui.drawer = false;
+    hideInspector();
+    e.preventDefault();
     return;
   }
   if (!e.repeat && !e.isComposing && busy.value) {
@@ -141,12 +181,18 @@ onBeforeUnmount(() => {
           <PanelLeft :size="19" /></button
         ><img class="brandmark" src="/icons/meall-mark.svg" alt="MeAll" /><strong
           >MeAll Fleet</strong
-        ><span
-          class="network-summary"
-          :title="`${onlineCount} of ${network.devices.value.length} devices online`"
-          ><Network :size="16" />{{ onlineCount }} of
-          {{ network.devices.value.length }} online</span
         >
+        <button
+          class="secondary small new-agent-button"
+          :disabled="!selected || !online || creatingAgent"
+          title="Start a fresh agent in this session"
+          @click="newAgent"
+        >
+          <Plus :size="18" />New agent
+        </button>
+        <button class="primary small" @click="openNewSession">
+          <Plus :size="18" />New session
+        </button>
       </div>
       <div class="top-actions">
         <span class="connection"
@@ -159,17 +205,7 @@ onBeforeUnmount(() => {
           aria-label="How this works"
           @click="ui.dialog = { kind: 'help' }"
         >
-          <CircleHelp :size="19" /></button
-        ><button
-          class="secondary small new-agent-button"
-          :disabled="!selected || !online || creatingAgent"
-          title="Start a fresh agent in this session"
-          @click="newAgent"
-        >
-          <Plus :size="18" />New agent
-        </button>
-        <button class="primary small" @click="openNewSession">
-          <Plus :size="18" />New session
+          <CircleHelp :size="19" />
         </button>
         <button
           class="icon-button inspector-toggle"
@@ -186,7 +222,10 @@ onBeforeUnmount(() => {
       <Info :size="18" /><span>{{ ui.error }}</span
       ><button class="icon-button" aria-label="Dismiss error" @click="ui.error = ''">×</button>
     </div>
-    <main class="net-workspace" :style="{ '--tree-w': `${treeWidth}px`, '--inspector-w': `${inspectorWidth}px` }">
+    <main
+      class="net-workspace"
+      :style="{ '--tree-w': `${treeWidth}px`, '--inspector-w': `${inspectorWidth}px` }"
+    >
       <NetworkSidebar />
       <div
         v-if="layout.tree"
@@ -197,12 +236,24 @@ onBeforeUnmount(() => {
         @pointerdown.prevent="resize"
       />
       <div v-if="ui.drawer" class="tree-backdrop" @click="ui.drawer = false" />
-      <DeviceOverview v-if="overviewDeviceId && device" :key="device.id" :device="device"
-        @select-agent="select" @new-session="openNewSession" />
+      <DeviceOverview
+        v-if="overviewDeviceId && device"
+        :key="device.id"
+        :device="device"
+        @select-agent="select"
+        @new-session="openNewSession"
+      />
       <template v-else-if="selected && device && online">
         <AgentView :key="`${selected.deviceId}/${selected.sessionId}`" />
         <div v-if="ui.inspectorOverlay" class="inspector-backdrop" @click="hideInspector()" />
-        <div v-if="layout.inspector && !narrow" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="Resize tabs panel" @pointerdown.prevent="resizeInspector" />
+        <div
+          v-if="layout.inspector && !narrow"
+          class="inspector-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize tabs panel"
+          @pointerdown.prevent="resizeInspector"
+        />
         <Inspector />
       </template>
       <OfflinePanel v-else-if="selected && device" :device="device" />
@@ -281,8 +332,8 @@ onBeforeUnmount(() => {
             <div>
               <strong>Pick a device, start a session</strong>
               <p>
-                Every device in the tree runs the Fleet backend. A session gets its own SQLite database on
-                that device, in the directory you choose.
+                Every device in the tree runs the Fleet backend. A session gets its own SQLite
+                database on that device, in the directory you choose.
               </p>
             </div>
           </li>

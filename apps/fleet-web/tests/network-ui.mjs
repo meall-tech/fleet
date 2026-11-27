@@ -1,7 +1,7 @@
 // End-to-end check of the web client: a hub plus two faux-provider Fleet backends, driven by a
 // headless browser. Covers the network tree, sessions, streaming, agent features and recovery.
 //   npm run build && node tests/network-ui.mjs        (HEADED=1 to watch)
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +25,7 @@ const freePort = () =>
       s.close(() => done(port));
     });
   });
+const dockerId = `ui-test-${randomBytes(6).toString("hex")}`;
 const children = new Set();
 function run(args, env, cwd) {
   const child = spawn(process.execPath, ["--import", "tsx", ...args], {
@@ -56,6 +57,7 @@ async function backend(name, port, tok) {
     [resolve(backendDir, "src/main.ts"), "--port", String(port), "--host", "127.0.0.1"],
     {
       FLEET_HOME: home,
+      FLEET_DATA_DIR: home,
       FLEET_ENV_FILE: join(home, "none.env"),
       FLEET_TOKEN: tok,
       FLEET_PROVIDER: "faux",
@@ -64,7 +66,10 @@ async function backend(name, port, tok) {
     },
     backendDir,
   );
-  await waitHttp(`http://127.0.0.1:${port}/healthz`);
+  await waitHttp(`http://127.0.0.1:${port}/healthz`).catch((error) => {
+    console.error(child.log());
+    throw error;
+  });
   return child;
 }
 const stop = (child) =>
@@ -89,6 +94,49 @@ for (const [path, body, contentType] of [
   });
   if (!response.ok) throw Error(`Proactive fixture setup failed: ${await response.text()}`);
 }
+// Install a genuine multi-panel pack archive; exercise registry/module loading, not DOM clones.
+const stressPack = join(tmp, "stress-pack");
+mkdirSync(join(stressPack, "ui"), { recursive: true });
+const stressPanels = Array.from({ length: 24 }, (_, i) => ({
+  id: `stress-${i}`, title: `Stress panel ${i} with a deliberately long discoverable label`,
+  description: "Responsive navigation fixture", element: "fleet-stress-panel",
+}));
+writeFileSync(join(stressPack, "fleet-pack.json"), JSON.stringify({
+  schemaVersion: 1, compatibility: { sdk: 1, fleetApi: { min: 1, max: 1 }, piDurable: ">=1.6.0 <1.7.0" },
+  id: "fleet-ui-stress", version: "1.0.0", title: "UI stress fixture", description: "Real panel registry stress",
+  activation: "core", access: [], runtime: { uiEntry: "ui/index.js" }, components: { extensions: [], tools: [], jobs: [], triggers: [], ui: stressPanels },
+}));
+writeFileSync(join(stressPack, "ui/index.js"), `
+class StressPanel extends HTMLElement { connectedCallback() { this.textContent = "Real stress panel loaded"; } }
+customElements.define("fleet-stress-panel", StressPanel);
+export const panels = ${JSON.stringify(Object.fromEntries(stressPanels.map(p => [p.id, p.element])))};
+`);
+// Minimal stored ZIP keeps the fixture independent of host/container zip binaries.
+const records = [], directory = [];
+let zipOffset = 0;
+for (const name of ["fleet-pack.json", "ui/index.js"]) {
+  const data = readFileSync(join(stressPack, name)), filename = Buffer.from(name);
+  let crc = 0xffffffff;
+  for (const byte of data) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
+  crc = (crc ^ 0xffffffff) >>> 0;
+  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20, 4);
+  local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(filename.length, 26);
+  const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(filename.length, 28); central.writeUInt32LE(zipOffset, 42);
+  records.push(local, filename, data); directory.push(central, filename); zipOffset += local.length + filename.length + data.length;
+}
+const centralBytes = Buffer.concat(directory), end = Buffer.alloc(22);
+end.writeUInt32LE(0x06054b50); end.writeUInt16LE(2, 8); end.writeUInt16LE(2, 10); end.writeUInt32LE(centralBytes.length, 12); end.writeUInt32LE(zipOffset, 16);
+writeFileSync(join(tmp, "stress.zip"), Buffer.concat([...records, centralBytes, end]));
+for (const [path, body, type] of [
+  ["packs/install", readFileSync(join(tmp, "stress.zip")), "application/zip"],
+  ["packs/fleet-ui-stress/activate", "{}", "application/json"],
+]) {
+  const response = await fetch(`http://127.0.0.1:${portB}/v1/${path}`, {
+    method: "POST", headers: { authorization: `Bearer ${tokenB}`, "content-type": type }, body,
+  });
+  if (!response.ok) throw Error(`Stress pack setup failed: ${await response.text()}`);
+}
 writeFileSync(
   join(tmp, "fleet-network.yaml"),
   `devices:\n  box-a:\n    kind: url\n    url: http://127.0.0.1:${portA}\n    token_env: TOKEN_A\n` +
@@ -109,7 +157,7 @@ const hub = run(
 const base = `http://localhost:${hubPort}`;
 await waitHttp(`${base}/api/network`);
 
-const browser = await chromium.launch({ channel: "chrome", headless: !process.env.HEADED });
+const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }), headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 const errors = [];
 const watch = (p) => p.on("pageerror", (e) => errors.push(e.message));
@@ -147,7 +195,7 @@ const tab = (name) => page.getByRole("tab", { name, exact: true }).click();
 try {
   await page.goto(base);
   await expect(row("box-a").locator(".dot.on")).toBeVisible({ timeout: 15000 });
-  await expect(page.locator(".network-summary")).toContainText("1 of 2 online");
+  await expect(page.locator(".tree-head .network-device-count")).toContainText("(1 online)");
   pass("config device from fleet-network.yaml is online in the tree");
 
   // No device configuration in the UI: box-b is declared in the YAML with a wrong token.
@@ -159,8 +207,23 @@ try {
   await expect(row("box-b").locator(".dot.on")).toBeVisible({ timeout: 15000 });
   pass("YAML device with a bad token: unauthorized, fixed with net register + check");
 
+  // A real unavailable exe.dev provider fails asynchronously; a fresh submission
+  // must remain possible, with its own operation rather than stale success UI.
+  await page.getByRole("button", { name: "Manage devices", exact: true }).click();
+  await page.locator(".management-action-grid").getByRole("button").filter({ hasText: "Provision" }).click();
+  const provisionSection = page.locator(".management-card").filter({ has: page.getByRole("heading", { name: "Provision a device", exact: true }) });
+  for (const id of ["unavailable-provider-first", "unavailable-provider-retry"]) {
+    await provisionSection.locator('select[name="kind"]').selectOption("exe-dev");
+    await provisionSection.locator('input[name="id"]').fill(id);
+    await provisionSection.getByRole("button", { name: "Provision device", exact: true }).click();
+    await expect(provisionSection.getByRole("status")).toContainText(`${id}: failed`, { timeout: 60000 });
+    await expect(provisionSection.getByRole("button", { name: "Provision device", exact: true })).toBeEnabled();
+  }
+  await page.getByRole("button", { name: "Close device management" }).click();
+  pass("real provisioning provider failure and fresh-operation retry feedback");
+
   // New session on box-b through the directory browser.
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
   await page.getByLabel("Device", { exact: true }).selectOption("box-b");
   await page.getByLabel("Session name").fill("UI on B");
   await page.getByRole("option", { name: "project-alpha" }).click();
@@ -174,7 +237,22 @@ try {
   await tab("Proactive Ops");
   await expect(page.getByRole("button", { name: "Activate automation", exact: true })).toBeVisible();
   await expect(page.getByText("No demo log entries yet.")).toBeVisible();
-  pass("installed pack supplies its panel without rebuilding the Web UI");
+  const selectedTab = page.getByRole("tab", { name: "Proactive Ops", exact: true });
+  await selectedTab.focus();
+  for (const key of ["Home", "ArrowRight", "End", "ArrowLeft"]) {
+    await page.keyboard.press(key);
+    await expect(page.locator('[role="tab"]:focus')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+  }
+  await tab("Proactive Ops");
+  expect(await page.getByRole("tab").count()).toBeGreaterThanOrEqual(24);
+  for (const panel of stressPanels) {
+    await tab(panel.title);
+    await expect(page.getByText("Real stress panel loaded", { exact: true })).toBeVisible();
+  }
+  await tab("Proactive Ops");
+  pass("24 real installed long-label pack panels load and remain reachable");
+  pass("installed pack panel and roving keyboard tab navigation");
   await page.getByRole("button", { name: "Open Ops manager agent" }).click();
   await expect(page.locator(".tree-row.agent").filter({ hasText: "Proactive Ops Desk" })).toBeVisible();
   await send("Respond with OPS_DESK_CHAT_TEST.");
@@ -195,7 +273,7 @@ try {
 
   // Busy: queue + withdraw, reject-if-busy, steer, Escape interrupt.
   await send("!sleep 6");
-  const interrupt = page.getByRole("button", { name: "Interrupt", exact: true });
+  const interrupt = page.getByRole("button", { name: "Abort", exact: true });
   await expect(interrupt).toBeEnabled({ timeout: 10000 });
   await send("queued one");
   await expect(page.locator(".queue")).toContainText("Queued: queued one");
@@ -215,6 +293,31 @@ try {
   pass("follow-up withdraw, reject-if-busy, steer after the tool round");
   await send("!sleep 30");
   await expect(interrupt).toBeEnabled({ timeout: 10000 });
+  await page.setViewportSize({ width: 360, height: 460 });
+  const modelShortcut = page.locator('.mini-model');
+  if (!await modelShortcut.isVisible()) await page.getByRole('button', {name: 'Collapse inspector'}).click();
+  await composer().fill('Unsent toolbar probe');
+  // Stress the rendered label independently of the installed provider catalog.
+  const label = modelShortcut.locator('span');
+  const originalLabel = await label.textContent();
+  await label.evaluate(el => { el.textContent = 'Long-provider-model-identifier-'.repeat(8); });
+  for (const control of [page.getByRole('button', {name: 'Open Session context and usage'}), modelShortcut,
+    page.getByLabel('When busy'), page.getByRole('button', {name: 'Send message'}), interrupt]) {
+    await expect(control).toBeInViewport({ratio: 1});
+    await control.click({trial: true}); // hit test without submitting or interrupting
+  }
+  async function expectSendPair() {
+    const [mode, send, toolbar] = await Promise.all(['.queue-mode', '.composer-toolbar .send', '.composer-toolbar'].map(s => page.locator(s).boundingBox()));
+    expect(Math.abs(mode.y + mode.height / 2 - send.y - send.height / 2)).toBeLessThan(1);
+    expect(send.x - mode.x - mode.width).toBeCloseTo(6, 0);
+    const padding = await page.locator('.composer-toolbar').evaluate(el => parseFloat(getComputedStyle(el).paddingRight));
+    expect(toolbar.x + toolbar.width - send.x - send.width).toBeCloseTo(padding, 0);
+  }
+  await expectSendPair();
+  await label.evaluate((el, text) => { el.textContent = text; }, originalLabel);
+  await composer().fill('');
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  pass('360x460 active toolbar: all five controls fully visible and actionable with long label');
   await page.locator("body").press("Escape");
   await expect(interrupt).toBeDisabled({ timeout: 15000 });
   pass("Escape interrupts foreground work");
@@ -464,6 +567,26 @@ try {
   await expect(page.getByText("A conversation with continuity.")).toBeVisible();
   pass("new agent in the session");
 
+  // Real API-created siblings stress the tree rather than synthetic DOM clones.
+  for (let i = 0; i < 20; i++) {
+    await page.getByRole("button", { name: "New agent", exact: true }).click();
+    await expect(page.getByText("A conversation with continuity.")).toBeVisible();
+  }
+  expect(await page.locator(".tree-row.agent").count()).toBeGreaterThanOrEqual(20);
+  pass("twenty real sibling agents preserve selection and tree rendering");
+
+  await page.getByRole("button", { name: "Rename agent", exact: true }).click();
+  await page.getByLabel("Agent name").fill("Long agent name ".repeat(30));
+  await page.getByRole("button", { name: "Save name" }).click();
+  await send("Long message stress ".repeat(250));
+  await expect(chat().locator(".markdown").last()).toContainText("Long message stress");
+
+  for (let i = 0; i < 12; i++) {
+    await send(`delegate: Child ${i} long nested label ${"stress ".repeat(10)}`);
+    await expect(chat().locator(".entry.pi-assistant").last()).toContainText("Tool finished", { timeout: 15000 });
+  }
+  pass("twelve real task-owned subagents with long labels");
+
   // Reload: selection and fold state come back from the hub's ui_state.
   const selectedKey = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
   await page.reload();
@@ -546,11 +669,121 @@ try {
   await expect(crumbs.locator(".device-icon")).toHaveCount(1);
   pass("breadcrumb labels device, workspace and agent");
 
+  // Breakpoints and reduced motion must preserve essential controls and page bounds.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const width of [360, 390, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.locator(".composer")).toBeVisible();
+    if (width > 760 && width <= 1100) {
+      await expect(page.getByRole("button", { name: "Toggle inspector", exact: true })).toBeHidden();
+    }
+  }
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.keyboard.press(`${mod}+KeyT`);
+  await expect(page.locator(".inspector-backdrop")).toBeVisible();
+  await page.setViewportSize({ width: 1101, height: 900 });
+  await expect(page.locator(".inspector-backdrop")).toHaveCount(0);
+  await composer().focus();
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => !!document.activeElement?.closest(".composer"))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Collapse inspector" })).toBeVisible();
+  pass("responsive breakpoint matrix and reduced motion preserve composer and page bounds");
+
+  // Model a keyboard-shortened viewport with a large draft; the telemetry is a
+  // footer in normal flow, not an overlay. Controls must remain usable.
+  await page.setViewportSize({ width: 390, height: 460 });
+  const editor = page.locator("#message-editor");
+  const draft = "A long draft line.\n".repeat(240);
+  const collapse = page.getByRole("button", { name: "Collapse editor" });
+  await editor.fill("a\nb\nc");
+  await expect(collapse).toBeHidden();
+  await editor.fill("a\nb\nc\nd");
+  await expect(collapse).toBeVisible();
+  // Derive soft-wrap boundaries from Chromium's actual layout, not character counts.
+  for (const rows of [3, 4]) {
+    const text = await editor.evaluate((el, rows) => {
+      const clone = el.cloneNode(); el.after(clone); clone.style.height = '0';
+      const css = getComputedStyle(clone);
+      const target = rows * parseFloat(css.lineHeight) + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom);
+      let text = '';
+      while (clone.scrollHeight < target && text.length < 2048) clone.value = text += 'x';
+      clone.remove(); return text;
+    }, rows);
+    await editor.fill(text);
+    if (rows === 3) await expect(collapse).toBeHidden(); else await expect(collapse).toBeVisible();
+  }
+  const expand = page.getByRole('button', {name: 'Expand editor'});
+  await editor.evaluate(el => el.setSelectionRange(2, 9));
+  await collapse.click();
+  await expect(expand).toBeVisible();
+  await page.setViewportSize({width: 600, height: 460});
+  await expect(page.locator('.draft-size')).toBeHidden();
+  await page.setViewportSize({width: 390, height: 460});
+  await expect(expand).toBeVisible();
+  expect(await editor.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([2, 9]);
+  await expand.click();
+  await editor.fill(draft);
+  await page.getByRole("button", { name: "Collapse editor" }).click();
+  await expect(editor).toBeFocused();
+  const footer = page.locator(".composer-toolbar .mini-usage");
+  await expect(footer).toBeVisible();
+  expect((await footer.boundingBox()).y).toBeGreaterThanOrEqual((await editor.boundingBox()).y + (await editor.boundingBox()).height);
+  await expect(page.getByRole("button", { name: "Send message" })).toBeInViewport();
+  await page.getByRole("button", { name: "Expand editor" }).click();
+  await expect(editor).toHaveValue(draft);
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({width, height: 700});
+    if (!await footer.isVisible()) await page.getByRole('button', {name:'Collapse inspector'}).click();
+    await expectSendPair();
+    if (process.env.EVIDENCE && width !== 1280) await page.locator('.composer').screenshot({path:`${process.env.EVIDENCE}-${width}.png`});
+    await footer.getByRole('button', {name:'Open Session context and usage'}).click();
+    await expect(footer).toBeHidden();
+    await expectSendPair();
+    await page.getByRole('button',{name:'Collapse inspector'}).click();
+    if (width === 390) await expect(footer.getByRole('button', {name:'Open Session context and usage'})).toBeFocused();
+    await footer.locator('.mini-model').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Search models')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.model-button')).toBeFocused();
+    await expect(editor).toHaveValue(draft);
+  }
+  await editor.fill("");
+
   // Narrow screen: no horizontal overflow; the tree is a drawer.
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: "Toggle network" }).click();
   await expect(page.locator(".network-sidebar.open")).toBeVisible();
+  const rename = page.locator('.network-sidebar button[title="Rename session"]:enabled').first();
+  await page.locator(".network-sidebar .tree-row.session").first().hover();
+  await rename.click();
+  const prompt = page.getByRole('dialog');
+  await expect(prompt.getByLabel('Session name')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(prompt.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(prompt.locator('footer button').last()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(rename).toBeFocused();
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press(i % 2 ? "Shift+Tab" : "Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".network-sidebar"))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Toggle network" })).toBeFocused();
+  await page.getByRole("button", { name: "Toggle inspector", exact: true }).click();
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press(i % 2 ? "Shift+Tab" : "Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".inspector"))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Toggle inspector", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Toggle network" }).click();
   await page.screenshot({ path: "/tmp/dpi-net-mobile.png" });
   pass("narrow viewport: drawer tree, no horizontal overflow");
 
@@ -565,6 +798,17 @@ try {
   });
   pass("archive session");
 
+  if (process.env.FLEET_TEST_DOCKER === "1") {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: "Manage devices", exact: true }).click();
+    await page.locator(".management-action-grid").getByRole("button").filter({ hasText: "Provision" }).click();
+    await provisionSection.locator('select[name="kind"]').selectOption("docker");
+    await provisionSection.locator('input[name="id"]').fill(dockerId);
+    await provisionSection.getByRole("button", { name: "Provision device", exact: true }).click();
+    await expect(provisionSection.getByRole("status")).toContainText(`${dockerId}: complete`, { timeout: 180000 });
+    await expect(row(dockerId).locator(".dot.on")).toBeAttached({ timeout: 15000 });
+    pass("Docker provisioning completes through the browser and device comes online");
+  }
   expect(errors).toEqual([]);
   pass("no browser runtime errors");
   console.log("ALL NETWORK UI CHECKS PASSED");
@@ -575,5 +819,9 @@ try {
 } finally {
   await browser.close();
   for (const child of children) await stop(child);
+  if (process.env.FLEET_TEST_DOCKER === "1") {
+    const name = `meall-fleet-${dockerId}`;
+    for (const args of [["rm", "-f", name], ["volume", "rm", ...["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"].map(s => `${name}-${s}`)], ["image", "rm", `meall-fleet-sandbox:${dockerId}`]]) spawnSync("docker", args);
+  }
   rmSync(tmp, { recursive: true, force: true });
 }

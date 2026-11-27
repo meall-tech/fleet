@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { Check, X } from "@lucide/vue";
 import type { ModelInfo } from "@sdk/api";
 import {
@@ -15,6 +15,9 @@ import {
 } from "../client/store";
 
 const emit = defineEmits<{ close: [] }>();
+const dialog = ref<HTMLDialogElement>();
+onMounted(() => dialog.value?.showModal());
+onUnmounted(() => document.querySelector<HTMLElement>('.inspector .model-button')?.focus());
 const search = ref("");
 const filtered = computed(() =>
   models.value.filter((m) =>
@@ -38,18 +41,18 @@ async function choose(m: ModelInfo) {
 </script>
 
 <template>
-  <div class="modal-backdrop" @click.self="emit('close')">
+  <dialog ref="dialog" aria-labelledby="model-heading" class="model-dialog" @cancel.prevent="emit('close')" @click.self="emit('close')">
     <section class="modal model-modal">
       <header>
         <div>
           <span class="eyebrow">PER AGENT · {{ device?.id }}</span>
-          <h2>Choose a model</h2>
+          <h2 id="model-heading">Choose a model</h2>
         </div>
         <button class="icon-button" aria-label="Close model picker" @click="emit('close')">
           <X :size="18" />
         </button>
       </header>
-      <input v-model="search" placeholder="Search models or tiers…" aria-label="Search models" />
+      <input autofocus v-model="search" placeholder="Search models or tiers…" aria-label="Search models" />
       <div class="model-list">
         <button
           v-for="m in filtered"
@@ -67,5 +70,5 @@ async function choose(m: ModelInfo) {
       </div>
       <p class="hint">Models available on {{ device?.id }}. Provider keys stay on the device.</p>
     </section>
-  </div>
+  </dialog>
 </template>
