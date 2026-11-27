@@ -12,6 +12,7 @@ import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./conf
 import { NetworkRegistry } from "./registry.js";
 import { exeDev, q, remote, rsync, run, shPath, sleep } from "./ops.js";
 import { requireDockerBuildInputs } from "./docker-build.js";
+import { desktopSecretPath } from "./docker-device.js";
 
 export interface DriverContext {
   config: NetworkConfig;
@@ -582,8 +583,11 @@ const dockerDriver: Driver = {
     const container = dockerName(d);
     const found = await run("docker", ["inspect", "--format", "{{ index .Config.Labels \"meall.fleet.device\" }}", container], { allowFail: true });
     if (found.code !== 0 || found.stdout.trim() !== d.id) throw Error(`${d.id}: no Fleet-managed Docker core exists to update`);
+    // CLI updates must reuse the hub-owned desktop secret when recreating containers.
+    const secret = desktopSecretPath(d.id);
+    const desktopPasswordFile = ctx.desktopPasswordFile ?? (existsSync(secret) ? secret : undefined);
     await run("docker", ["rm", "--force", container]);
-    await dockerDriver.up!(d, ctx);
+    await dockerDriver.up!(d, { ...ctx, desktopPasswordFile });
   },
   async restart(d, ctx) { await run("docker", ["restart", dockerName(d)]); ctx.log(`restart ${d.id}: done`); },
   async down(d, ctx) { await run("docker", ["stop", dockerName(d)]); ctx.log(`down ${d.id}: stopped; persistent volumes retained`); },
