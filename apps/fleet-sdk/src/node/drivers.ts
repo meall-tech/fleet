@@ -12,6 +12,7 @@ import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./conf
 import { NetworkRegistry } from "./registry.js";
 import { exeDev, q, remote, rsync, run, shPath, sleep } from "./ops.js";
 import { requireDockerBuildInputs } from "./docker-build.js";
+import { desktopPasswordMount } from "./docker-device.js";
 
 export interface DriverContext {
   config: NetworkConfig;
@@ -556,8 +557,7 @@ const dockerDriver: Driver = {
         "--volume", `${dockerTuxeeStateVolume(d)}:/var/lib/tuxee`,
         "--volume", `${dockerTuxeeRootVolume(d)}:/root`,
         "--volume", `${dockerTuxeeInitVolume(d)}:/init`,
-        ...(ctx.desktopPasswordFile ? ["--mount", `type=bind,src=${ctx.desktopPasswordFile},dst=/run/fleet-desktop-password,readonly`,
-          "--env", "ROOT_PASSWORD_FILE=/run/fleet-desktop-password"] : []),
+        ...desktopPasswordMount(d.id, ctx.desktopPasswordFile),
         "--env", "FLEET_ENV_FILE=/var/lib/meall-fleet/backend.env", image,
       ], { timeoutMs: 60_000 });
       ctx.log(`up ${d.id}: Tuxee desktop http://127.0.0.1:${d.desktopPort}; Fleet API ${d.url}; persistent Fleet/workspace/Tuxee volumes`);
