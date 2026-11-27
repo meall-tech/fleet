@@ -1036,7 +1036,7 @@ svg {
   font-size: 16px;
   color: #f2eeee;
 }
-.composer-left select {
+.send-actions select {
   font-size: 16px;
   border: 0;
   background: none;
@@ -2347,7 +2347,7 @@ button:disabled {
   .composer-toolbar {
     padding-left: 9px;
   }
-  .composer-left select {
+  .send-actions select {
     max-width: 120px;
     padding-left: 0;
   }
@@ -2497,7 +2497,7 @@ button:disabled {
 .message-label > span:not(.mini-pi):not(.streaming),
 .composer-footnote,
 .context-indicator,
-.composer-left select,
+.send-actions select,
 .version,
 .session-model,
 .sessions-drawer footer,
@@ -2664,7 +2664,7 @@ textarea::placeholder {
   position: relative;
   min-width: 150px;
 }
-.composer-left .queue-mode select {
+.send-actions .queue-mode select {
   appearance: none;
   width: 100%;
   max-width: none;
@@ -2808,3 +2808,5 @@ textarea::placeholder {
 .mini-model span { max-width:14ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .model-dialog[open] { position:fixed; inset:0; margin:auto; padding:0; border:0; background:transparent; color:inherit; max-width:calc(100vw - 24px); }
 .model-dialog::backdrop { background:#000b; backdrop-filter:blur(7px); }
+
+.send-actions { display:flex; align-items:center; flex:none; gap:6px; margin-inline-start:auto; }

@@ -306,6 +306,14 @@ try {
     await expect(control).toBeInViewport({ratio: 1});
     await control.click({trial: true}); // hit test without submitting or interrupting
   }
+  async function expectSendPair() {
+    const [mode, send, toolbar] = await Promise.all(['.queue-mode', '.composer-toolbar .send', '.composer-toolbar'].map(s => page.locator(s).boundingBox()));
+    expect(Math.abs(mode.y + mode.height / 2 - send.y - send.height / 2)).toBeLessThan(1);
+    expect(send.x - mode.x - mode.width).toBeCloseTo(6, 0);
+    const padding = await page.locator('.composer-toolbar').evaluate(el => parseFloat(getComputedStyle(el).paddingRight));
+    expect(toolbar.x + toolbar.width - send.x - send.width).toBeCloseTo(padding, 0);
+  }
+  await expectSendPair();
   await label.evaluate((el, text) => { el.textContent = text; }, originalLabel);
   await composer().fill('');
   await page.setViewportSize({ width: 1600, height: 1000 });
@@ -728,9 +736,11 @@ try {
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({width, height: 700});
     if (!await footer.isVisible()) await page.getByRole('button', {name:'Collapse inspector'}).click();
+    await expectSendPair();
     if (process.env.EVIDENCE && width !== 1280) await page.locator('.composer').screenshot({path:`${process.env.EVIDENCE}-${width}.png`});
     await footer.getByRole('button', {name:'Open Session context and usage'}).click();
     await expect(footer).toBeHidden();
+    await expectSendPair();
     await page.getByRole('button',{name:'Collapse inspector'}).click();
     if (width === 390) await expect(footer.getByRole('button', {name:'Open Session context and usage'})).toBeFocused();
     await footer.locator('.mini-model').focus();

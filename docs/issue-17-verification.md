@@ -78,3 +78,5 @@ At 390px Chromium verified that dismissing Session opened from the composer cont
 At 390px the browser suite opens Rename session from the network drawer, checks forward and reverse Tab navigation (including wrapping), and verifies Escape returns focus to Rename without dismissing the drawer. A second Escape returns focus to Toggle network.
 
 Chromium resize regression: select characters 2–9 in a four-line soft-wrapped draft at 390px, collapse, widen to 600px (icon disappears), then return to 390px. The expand icon returns and the selection is unchanged.
+
+- [x] Chromium measured queue mode and Send on the same row, 6px apart at the toolbar’s right padding, at 390, 768 and 1280px both with and without Session telemetry. The same geometry passed at 360px with Abort active and a long model label.
