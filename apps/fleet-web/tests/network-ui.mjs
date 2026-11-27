@@ -273,7 +273,7 @@ try {
 
   // Busy: queue + withdraw, reject-if-busy, steer, Escape interrupt.
   await send("!sleep 6");
-  const interrupt = page.getByRole("button", { name: "Interrupt", exact: true });
+  const interrupt = page.getByRole("button", { name: "Abort", exact: true });
   await expect(interrupt).toBeEnabled({ timeout: 10000 });
   await send("queued one");
   await expect(page.locator(".queue")).toContainText("Queued: queued one");
@@ -672,15 +672,30 @@ try {
   await page.setViewportSize({ width: 390, height: 460 });
   const editor = page.locator("#message-editor");
   const draft = "A long draft line.\n".repeat(240);
+  const collapse = page.getByRole("button", { name: "Collapse editor" });
+  await editor.fill("a\nb\nc");
+  await expect(collapse).toBeHidden();
+  await editor.fill("a\nb\nc\nd");
+  await expect(collapse).toBeVisible();
   await editor.fill(draft);
-  await page.getByRole("button", { name: "Expand editor" }).click();
+  await page.getByRole("button", { name: "Collapse editor" }).click();
   await expect(editor).toBeFocused();
-  const footer = page.locator(".composer > .composer-telemetry");
+  const footer = page.locator(".composer-toolbar .mini-usage");
   await expect(footer).toBeVisible();
   expect((await footer.boundingBox()).y).toBeGreaterThanOrEqual((await editor.boundingBox()).y + (await editor.boundingBox()).height);
   await expect(page.getByRole("button", { name: "Send message" })).toBeInViewport();
-  await page.getByRole("button", { name: "Collapse editor" }).click();
+  await page.getByRole("button", { name: "Expand editor" }).click();
   await expect(editor).toHaveValue(draft);
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({width, height: 700});
+    if (!await footer.isVisible()) await page.getByRole('button', {name:'Collapse inspector'}).click();
+    await footer.locator('.mini-model').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Search models')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.model-button')).toBeFocused();
+    await expect(editor).toHaveValue(draft);
+  }
   await editor.fill("");
 
   // Narrow screen: no horizontal overflow; the tree is a drawer.

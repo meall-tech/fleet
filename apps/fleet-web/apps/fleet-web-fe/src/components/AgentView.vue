@@ -18,11 +18,11 @@ import { lineage } from "@sdk/models";
 import TranscriptItem from "./TranscriptItem.vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import Composer from "./Composer.vue";
-import ContextBar from "./ContextBar.vue";
+import { used } from "../client/contextUsage";
 import OperatorInputPanel from "./OperatorInputPanel.vue";
 import {
   detail,
-  inspectorExpanded,
+  inspectorExpanded, showInspector, icon,
   currentModel,
   usage,
   activeLineage,
@@ -369,25 +369,10 @@ watch(
       :supported="!!device?.info?.capabilities?.includes('operator-input')"
     />
     <Composer>
-      <Transition name="usage-footer" @before-leave="(el) => (el.setAttribute('inert', ''), el.setAttribute('aria-hidden', 'true'))">
-        <section
-          v-if="!(inspectorExpanded && ui.tab === 'session')"
-          class="composer-telemetry"
-          aria-label="Session context and usage"
-        >
-          <div class="usage-clip">
-            <div class="usage-content">
-              <div class="composer-telemetry-summary">
-                <span>{{ currentModel?.name ?? currentModel?.id ?? "Model unavailable" }}</span>
-                <span>{{ usage.tokens.toLocaleString() }} tokens</span>
-                <span>${{ usage.cost.toFixed(4) }}</span>
-                <span>{{ detail?.tools.length ?? 0 }} tools</span>
-              </div>
-              <ContextBar />
-            </div>
-          </div>
-        </section>
-      </Transition>
+      <div v-if="!(inspectorExpanded && ui.tab === 'session')" class="mini-usage">
+        <button type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" />{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</button>
+        <button type="button" class="mini-model" :aria-label="`Choose model: ${currentModel?.name ?? 'Unavailable'}`" @click="showInspector('session'); ui.dialog = { kind: 'models' }"><img v-if="currentModel" :src="icon(currentModel.id)" alt=""/><span>{{ currentModel?.name ?? currentModel?.id ?? 'Model unavailable' }}</span><ChevronDown :size="14"/></button>
+      </div>
     </Composer>
   </section>
 </template>

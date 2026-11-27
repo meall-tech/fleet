@@ -2832,3 +2832,14 @@ textarea::placeholder {
 @media (max-height: 600px) {
   .composer .usage-content { max-height: 19dvh; overflow: auto; }
 }
+.draft-field { position: relative; }
+.draft-field #message-editor { resize:none; min-height:0; max-height:min(35dvh,22rem); line-height:22px; padding:10px 44px 10px 12px; overflow-y:auto; scrollbar-gutter:stable; }
+.draft-size { position:absolute; inset:4px 5px auto auto; }
+.composer-toolbar,.mini-usage { gap:4px; }
+.mini-usage { display:flex; flex-wrap:wrap; align-items:center; min-width:0; max-width:100%; margin-right:auto; }
+.mini-usage button { display:inline-flex; align-items:center; gap:4px; min-height:32px; max-width:100%; background:transparent; color:inherit; font-size:.75rem; }
+.mini-usage meter { width:2rem; }
+.mini-model img { width:16px; }
+.mini-model span { max-width:14ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.model-dialog[open] { position:fixed; inset:0; margin:auto; padding:0; border:0; background:transparent; color:inherit; max-width:calc(100vw - 24px); }
+.model-dialog::backdrop { background:#000b; backdrop-filter:blur(7px); }

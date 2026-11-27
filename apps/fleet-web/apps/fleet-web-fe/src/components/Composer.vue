@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
-import { ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { Minimize2, Maximize2, ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
 import type { WhenBusy } from "@sdk/api";
 import { newId } from "../client/ids";
 import { commands, parseCommand, type SlashCommand } from "../client/commands";
@@ -18,15 +18,38 @@ import {
 
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
-const expanded = ref(false);
+const collapsed = ref(false);
+const multiline = ref(false);
 const editor = ref<HTMLTextAreaElement>();
-async function toggleExpanded() {
-  const start = editor.value?.selectionStart;
-  const end = editor.value?.selectionEnd;
-  expanded.value = !expanded.value;
+function measure() {
+  const el = editor.value;
+  if (!el) return;
+  const scroll = el.scrollTop;
+  el.style.height = '0px';
+  const height = el.scrollHeight;
+  const style = getComputedStyle(el);
+  const limit = 3 * parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  multiline.value = height > limit + 1;
+  if (!multiline.value) collapsed.value = false;
+  el.style.height = `${collapsed.value ? limit : height}px`;
+  el.scrollTop = scroll;
+}
+let observer: ResizeObserver;
+onMounted(() => {
+  let width = -1;
+  observer = new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width !== width) { width = entry.contentRect.width; measure(); }
+  });
+  observer.observe(editor.value!);
+  measure();
+});
+onUnmounted(() => observer.disconnect());
+watch(() => ui.composer, measure, { flush: 'post' });
+async function toggleSize() {
+  collapsed.value = !collapsed.value;
+  measure();
   await nextTick();
-  editor.value?.focus();
-  if (start !== undefined && end !== undefined) editor.value?.setSelectionRange(start, end);
+  editor.value?.focus({preventScroll:true});
 }
 
 // Typing "/" lists the slash commands; arrows pick, Tab or Enter completes.
@@ -137,7 +160,7 @@ function withdraw(id: number) {
         </button>
       </div>
     </div>
-    <div class="composer" :class="{ 'composer-expanded': expanded }">
+    <div class="composer">
       <ul v-if="matches.length" class="slash-menu" role="listbox" aria-label="Slash commands">
         <li
           v-for="(c, i) in matches"
@@ -151,25 +174,18 @@ function withdraw(id: number) {
           ><span class="slash-desc">{{ c.description }}</span>
         </li>
       </ul>
-      <textarea
+      <div class="draft-field"><textarea
         id="message-editor"
         ref="editor"
         v-model="ui.composer"
-        :rows="expanded ? 12 : 2"
+        rows="1"
         placeholder="Give your agent something to do, or type / for commands…"
         aria-label="Message your agent"
         @keydown="keydown"
       />
-      <div class="composer-toolbar">
+      <button v-if="multiline" type="button" class="icon-button draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></button></div>
+      <div class="composer-toolbar"><slot />
         <div class="composer-left">
-          <button
-            class="quiet"
-            :aria-expanded="expanded"
-            aria-controls="message-editor"
-            @click="toggleExpanded"
-          >
-            {{ expanded ? "Collapse editor" : "Expand editor" }}
-          </button>
           <div class="queue-mode">
             <select
               v-model="mode"
@@ -190,7 +206,7 @@ function withdraw(id: number) {
             title="Stop foreground work and owned subagents (Escape). Background jobs continue."
             @click="interrupt"
           >
-            <Octagon :size="24" class="stop-sign" fill="currentColor" />Interrupt</button
+            <Octagon :size="24" class="stop-sign" fill="currentColor" />Abort</button
           ><button
             class="send"
             aria-label="Send message"
@@ -201,7 +217,6 @@ function withdraw(id: number) {
           </button>
         </div>
       </div>
-      <slot />
     </div>
     <div class="composer-footnote">
       <span><i class="live-dot" />Closing this window never interrupts your agent.</span>

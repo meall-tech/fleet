@@ -74,6 +74,7 @@ watch(() => ui.drawer || ui.inspectorOverlay, async (open) => {
   if (open) {
     overlayReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     await nextTick();
+    if (ui.dialog) return;
     const root = document.querySelector<HTMLElement>(ui.drawer ? ".network-sidebar" : ".inspector");
     Array.from(root?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex="0"]') ?? []).find(el => el.getClientRects().length && el.tabIndex >= 0)?.focus();
   } else {
