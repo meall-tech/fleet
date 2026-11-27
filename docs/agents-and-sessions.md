@@ -161,3 +161,14 @@ Jobs save current results under `/jobs/<job-id>`. A new run from any session can
 Use `/v1/tree` or device SSE for an overview. Session SSE carries agents/live tasks/usage; agent SSE carries a pi-durable snapshot, inbox and event batches, plus requested documents.
 
 These are live views, not durable event logs. Reconnect for fresh state; closing a viewer never cancels work. Framing and reconnect behavior are in [Core API](core-api.md#sse-streams).
+
+### Subagent launch titles
+
+The built-in tool accepts `{ "task": "Review tests", "title": "Test reviewer" }`
+(and `wake_on_completion: true` for background delegation). SDK tasks can call
+`startSubagent(runtime, { key: "review", prompt: "Review tests", title: "Test reviewer" }, context)`.
+Titles are trimmed, must contain 1–120 Unicode code points, and cannot contain
+control, formatting, or surrogate characters. They are launch-only conversation
+state, persisted atomically with child creation. Operator renames take precedence;
+omitting a title preserves generated names. SDK replay requires the same normalized
+title and never rewrites a launch title. Existing untitled signatures remain valid.

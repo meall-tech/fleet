@@ -1,10 +1,26 @@
 import type { Context } from "@earendil-works/chord/context";
-import { defineDocFamily, configure, type AgentChange, type ConversationId, type ConversationRecord, type ModelRef, type SubmissionId, type TaskId, type TaskRuntime } from "@earendil-works/pi-durable";
+import { defineDoc, defineDocFamily, configure, type AgentChange, type ConversationId, type ConversationRecord, type ModelRef, type SubmissionId, type TaskId, type TaskRuntime } from "@earendil-works/pi-durable";
+
+/** Launch-only name; operator renames take precedence. */
+export const SubagentTitle = defineDoc<{ title?: string }>({
+  kind: "fleet.sdk.subagent-title", version: 1, scope: "conversation", history: "latest", fork: "initial",
+  initial: () => ({}), checkpointWhen: () => false,
+});
+
+/** Trim titles and limit them to 120 Unicode code points; reject terminal controls. */
+export function validateSubagentTitle(title?: string): string | undefined {
+  if (title === undefined) return undefined;
+  if (typeof title !== "string" || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(title)) throw new TypeError("Invalid subagent title: control characters");
+  const value = title.trim();
+  if (!value || [...value].length > 120) throw new TypeError("Subagent title must contain 1–120 Unicode code points");
+  return value;
+}
 
 export interface SubagentOptions {
   /** Stable and unique within this parent task. */
   key: string;
   prompt: string;
+  title?: string;
   agent?: {
     cwd?: string;
     model?: ModelRef;
@@ -45,14 +61,14 @@ const SubagentReceipts = defineDocFamily<Receipt, null>({
   version: 1,
   scope: "task",
   family: true,
-  initial: () => ({}),
-  checkpointWhen: () => false,
+  initial: () => ({}), checkpointWhen: () => false,
 });
 
 function normalized(options: SubagentOptions): string {
   const agent = options.agent;
   return JSON.stringify({
     prompt: options.prompt,
+    ...(options.title === undefined ? {} : { title: options.title }),
     allowDelegation: options.allowDelegation ?? false,
     agent: agent ? {
       cwd: agent.cwd ?? null,
@@ -75,6 +91,7 @@ export async function startSubagent<I, S, R, H extends object>(
   runtime: TaskRuntime<I, S, R, H>, options: SubagentOptions, context: Context,
 ): Promise<SubagentHandle> {
   if (!options.key || !options.prompt) throw new TypeError("Subagent key and prompt must be non-empty");
+  options = { ...options, title: validateSubagentTitle(options.title) };
   const signature = normalized(options);
   const requestId = requestIdFor(runtime.taskId, options.key);
   const parent = await runtime.agent(context);
@@ -89,6 +106,7 @@ export async function startSubagent<I, S, R, H extends object>(
     }
     const child = await tx.createConversation({ ownership: { kind: "task", taskId: runtime.taskId } });
     conversationId = child.id;
+    if (options.title !== undefined) (await tx.doc(SubagentTitle, child.id)).title = options.title;
     const change: AgentChange = {
       ...(options.agent?.cwd === undefined ? {} : { cwd: options.agent.cwd }),
       ...(options.agent?.model === undefined ? {} : { model: options.agent.model }),
