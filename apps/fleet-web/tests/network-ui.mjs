@@ -1,7 +1,7 @@
 // End-to-end check of the web client: a hub plus two faux-provider Fleet backends, driven by a
 // headless browser. Covers the network tree, sessions, streaming, agent features and recovery.
 //   npm run build && node tests/network-ui.mjs        (HEADED=1 to watch)
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +25,7 @@ const freePort = () =>
       s.close(() => done(port));
     });
   });
+const dockerId = `ui-test-${randomBytes(6).toString("hex")}`;
 const children = new Set();
 function run(args, env, cwd) {
   const child = spawn(process.execPath, ["--import", "tsx", ...args], {
@@ -654,6 +655,16 @@ try {
       await expect(page.getByRole("button", { name: "Toggle inspector", exact: true })).toBeHidden();
     }
   }
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.keyboard.press(`${mod}+KeyT`);
+  await expect(page.locator(".inspector-backdrop")).toBeVisible();
+  await page.setViewportSize({ width: 1101, height: 900 });
+  await expect(page.locator(".inspector-backdrop")).toHaveCount(0);
+  await composer().focus();
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => !!document.activeElement?.closest(".composer"))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Collapse inspector" })).toBeVisible();
   pass("responsive breakpoint matrix and reduced motion preserve composer and page bounds");
 
   // Model a keyboard-shortened viewport with a large draft; the telemetry is a
@@ -705,6 +716,17 @@ try {
   });
   pass("archive session");
 
+  if (process.env.FLEET_TEST_DOCKER === "1") {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: "Manage devices", exact: true }).click();
+    await page.locator(".management-action-grid").getByRole("button").filter({ hasText: "Provision" }).click();
+    await provisionSection.locator('select[name="kind"]').selectOption("docker");
+    await provisionSection.locator('input[name="id"]').fill(dockerId);
+    await provisionSection.getByRole("button", { name: "Provision device", exact: true }).click();
+    await expect(provisionSection.getByRole("status")).toContainText(`${dockerId}: complete`, { timeout: 180000 });
+    await expect(row(dockerId).locator(".dot.on")).toBeAttached({ timeout: 15000 });
+    pass("Docker provisioning completes through the browser and device comes online");
+  }
   expect(errors).toEqual([]);
   pass("no browser runtime errors");
   console.log("ALL NETWORK UI CHECKS PASSED");
@@ -715,5 +737,9 @@ try {
 } finally {
   await browser.close();
   for (const child of children) await stop(child);
+  if (process.env.FLEET_TEST_DOCKER === "1") {
+    const name = `meall-fleet-${dockerId}`;
+    for (const args of [["rm", "-f", name], ["volume", "rm", ...["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"].map(s => `${name}-${s}`)], ["image", "rm", `meall-fleet-sandbox:${dockerId}`]]) spawnSync("docker", args);
+  }
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -338,7 +338,13 @@ export async function interrupt() {
 const narrowQuery = window.matchMedia("(max-width: 1100px)");
 /** Below 1100px the inspector never takes a column; it opens over the chat. */
 export const narrow = ref(narrowQuery.matches);
-narrowQuery.addEventListener("change", (e) => (narrow.value = e.matches));
+narrowQuery.addEventListener("change", (e) => {
+  narrow.value = e.matches;
+  if (!e.matches) {
+    ui.drawer = false;
+    ui.inspectorOverlay = false;
+  }
+});
 export const inspectorExpanded = computed(() =>
   narrow.value ? ui.inspectorOverlay : layout.inspector,
 );

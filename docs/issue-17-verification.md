@@ -57,3 +57,7 @@ These are representative stress checks, not a guarantee against every possible l
 | --- | --- | --- |
 | 390 × 900 | [Mobile before](issue-17/before-390.png) | [Mobile after](issue-17/after-390.png) |
 | 768 × 900 | [Tablet before](issue-17/before-768.png) | [Tablet after](issue-17/after-768.png) |
+
+### Stateful resize and provisioning follow-up
+
+`CHROMIUM_PATH=/usr/bin/chromium FLEET_TEST_DOCKER=1 node tests/network-ui.mjs` passed on host Chromium. At 1100px the test opens the inspector, widens to 1101px without reloading, verifies removal of the backdrop, Tabs within the composer, and confirms Escape does not collapse the desktop inspector. After the provider failure/retry and viewport scenarios, the suite creates a unique Docker device through the management dialog, observes its `complete` status and online tree indicator, and cleans up the test resources.
