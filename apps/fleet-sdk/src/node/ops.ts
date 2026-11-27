@@ -55,7 +55,12 @@ export function run(cmd: string, args: string[], options: RunOptions = {}): Prom
         reject(Object.assign(Error(`${cmd} ${args.slice(0, 3).join(" ")} … failed (exit ${result.code}): ${stderr.trim().slice(-800)}`), { result }));
       else resolve(result);
     });
-    child.stdin?.end(options.stdin ?? "");
+    // A command may exit without consuming its input. Its exit status remains
+    // authoritative; an early pipe close must not become an uncaught exception.
+    child.stdin?.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EPIPE") reject(error);
+    });
+    child.stdin?.end(options.stdin);
   });
 }
 
