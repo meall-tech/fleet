@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "title-smoke-fixture",
+  "version": "1.0.0",
+  "title": "Title smoke fixture",
+  "description": "Disposable-core SDK title integration fixture; never install on a user core.",
+  "activation": "core",
+  "compatibility": {
+    "sdk": 1,
+    "fleetApi": {
+      "min": 1,
+      "max": 1
+    },
+    "piDurable": "^1.6.0"
+  },
+  "access": [],
+  "runtime": {
+    "backendEntry": "backend/index.mjs"
+  },
+  "components": {
+    "extensions": [],
+    "tools": [],
+    "jobs": [
+      {
+        "id": "title-smoke",
+        "version": 1,
+        "title": "Title smoke",
+        "summary": "Create titled and untitled SDK workers",
+        "phases": [
+          {
+            "id": "create",
+            "label": "Create",
+            "summary": "Launch SDK children"
+          }
+        ],
+        "inputs": [],
+        "approval": false,
+        "resultPath": "title-smoke",
+        "seconds": 1,
+        "description": "Launch real SDK children for UI title assertions"
+      }
+    ],
+    "ui": [],
+    "triggers": []
+  }
+}

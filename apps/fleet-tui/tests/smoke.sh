@@ -46,11 +46,21 @@ if [ "$TARGET" = "faux" ]; then
   BACKEND_PID=$!
   for _ in $(seq 1 100); do curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null && break; sleep 0.1; done
   (cd ../fleet-backend && npm run pack:proactive >/dev/null)
-  FLEET_SMOKE_URL="http://127.0.0.1:$PORT" FLEET_SMOKE_TOKEN="$TOKEN" npx tsx -e 'import { readFile } from "node:fs/promises"; import { DpiClient } from "../fleet-sdk/src/client.ts"; void (async () => { const client = new DpiClient(process.env.FLEET_SMOKE_URL!, process.env.FLEET_SMOKE_TOKEN!); await client.installPack(new Uint8Array(await readFile("../../dist/fleet-proactive-ops.zip"))); await client.activatePack("fleet-proactive-ops"); })();'
+  FLEET_TITLE_FIXTURE="$TMP/title-fixture.zip" FLEET_SMOKE_URL="http://127.0.0.1:$PORT" FLEET_SMOKE_TOKEN="$TOKEN" npx tsx -e 'import { readFile } from "node:fs/promises"; import { DpiClient } from "../fleet-sdk/src/client.ts"; void (async () => { const client = new DpiClient(process.env.FLEET_SMOKE_URL!, process.env.FLEET_SMOKE_TOKEN!); await client.installPack(new Uint8Array(await readFile("../../dist/fleet-proactive-ops.zip"))); await client.activatePack("fleet-proactive-ops"); })();'
+  (cd ../fleet-backend && npx tsx scripts/build-pack.ts tests/fixtures/subagent-title --out "$TMP/title-fixture.zip" >/dev/null)
+  FLEET_TITLE_FIXTURE="$TMP/title-fixture.zip" FLEET_SMOKE_URL="http://127.0.0.1:$PORT" FLEET_SMOKE_TOKEN="$TOKEN" npx tsx -e 'import { readFile } from "node:fs/promises"; import { DpiClient } from "../fleet-sdk/src/client.ts"; void (async () => { const c = new DpiClient(process.env.FLEET_SMOKE_URL!, process.env.FLEET_SMOKE_TOKEN!); await c.installPack(new Uint8Array(await readFile(process.env.FLEET_TITLE_FIXTURE!))); await c.activatePack("title-smoke-fixture"); })();'
   CONNECT="--url http://127.0.0.1:$PORT --token $TOKEN"
   tui "$CONNECT --new smoke --cwd $TMP/work/project"
   wait_for "● live" 20
   pass "connected to a faux device"
+
+  send "job: title-smoke wait"
+  wait_for "completed" 60
+  send "/agents"
+  wait_for "Reviewer title proof" 15
+  pass "real SDK subagent title appears in actual TUI agent picker"
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
 
   send "/packs"
   wait_for "core active Fleet Proactive Ops" 10
