@@ -1,3 +1,4 @@
+import { SubagentTitle } from "../../fleet-sdk/src/node/agent-runtime.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { SharedState } from "./shared-state.js";
 import type { StateChange } from "../../fleet-sdk/src/app-state.js";
@@ -1389,6 +1390,12 @@ export class Store {
     if (!h) throw new ApiFault("unavailable", this.errors.get(row.id) ?? `Session ${row.name} is unavailable`);
     const names = this.names(row.id);
     const records = await this.scanAll(h);
+    for (const record of records) {
+      if (!names.has(record.id as number)) {
+        const title = (await h.snapshot(SubagentTitle, record.id, ctx))?.title;
+        if (title !== undefined) names.set(record.id as number, title);
+      }
+    }
     const live = tasks ?? (await this.liveTasks(h));
     return records.map((record) => {
       const own = live.filter((t) => t.conversationId === (record.id as number));
@@ -1449,9 +1456,7 @@ export class Store {
     else if (agentRef.toLowerCase() === "main") id = 1;
     else {
       const wanted = agentRef.toLowerCase();
-      const names = this.names(row.id);
-      const matches = (await this.scanAll(h))
-        .map((r) => this.agentRef(r, names))
+      const matches = (await this.agents(row))
         .filter((a) => a.name.toLowerCase() === wanted);
       if (matches.length > 1) throw new ApiFault("ambiguous", `${matches.length} agents are named "${agentRef}"`);
       id = matches[0]?.id;

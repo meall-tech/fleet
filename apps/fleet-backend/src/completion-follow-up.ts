@@ -2,7 +2,7 @@ import { defineTask, type TaskId } from "@earendil-works/pi-durable";
 import { startSubagent, waitForSubagent } from "../../fleet-sdk/src/node/agent-runtime.js";
 import { JobRuns } from "../../fleet-sdk/src/node/job-runtime.js";
 
-type Input = { kind: "subagent"; prompt: string } | { kind: "job"; jobTaskId: number };
+type Input = { kind: "subagent"; prompt: string; title?: string } | { kind: "job"; jobTaskId: number };
 
 /** A background task owned by the requesting conversation, not by its current generation. */
 export const CompletionFollowUp = defineTask<Input, { phase: "wait" }, { submissionId: number }>({
@@ -17,7 +17,7 @@ export const CompletionFollowUp = defineTask<Input, { phase: "wait" }, { submiss
       const input = task.input;
       let completion: object;
       if (input.kind === "subagent") {
-        const worker = await startSubagent(runtime, { key: "worker", prompt: input.prompt }, context);
+        const worker = await startSubagent(runtime, { key: "worker", prompt: input.prompt, title: input.title }, context);
         const result = await waitForSubagent(runtime, worker, context);
         completion = {
           kind: input.kind, conversationId: worker.conversationId, status: result.status,

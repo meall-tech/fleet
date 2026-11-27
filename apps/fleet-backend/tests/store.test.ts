@@ -431,7 +431,7 @@ test("owned subagents retain core after Safety is disabled and survive recovery"
     await store.setPack(main.row, main.c, "fleet-agent-safety", true);
     await store.setPack(main.row, main.c, "fleet-agent-safety", false);
     installFaux(store.models).setResponses([
-      fauxAssistantMessage(fauxToolCall("subagent", { task: "Inspect core capabilities." }), { stopReason: "toolUse" }),
+      fauxAssistantMessage(fauxToolCall("subagent", { task: "Inspect core capabilities.", title: " <Core worker> " }), { stopReason: "toolUse" }),
       fauxAssistantMessage("Child complete."),
       fauxAssistantMessage("Delegation complete."),
     ]);
@@ -439,6 +439,8 @@ test("owned subagents retain core after Safety is disabled and survive recovery"
     assert.equal((await store.settled(main.h, submission.id as number, 15000)).status, "done");
     const child = (await store.agents(main.row)).find((agent) => agent.kind === "subagent");
     assert.ok(child);
+    assert.equal(child.name, "<Core worker>");
+    store.setAgentName(main.row, child.id, "Operator name");
     let resolved = await store.resolveAgent(session.id, String(child.id));
     let detail = await store.agentDetail(main.row, resolved.c);
     assert.deepEqual(detail.extensions, ["coding-tools"]);
@@ -448,6 +450,7 @@ test("owned subagents retain core after Safety is disabled and survive recovery"
     await store.close();
     store = await t.open();
     main = await store.resolveAgent(session.id, "main");
+    assert.equal((await store.agents(main.row)).find(a => a.id === child.id)?.name, "Operator name");
     resolved = await store.resolveAgent(session.id, String(child.id));
     detail = await store.agentDetail(main.row, resolved.c);
     assert.deepEqual(detail.extensions, ["coding-tools"]);
@@ -468,7 +471,7 @@ for (const kind of ["subagent", "job"] as const) {
       let main = await store.resolveAgent(session.id, "main");
       installFaux(store.models).setResponses([
         fauxAssistantMessage(kind === "subagent"
-          ? fauxToolCall("subagent", { task: "Inspect workspace", wake_on_completion: true })
+          ? fauxToolCall("subagent", { task: "Inspect workspace", title: "Background worker", wake_on_completion: true })
           : fauxToolCall("run_durable_job", { job: "workspace-snapshot", wake_on_completion: true }), { stopReason: "toolUse" }),
         fauxAssistantMessage("Work in progress or worker complete."),
         fauxAssistantMessage("Work in progress or worker complete."),
@@ -479,6 +482,7 @@ for (const kind of ["subagent", "job"] as const) {
       const inputs = async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.user" && JSON.stringify(e).includes("Fleet completion follow-up"));
       await until(async () => (await inputs()).length === 1);
       await until(async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.assistant").length >= 3);
+      if (kind === "subagent") assert.ok((await store.agents(main.row)).some(a => a.name === "Background worker"));
       assert.match(JSON.stringify(await inputs()), kind === "job" ? /check_durable_job/ : /conversationId/);
       await store.close();
       store = await t.open();

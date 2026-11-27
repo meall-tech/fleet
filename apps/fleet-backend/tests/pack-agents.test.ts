@@ -7,7 +7,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/provid
 import { createRegistry, defineExtension, defineTask, defineTool, Harness, MemoryStorage, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { installFaux } from "../src/faux.js";
-import { startSubagent, waitForSubagent, type SubagentHandle, type SubagentResult } from "../../fleet-sdk/src/node/agent-runtime.js";
+import { SubagentTitle, startSubagent, waitForSubagent, type SubagentHandle, type SubagentResult } from "../../fleet-sdk/src/node/agent-runtime.js";
 import { tempStore } from "./helpers.js";
 
 type Checkpoint = { phase: "start" } | { phase: "wait"; handles: SubagentHandle[]; replayMatched: boolean; mismatchRejected: boolean };
@@ -47,8 +47,8 @@ const Orchestrate = defineTask<{ prompt: string }, Checkpoint, Outcome>({
   initial: () => ({ phase: "start" }),
   phases: {
     start: async (_task, runtime, context) => {
-      const first = await startSubagent(runtime, { key: "review", prompt: "review this" }, context);
-      const replay = await startSubagent(runtime, { key: "review", prompt: "review this" }, context);
+      const first = await startSubagent(runtime, { key: "review", prompt: "review this", title: "Reviewer" }, context);
+      const replay = await startSubagent(runtime, { key: "review", prompt: "review this", title: "Reviewer" }, context);
       const other = await startSubagent(runtime, { key: "second", prompt: "second task" }, context);
       const unavailable = await startSubagent(runtime, { key: "unavailable", prompt: "cannot answer", agent: { model: { provider: "not-installed", modelId: "missing" } } }, context);
       let mismatchRejected = false;
@@ -136,6 +136,7 @@ test("native subagent helpers replay named children and recover durable handles 
     assert.ok(outcome.replayMatched);
     assert.ok(outcome.mismatchRejected);
     for (const handle of outcome.handles) {
+      if (handle.key === "review") assert.equal((await harness.snapshot(SubagentTitle, handle.conversationId, ctx))?.title, "Reviewer");
       const owner = await harness.commit((tx) => tx.conversation(handle.conversationId), ctx);
       assert.equal(owner?.owner?.taskId, taskId);
       const child = await harness.conversation(handle.conversationId, ctx);

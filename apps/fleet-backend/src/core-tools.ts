@@ -1,3 +1,4 @@
+import { SubagentTitle, validateSubagentTitle } from "../../fleet-sdk/src/node/agent-runtime.js";
 import type { SharedState } from "./shared-state.js";
 import { bool, int, lit, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { isAbsolute, resolve } from "node:path";
@@ -379,14 +380,15 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
     name: "subagent",
     description:
       "Delegate a self-contained task to an owned child conversation. By default this waits, and parent interruption interrupts the child. An opted-in background delegation queues a follow-up turn on completion.",
-    parameters: obj({ task: str(), wake_on_completion: opt(bool({ description: "Run in the background and queue one follow-up turn in this thread on completion. Use only when the operator requests automatic follow-up." })) }),
+    parameters: obj({ task: str(), title: opt(str()), wake_on_completion: opt(bool({ description: "Run in the background and queue one follow-up turn in this thread on completion. Use only when the operator requests automatic follow-up." })) }),
     replay: "safe",
     execute: async (args, api, ctx): Promise<ToolExecutionResult> => {
+      const title = validateSubagentTitle(args.title);
       if (args.wake_on_completion) {
         const taskId = await api.commit(async (tx) => {
           const receipt = await tx.doc(Receipt, api.taskId);
           if (receipt.applied) return Number(receipt.result);
-          const id = await tx.createTask(CompletionFollowUp, { kind: "subagent", prompt: args.task }, {
+          const id = await tx.createTask(CompletionFollowUp, { kind: "subagent", prompt: args.task, title }, {
             conversationId: api.conversationId, ownership: { kind: "conversation" }, background: true,
           });
           receipt.applied = true;
@@ -398,10 +400,15 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
       const parent = await api.agent(ctx);
       const id = await api.commit(async (tx) => {
         const found = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
-        if (found) return found.id;
+        if (found) {
+          const saved = (await tx.doc(SubagentTitle, found.id)).title;
+          if (saved !== title) throw new Error("Subagent replay title mismatch");
+          return found.id;
+        }
         const child = await tx.createConversation({
           ownership: { kind: "task", taskId: api.taskId },
         });
+        if (title !== undefined) (await tx.doc(SubagentTitle, child.id)).title = title;
         await configure(tx, child.id, { tools: parent.tools.filter((tool) => tool.name !== subagent.name) });
         return child.id;
       }, ctx);
