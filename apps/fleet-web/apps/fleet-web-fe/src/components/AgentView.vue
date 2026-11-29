@@ -12,6 +12,8 @@ import {
   GitFork,
   MessageSquare,
   Pencil,
+  Archive,
+  ArchiveRestore,
 } from "@lucide/vue";
 import type { AgentSummary } from "@sdk/api";
 import { lineage } from "@sdk/models";
@@ -40,6 +42,8 @@ import {
   toggle,
   layout,
   ui,
+  archiveAgent,
+  unarchiveAgent,
 } from "../client/store";
 
 const chat = ref<HTMLElement>();
@@ -143,6 +147,24 @@ function renameAgent() {
   };
 }
 
+const isArchived = computed(() => !!detail.value?.archived);
+function archiveCurrent() {
+  const target = detail.value;
+  if (!target || !selected.value) return;
+  ui.dialog = {
+    kind: "prompt",
+    title: `Archive ${target.name}?`,
+    hint: "Stops all of its work, including subagents, and hides it from the tree. Nothing is deleted; unarchive restores it.",
+    submit: "Archive agent",
+    danger: true,
+    run: () => archiveAgent(selected.value!.deviceId, selected.value!.sessionId, selected.value!.agentId),
+  };
+}
+function unarchiveCurrent() {
+  if (!selected.value) return;
+  void attempt(() => unarchiveAgent(selected.value!.deviceId, selected.value!.sessionId, selected.value!.agentId));
+}
+
 watch(selected, () => {
   picker.value = false;
 });
@@ -226,6 +248,25 @@ watch(
               </button>
             </template>
           </nav>
+          <button
+            class="icon-button"
+            v-if="isArchived"
+            aria-label="Unarchive agent"
+            title="Unarchive agent (restores it to the tree; nothing was deleted)"
+            @click="unarchiveCurrent"
+          >
+            <ArchiveRestore :size="18" />
+          </button>
+          <button
+            class="icon-button"
+            v-else
+            aria-label="Archive agent"
+            title="Archive agent (stops its work, hides it, deletes nothing)"
+            :disabled="!current"
+            @click="archiveCurrent"
+          >
+            <Archive :size="18" />
+          </button>
           <button
             class="icon-button"
             aria-label="Rename agent"

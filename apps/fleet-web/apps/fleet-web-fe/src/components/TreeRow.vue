@@ -11,10 +11,11 @@ import {
   Plus,
   RefreshCw,
   Archive,
+  ArchiveRestore,
 } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
-import { ago } from "../client/store";
+import { ago, showArchived, archivedCount } from "../client/store";
 
 const props = defineProps<{
   node: TreeNode;
@@ -34,6 +35,9 @@ const background = computed(() =>
   session.value
     ? session.value.agents.reduce((n, a) => n + a.background, 0)
     : (agent.value?.background ?? 0),
+);
+const archivedN = computed(() =>
+  session.value && props.node.type === "session" ? archivedCount(props.node.deviceId, session.value.id) : 0,
 );
 const busy = computed(() => session.value?.busy || agent.value?.busy);
 const statusText = computed(() => {
@@ -127,6 +131,10 @@ const title = computed(() => {
       <FolderOpen class="ico" :size="16" />
       <b class="name">{{ label }}</b>
       <span class="path">…/{{ session.cwd.split("/").filter(Boolean).at(-1) }}</span>
+      <span v-if="showArchived && !hasChildren" class="meta">No archived agents</span>
+      <span v-else-if="!showArchived && archivedN" class="meta" :title="`${archivedN} archived agent(s); toggle Archived to see them`"
+        >⌫ {{ archivedN }} archived</span
+      >
       <i v-if="busy" class="dot work" title="Working" />
       <span v-if="background" class="bg-count" :title="`${background} background task(s)`"
         ><i class="dot bg" />{{ background }} bg</span
@@ -172,6 +180,15 @@ const title = computed(() => {
         ><i class="dot bg" />{{ background }}</span
       >
       <span class="acts" @click.stop>
+        <button
+          class="icon-button"
+          :disabled="!online"
+          :aria-label="`Archive agent ${label}`"
+          title="Archive agent (stops its work, hides it, deletes nothing)"
+          @click="emit('action', 'archive-agent')"
+        >
+          <Archive :size="16" />
+        </button>
         <button
           class="icon-button"
           :disabled="!online"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref } from "vue";
-import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X } from "@lucide/vue";
+import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import TreeRow from "./TreeRow.vue";
@@ -18,6 +18,11 @@ import {
   toggle,
   ui,
   panelKeys,
+  showArchived,
+  archivedCount,
+  archiveAgent,
+  unarchiveAgent,
+  displayTree,
 } from "../client/store";
 
 const manageOpen = ref(false);
@@ -271,7 +276,7 @@ const rows = computed(() => {
         walk(node.children, depth + 1, node.key);
     }
   };
-  walk(network.tree.value, 0);
+  walk(displayTree.value, 0);
   return out;
 });
 const focusKey = ref<string>();
@@ -351,6 +356,17 @@ async function action(node: TreeNode, name: string) {
       submit: "Save name",
       run: (value) => client.agent(node.sessionId, a.id).rename(value),
     };
+  else if (name === "archive-agent")
+    ui.dialog = {
+      kind: "prompt",
+      title: `Archive ${a.name}?`,
+      hint: `Stops all of its work, including subagents, and hides it from the tree on ${device.id}. Nothing is deleted; unarchive restores it.`,
+      submit: "Archive agent",
+      danger: true,
+      run: () => archiveAgent(device.id, node.sessionId, a.id),
+    };
+  else if (name === "unarchive-agent")
+    void attempt(() => unarchiveAgent(device.id, node.sessionId, a.id));
 }
 
 function move(delta: number) {
@@ -402,6 +418,16 @@ function keydown(e: KeyboardEvent) {
             >({{ network.devices.value.filter((d) => d.status === "online").length }} online)</span
           ></span
         >
+        <button
+          class="small"
+          type="button"
+          :aria-pressed="showArchived"
+          :title="showArchived ? 'Show active agents' : 'Show archived agents'"
+          @click="((showArchived = !showArchived), undefined)"
+        >
+          <ArchiveRestore v-if="showArchived" :size="14" aria-hidden="true" /><Archive v-else :size="14" aria-hidden="true" />
+          {{ showArchived ? "Active" : "Archived" }}
+        </button>
         <button
           aria-label="Manage devices"
           title="Manage devices"
