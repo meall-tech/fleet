@@ -455,7 +455,6 @@ watch(
           Context compaction failed: {{ agentState.compactionFailure.error }}
         </p>
         <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
-        <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
       </template>
     </div>
     <OperatorInputPanel
