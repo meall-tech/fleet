@@ -6,7 +6,7 @@ import type { JobDef } from "../../fleet-sdk/src/jobs.ts";
 import type { InstalledPack } from "../../fleet-sdk/src/packs.ts";
 import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "./operator-input.ts";
 import type { OperatorInputRequest } from "../../fleet-sdk/src/operator-input.ts";
-import { Panel, Picker, pickAgent, pickDevice, pickModel, pickSession, Prompt, secretPrompt } from "./pickers.ts";
+import { Panel, Picker, pickAgent, pickAgentRef, pickArchivedAgent, pickDevice, pickModel, pickSession, Prompt, secretPrompt } from "./pickers.ts";
 import { c } from "./theme.ts";
 import { reviewCommand } from "./pack-review.ts";
 
@@ -27,6 +27,8 @@ export const COMMANDS: SlashCommand[] = [
   { name: "compact", description: "summarize older context", argumentHint: "[instructions]" },
   { name: "reset", description: "start a fresh context", argumentHint: "[handoff note]" },
   { name: "name", description: "rename this agent", argumentHint: "<name>" },
+  { name: "archive", description: "archive an agent (stops its work, hides it, deletes nothing)", argumentHint: "[agent]" },
+  { name: "unarchive", description: "unarchive an agent from the archived list", argumentHint: "[agent]" },
   { name: "packs", description: "list or activate installed packs", argumentHint: "[enable|disable <pack-id>]" },
   { name: "extend", description: "list or toggle individual agent extensions", argumentHint: "[enable|disable <extension-name>]" },
   { name: "tools", description: "show available tools and access" },
@@ -212,6 +214,34 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         app.flash(`Agent renamed to ${arg}`);
       });
       break;
+    case "archive": {
+      if (!app.sessionId) return app.flash("Pick a session first (/sessions).", true), true;
+      await app.run(async () => {
+        const agents = await app.client.session(app.sessionId!).agents();
+        const ref = arg || (await pickAgentRef(app, "Archive which agent?", agents));
+        if (!ref) return;
+        const result = await app.client.agent(app.sessionId!, ref).archive();
+        app.archived.add(result.archived);
+        app.flash(`Agent #${result.archived} archived: its work was stopped and it is hidden. Nothing was deleted; /unarchive restores it.`);
+        if (app.agentId === result.archived) {
+          const remaining = await app.client.session(app.sessionId!).agents();
+          const fallback = remaining.find((a) => a.kind === "root") ?? remaining[0];
+          if (fallback) await app.attach(app.sessionId!, fallback.id);
+        }
+      });
+      break;
+    }
+    case "unarchive": {
+      if (!app.sessionId) return app.flash("Pick a session first (/sessions).", true), true;
+      if (arg) {
+        await app.run(async () => {
+          const result = await app.client.agent(app.sessionId!, arg).unarchive();
+          app.archived.delete(result.unarchived);
+          app.flash(`Agent #${result.unarchived} unarchived; its history and receipts are back.`);
+        });
+      } else await pickArchivedAgent(app, (id) => app.archived.delete(id));
+      break;
+    }
     case "packs": {
       const [action, ...parts] = arg.split(/\s+/).filter(Boolean);
       if (action && action !== "enable" && action !== "disable")

@@ -152,7 +152,14 @@ export function v1(store: Store) {
   );
 
   // ---------------------------------------------------------- agents
-  r.get("/sessions/:s/agents", route(async (_req, res) => res.json(await store.agents(L(res).row))));
+  r.get(
+    "/sessions/:s/agents",
+    route(async (req, res) => {
+      const filter = String(req.query.filter ?? (req.query.archived === "true" ? "archived" : "active"));
+      if (!"active,archived,all".split(",").includes(filter)) throw invalid("filter must be active, archived or all");
+      return res.json(await store.agents(L(res).row, filter as "active" | "archived" | "all"));
+    }),
+  );
   r.post(
     "/sessions/:s/agents",
     create,
@@ -168,6 +175,8 @@ export function v1(store: Store) {
     }),
   );
   r.get(`${a}/events`, route(async (req, res) => agentStream(store, L(res), req, res)));
+  r.post(`${a}/archive`, route(async (_req, res) => res.json(await store.archiveAgent(L(res).row, L(res).c))));
+  r.post(`${a}/unarchive`, route(async (_req, res) => res.json(await store.unarchiveAgent(L(res).row, L(res).c))));
   r.get(
     `${a}/entries`,
     route(async (req, res) => {
@@ -181,6 +190,7 @@ export function v1(store: Store) {
     `${a}/messages`,
     route(async (req, res) => {
       const { h, c } = L(res);
+      await store.assertAgentActive(L(res).row, c.id as number);
       const submission = await store.send(c, req.body ?? {});
       const waitMs = Number(req.body?.waitMs ?? 0) || 0;
       if (!waitMs) return res.status(202).json({ submissionId: submission.id, status: "queued" });
@@ -193,6 +203,7 @@ export function v1(store: Store) {
   r.post(
     `${a}/continue`,
     route(async (req, res) => {
+      await store.assertAgentActive(L(res).row, L(res).c.id as number);
       res.status(202).json(await store.continue(L(res).c, req.body?.requestId));
     }),
   );
@@ -202,14 +213,32 @@ export function v1(store: Store) {
     route(async (req, res) => res.json(await store.withdraw(L(res).h, L(res).c, int(req.params.submissionId, "submissionId")))),
   );
   r.post(`${a}/abort`, route(async (req, res) => res.json(await store.abort(L(res).c, req.body?.background === true))));
-  r.post(`${a}/fork`, create, route(async (req, res) => res.status(201).json(await store.fork(L(res).row, L(res).c, req.body ?? {}))));
+  r.post(`${a}/fork`, create, route(async (req, res) => {
+    await store.assertAgentActive(L(res).row, L(res).c.id as number);
+    res.status(201).json(await store.fork(L(res).row, L(res).c, req.body ?? {}));
+  }));
   r.get(`${a}/config`, route(async (_req, res) => res.json((await store.agentDetail(L(res).row, L(res).c)).config)));
-  r.patch(`${a}/config`, route(async (req, res) => res.json(await store.configure(L(res).row, L(res).c, req.body ?? {}))));
+  r.patch(`${a}/config`, route(async (req, res) => {
+    await store.assertAgentActive(L(res).row, L(res).c.id as number);
+    res.json(await store.configure(L(res).row, L(res).c, req.body ?? {}));
+  }));
   r.get(`${a}/extensions`, route(async (_req, res) => res.json(await store.extensionsOf(L(res).row, L(res).c))));
-  r.patch(`${a}/extensions`, route(async (req, res) => res.json(await store.setExtension(L(res).row, L(res).c, req.body ?? {}))));
-  r.patch(`${a}/packs/:pack`, route(async (req, res) => res.json(await store.setPack(L(res).row, L(res).c, param(req, "pack"), req.body?.enabled))));
-  r.post(`${a}/compact`, route(async (req, res) => res.json(await store.compact(L(res).c, req.body?.instructions))));
-  r.post(`${a}/reset`, route(async (req, res) => res.json(await store.reset(L(res).c, req.body?.note))));
+  r.patch(`${a}/extensions`, route(async (req, res) => {
+    await store.assertAgentActive(L(res).row, L(res).c.id as number);
+    res.json(await store.setExtension(L(res).row, L(res).c, req.body ?? {}));
+  }));
+  r.patch(`${a}/packs/:pack`, route(async (req, res) => {
+    await store.assertAgentActive(L(res).row, L(res).c.id as number);
+    res.json(await store.setPack(L(res).row, L(res).c, param(req, "pack"), req.body?.enabled));
+  }));
+  r.post(`${a}/compact`, route(async (req, res) => {
+    await store.assertAgentActive(L(res).row, L(res).c.id as number);
+    res.json(await store.compact(L(res).c, req.body?.instructions));
+  }));
+  r.post(`${a}/reset`, route(async (req, res) => {
+    await store.assertAgentActive(L(res).row, L(res).c.id as number);
+    res.json(await store.reset(L(res).c, req.body?.note));
+  }));
   r.get(
     `${a}/docs/:kind`,
     route(async (req, res) => {
@@ -217,7 +246,10 @@ export function v1(store: Store) {
       res.json({ kind, value: await store.agentDoc(L(res).h, L(res).c, kind) });
     }),
   );
-  r.post(`${a}/state`, route(async (req, res) => res.json(await store.updateState(L(res).c, req.body ?? {}))));
+  r.post(`${a}/state`, route(async (req, res) => {
+    await store.assertAgentActive(L(res).row, L(res).c.id as number);
+    res.json(await store.updateState(L(res).c, req.body ?? {}));
+  }));
   r.post(`${a}/artifacts`, create, route(async (req, res) => {
     const body = req.body ?? {};
     const key = req.get("idempotency-key");
@@ -226,6 +258,7 @@ export function v1(store: Store) {
     if (body.name !== undefined && typeof body.name !== "string") throw invalid("name must be a string");
     if (body.caption !== undefined && typeof body.caption !== "string") throw invalid("caption must be a string");
     const { row, c } = L(res);
+    await store.assertAgentActive(row, c.id as number);
     res.status(201).json(await store.publishArtifact({
       sessionId: row.id, agentId: String(c.id), path: body.path, name: body.name, caption: body.caption,
       receiptKey: `http-artifact:${key}`,
@@ -237,7 +270,10 @@ export function v1(store: Store) {
   r.post(
     `${a}/jobs`,
     create,
-    route(async (req, res) => res.status(201).json(await store.startJob(L(res).row, L(res).h, L(res).c, req.body ?? {}))),
+    route(async (req, res) => {
+      await store.assertAgentActive(L(res).row, L(res).c.id as number);
+      res.status(201).json(await store.startJob(L(res).row, L(res).h, L(res).c, req.body ?? {}));
+    }),
   );
   r.post(
     `${a}/jobs/:taskId/approval`,

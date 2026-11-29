@@ -1,9 +1,9 @@
 // App-wide state: one hub stream, the network, the selected agent and its session/device feeds,
 // plus the command helpers every component shares.
 import { computed, reactive, ref, shallowRef, watch } from "vue";
-import type { AgentDetail, ModelInfo, NetworkDevice, TaskNode } from "@sdk/api";
+import type { AgentDetail, AgentSummary, ModelInfo, NetworkDevice, TaskNode } from "@sdk/api";
 import { sumUsage } from "@sdk/transcript";
-import { lineage } from "@sdk/models";
+import { agentTree, lineage, type TreeNode } from "@sdk/models";
 import { HubStream } from "./stream";
 import { deviceClient, hub, message } from "./hub";
 import { useAgent, useDevice, useNetwork, useSession, type AgentTarget } from "./composables";
@@ -302,6 +302,82 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
 export function preset(text: string) {
   ui.composer = text;
   setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
+}
+
+// ------------------------------------------------------------------ archived agents
+
+/** Archived-only tree view. Nothing is deleted by archiving; unarchive restores everything. */
+export const showArchived = ref(false);
+const archivedLists = ref(new Map<string, AgentSummary[]>());
+export const archivedCount = (deviceId: string, sessionId: string) =>
+  archivedLists.value.get(`${deviceId}/${sessionId}`)?.length ?? 0;
+
+async function refreshArchived() {
+  const next = new Map<string, AgentSummary[]>();
+  for (const d of network.devices.value) {
+    if (d.status !== "online") continue;
+    const device = deviceClient(d.id);
+    for (const s of d.tree?.sessions ?? []) {
+      try {
+        next.set(`${d.id}/${s.id}`, await device.session(s.id).agents("archived"));
+      } catch {}
+    }
+  }
+  archivedLists.value = next;
+}
+
+watch(showArchived, () => void refreshArchived());
+// Keep archived counts and the archived view fresh; network frames carry only active agents.
+let lastArchivedRefresh = 0;
+watch(network.devices, () => {
+  if (Date.now() - lastArchivedRefresh < 10_000) return;
+  lastArchivedRefresh = Date.now();
+  void refreshArchived();
+});
+
+/** The tree as shown: either the live network or, archived-only, the archived agents per session. */
+export const displayTree = computed<TreeNode[]>(() => {
+  if (!showArchived.value) return network.tree.value;
+  return network.tree.value.map((device) =>
+    device.type !== "device" || device.status !== "online"
+      ? device
+      : {
+          ...device,
+          children: device.children.map((node) => {
+            if (node.type !== "session") return node;
+            const agents = archivedLists.value.get(`${node.deviceId}/${node.session.id}`) ?? [];
+            const next: Extract<TreeNode, { type: "session" }> = {
+              ...node,
+              children: agentTree(node.deviceId, { ...node.session, busy: agents.some((a) => a.busy), agents }, node.stale),
+            };
+            return next;
+          }),
+        },
+  );
+});
+
+/** Archive an agent: stop its work, hide it (and its subagents) from the default lists. */
+export async function archiveAgent(deviceId: string, sessionId: string, agentId: number) {
+  await deviceClient(deviceId).agent(sessionId, agentId).archive();
+  if (
+    selected.value?.deviceId === deviceId &&
+    selected.value.sessionId === sessionId &&
+    (selected.value.agentId === agentId ||
+      lineage(sessionAgents.value, selected.value.agentId).some((a) => a.id === agentId))
+  ) {
+    const summary = await deviceClient(deviceId).session(sessionId).get();
+    const fallback = summary.agents.find((a) => a.kind === "root") ?? summary.agents[0];
+    if (fallback) select({ deviceId, sessionId, agentId: fallback.id });
+    else select(undefined);
+  }
+  void refreshArchived();
+  notify("Agent archived: its work was stopped and it is hidden. Nothing was deleted.");
+}
+
+export async function unarchiveAgent(deviceId: string, sessionId: string, agentId: number) {
+  await deviceClient(deviceId).agent(sessionId, agentId).unarchive();
+  void refreshArchived();
+  notify("Agent unarchived; its history and receipts are back.");
 }
 
 // ------------------------------------------------------------------ formatting

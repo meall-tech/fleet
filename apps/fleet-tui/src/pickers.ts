@@ -10,6 +10,7 @@ import {
   type Focusable,
   type SelectItem,
 } from "@earendil-works/pi-tui";
+import type { AgentSummary } from "../../fleet-sdk/src/api.ts";
 import { agentTree, type TreeNode } from "../../fleet-sdk/src/models.ts";
 import type { App } from "./app.ts";
 import { c, selectTheme } from "./theme.ts";
@@ -261,13 +262,76 @@ export function pickAgent(app: App) {
     }
   };
   walk(agentTree(app.device.id, summary, false), 0);
+  if (!rows.length) rows.push({ value: "", label: "No active agents", description: "Use /unarchive to restore archived ones" });
+  else rows.push({ value: "…archived", label: "⌫ Archived agents…", description: "Browse hidden agents and unarchive them" });
   const picker = new Picker(`Agents in ${summary.name}`, rows, (item) => {
     app.closeOverlay();
+    if (item.value === "…archived") return void pickArchivedAgent(app);
+    if (item.value === "") return;
     void app.attach(summary.id, Number(item.value));
   }, () => app.closeOverlay());
   const index = rows.findIndex((r) => r.value === String(app.agentId));
   if (index >= 0) picker.list.setSelectedIndex(index);
   app.overlay(picker);
+}
+
+/** Archived-only agent view: pick an archived agent to unarchive it (nothing is deleted by archiving). */
+export async function pickArchivedAgent(app: App, onUnarchived?: (agentId: number) => void) {
+  if (!app.sessionId) return app.flash("Pick a session first (/sessions).", true);
+  let archived: AgentSummary[];
+  try {
+    archived = (await app.client.session(app.sessionId).agents("archived")).sort((a, b) => a.id - b.id);
+  } catch (e) {
+    return app.flash((e as Error).message, true);
+  }
+  if (!archived.length) return app.flash("No archived agents in this session.");
+  app.overlay(
+    new Picker(
+      `Archived agents in ${(app.sessionSummary()?.name ?? "session")} → enter to unarchive`,
+      archived.map((a) => ({
+        value: String(a.id),
+        label: `${a.kind === "fork" ? "⑂" : a.kind === "subagent" ? "↳" : "◆"} ${a.name}${a.hiddenByCascade ? "  (hidden by archived parent)" : ""}`,
+        description: [a.archived ? "archived" : "cascade", a.kind, a.background ? `${a.background} bg` : ""].filter(Boolean).join(" │ "),
+      })),
+      (item) => {
+        app.closeOverlay();
+        void app.run(async () => {
+          const result = await app.client.agent(app.sessionId!, Number(item.value)).unarchive();
+          app.flash(`Agent #${result.unarchived} unarchived; its history and receipts are back.`);
+          onUnarchived?.(result.unarchived);
+        });
+      },
+      () => app.closeOverlay(),
+    ),
+  );
+}
+
+/** Pick any agent of the session (active or, with a filter, archived) and return its ref. */
+export async function pickAgentRef(app: App, title: string, agents: AgentSummary[]): Promise<string | undefined> {
+  if (!agents.length) {
+    app.flash("No agents to choose from.");
+    return undefined;
+  }
+  return new Promise((done) => {
+    app.overlay(
+      new Picker(
+        title,
+        agents.map((a) => ({
+          value: String(a.id),
+          label: `${a.kind === "fork" ? "⑂" : a.kind === "subagent" ? "↳" : "◆"} ${a.name}${a.busy ? " ●" : ""}`,
+          description: [a.kind === "fork" ? `fork @ #${a.forkedAt}` : a.kind, a.background ? `${a.background} bg` : ""].filter(Boolean).join(" │ "),
+        })),
+        (item) => {
+          app.closeOverlay();
+          done(item.value);
+        },
+        () => {
+          app.closeOverlay();
+          done(undefined);
+        },
+      ),
+    );
+  });
 }
 
 export function pickDevice(app: App) {

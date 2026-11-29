@@ -34,6 +34,10 @@ Standalone hub options `--host` and `--port` override `FLEET_HUB_HOST` and `FLEE
 
 Device and agent streams update the view while it is open. An unavailable device can retain its last-known tree; that is not proof that work is still running or stopped.
 
+## Archive agents
+
+Agent rows in the tree and the AgentView header offer **Archive agent** with a confirm dialog: it stops the agent's work (including owned subagents) and hides it from the tree, without deleting anything. An **Archived** toggle in the sidebar shows an archived-only view where agents can be unarchived; history, receipts and artifacts return unchanged. Session rows show how many agents are archived.
+
 ## Operator input requests
 
 Pending requests for the selected session appear above the composer, including requests from subagents. Reply or cancel each request in place. Secret replies use a password field with browser autocomplete disabled; clear or leave the session when finished, especially on shared devices. Supported Fleet CLI integrations and explicitly instrumented adapters can request regular, secret, or choice input; arbitrary terminal applications are not prompt-aware by default.

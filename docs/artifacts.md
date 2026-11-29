@@ -75,6 +75,8 @@ Artifacts survive core restart, context reset and compaction. A fork inherits re
 
 Session archival retains artifact storage with the archived session data. Archived sessions are not made publicly accessible. There is no automatic expiry that silently breaks published conversation references.
 
+Agent-level archiving is purely a visibility change: an archived agent (and the subagents it owns, hidden by cascade) keeps its transcript, tool results, receipts and published artifacts, and they are fully accessible again after unarchive.
+
 The connection token is still device-wide authority. Conversation checks prevent accidental cross-context references; they are not a separate per-user authorization system for someone who already holds the core token.
 
 ## HTTP and SDK access

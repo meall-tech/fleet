@@ -83,6 +83,8 @@ Commands are case-sensitive. Unknown slash-prefixed text goes to the agent as or
 | `/fork [entryId] [name]` | Fork at numeric entry ID; defaults to latest assistant reply |
 | `/thinking <level>` | Set `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` |
 | `/name <name>` | Rename current agent |
+| `/archive [agent]` | Archive an agent (ref or picker): stops its work, hides it and any owned subagents, deletes nothing |
+| `/unarchive [agent]` | Unarchive from the archived list; history and receipts return unchanged |
 | `/readonly [on|off|toggle]` | Inspect/change read-only mode |
 | `/max-turns [number\|off]` | Inspect/set the tool-round limit for each run, or clear it |
 

@@ -259,6 +259,8 @@ const target = await host.sessions.resolve(started.session.id, context);
 
 `key` is pack-local and survives restarts. Same-key retries return the same session and first submission. A different specification needs a different key; an archived session is not silently recreated. Omitting `model` uses the core default at creation, not the active browser selection.
 
+Agent-level archiving does not change pack spawn keys: an archived pack **session** is still refused on recreate, while archiving an individual agent or task-owned subagent hides it from lists and operators only. Its history and receipts stay intact, it remains resolvable read-only, and unarchive restores it without replay impact.
+
 Only start sessions from admitted actions or task phases. Session construction loads packs again, so starting sessions from `register`, `session` or `ready` can recurse. New work is rejected when the pack is no longer admitting it.
 
 #### External writes and client actions
