@@ -365,8 +365,12 @@ async function action(node: TreeNode, name: string) {
       danger: true,
       run: () => archiveAgent(device.id, node.sessionId, a.id),
     };
-  else if (name === "unarchive-agent")
-    void attempt(() => unarchiveAgent(device.id, node.sessionId, a.id));
+  else if (name === "unarchive-agent") {
+    // A cascade-hidden subagent unarchives through its archived parent.
+    const target = a.hiddenByCascade ? (a.ownerAgentId ?? a.parentId) : a.id;
+    if (target === undefined) return;
+    void attempt(() => unarchiveAgent(device.id, node.sessionId, target));
+  }
 }
 
 function move(delta: number) {

@@ -314,23 +314,25 @@ export const archivedCount = (deviceId: string, sessionId: string) =>
 
 async function refreshArchived() {
   const next = new Map<string, AgentSummary[]>();
-  if (showArchived.value)
-    for (const d of network.devices.value) {
-      if (d.status !== "online") continue;
-      const device = deviceClient(d.id);
-      for (const s of d.tree?.sessions ?? []) {
-        try {
-          next.set(`${d.id}/${s.id}`, await device.session(s.id).agents("archived"));
-        } catch {}
-      }
+  for (const d of network.devices.value) {
+    if (d.status !== "online") continue;
+    const device = deviceClient(d.id);
+    for (const s of d.tree?.sessions ?? []) {
+      try {
+        next.set(`${d.id}/${s.id}`, await device.session(s.id).agents("archived"));
+      } catch {}
     }
+  }
   archivedLists.value = next;
 }
 
 watch(showArchived, () => void refreshArchived());
-// Keep the archived view fresh while it is open; network frames carry only active agents.
+// Keep archived counts and the archived view fresh; network frames carry only active agents.
+let lastArchivedRefresh = 0;
 watch(network.devices, () => {
-  if (showArchived.value) void refreshArchived();
+  if (Date.now() - lastArchivedRefresh < 10_000) return;
+  lastArchivedRefresh = Date.now();
+  void refreshArchived();
 });
 
 /** The tree as shown: either the live network or, archived-only, the archived agents per session. */

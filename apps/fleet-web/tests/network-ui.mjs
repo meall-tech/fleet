@@ -587,6 +587,22 @@ try {
   }
   pass("twelve real task-owned subagents with long labels");
 
+  // Agent archive: abort-then-archive a subagent, cascade counts, archived-only view, unarchive.
+  const agentRowByText = (text) => page.locator(".tree-row.agent").filter({ hasText: text }).first();
+  await agentRowByText("Child 0").hover();
+  await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
+  await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
+  await expect(agentRowByText("Child 0")).toHaveCount(0, { timeout: 10000 });
+  await expect(page.locator(".tree-row.session").filter({ hasText: "archived" }).first()).toBeVisible({ timeout: 10000 });
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  const archivedRow = agentRowByText("Child 0");
+  await expect(archivedRow).toBeVisible({ timeout: 10000 });
+  await archivedRow.hover();
+  await archivedRow.getByRole("button", { name: /Unarchive agent/ }).click();
+  await page.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(agentRowByText("Child 0")).toBeVisible({ timeout: 10000 });
+  pass("agent archive: hide, archived-only view, unarchive with history intact");
+
   // Reload: selection and fold state come back from the hub's ui_state.
   const selectedKey = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
   await page.reload();

@@ -71,11 +71,12 @@ const title = computed(() => {
     return `${device.value.name} · ${device.value.url}${device.value.error ? `\n${device.value.error}` : ""}`;
   if (session.value) return `${session.value.name}\n${session.value.cwd}`;
   const a = agent.value!;
-  return a.kind === "fork"
+  const archivedSuffix = a.hiddenByCascade ? "\nHidden because its parent agent is archived" : a.archived ? "\nArchived; nothing was deleted" : "";
+  return ((a.kind === "fork"
     ? `Fork of agent #${a.parentId} at entry #${a.forkedAt}`
     : a.kind === "subagent"
       ? `Subagent owned by agent #${a.ownerAgentId}`
-      : "Root agent";
+      : "Root agent") + archivedSuffix);
 });
 </script>
 
@@ -181,6 +182,17 @@ const title = computed(() => {
       >
       <span class="acts" @click.stop>
         <button
+          v-if="agent.archived || agent.hiddenByCascade"
+          class="icon-button"
+          :disabled="!online"
+          :aria-label="`Unarchive agent ${label}`"
+          :title="agent.hiddenByCascade ? 'Unarchive the archived parent agent' : 'Unarchive agent (nothing was deleted)'"
+          @click="emit('action', 'unarchive-agent')"
+        >
+          <ArchiveRestore :size="16" />
+        </button>
+        <button
+          v-else
           class="icon-button"
           :disabled="!online"
           :aria-label="`Archive agent ${label}`"
