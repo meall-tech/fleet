@@ -52,6 +52,8 @@ export class App {
   readonly session = new SessionModel();
   sessionId?: string;
   agentId?: number;
+  /** Agents archived from this TUI, for the breadcrumb marker until the lists refresh. */
+  readonly archived = new Set<number>();
   handle?: AgentHandle;
   private header = new Line("");
   private artifacts = new ArtifactCache(() => this.tui.requestRender());
@@ -425,7 +427,7 @@ export class App {
           )
           .join(c.muted(" › "))
       : this.agentId !== undefined
-        ? label("agent", `#${this.agentId}`)
+        ? label("agent", `#${this.agentId}`) + (this.archived.has(this.agentId) ? c.err(" ⌫ archived") : "")
         : "";
     const session = this.sessions.find((x) => x.id === this.sessionId);
     this.header.text = " " + (
