@@ -561,6 +561,12 @@ test("agent archive: hide, cascade to subagents, unarchive, rename precedence, r
     const db = new DatabaseSync(store.catalogPath);
     assert.equal((db.prepare("SELECT count(*) as n FROM agent_archive WHERE sessionId=?").get(reopened.id) as { n: number }).n, 0);
     db.close();
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
 test("background run_durable_job defaults to one queued completion follow-up turn", async () => {
   const t = await tempStore();
   let store = await t.open();
@@ -604,6 +610,11 @@ test("archiving an agent aborts its running work first (abort-then-archive)", as
     // A fresh submission is refused with the archived fault until unarchive.
     await assert.rejects(() => store.assertAgentActive(main.row, 1), (e: Error & { code?: string }) => e.code === "archived");
     await store.unarchiveAgent(main.row, main.c);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
 test("wake_on_completion: false opts out of the completion follow-up", async () => {
   const t = await tempStore();
   let store = await t.open();
