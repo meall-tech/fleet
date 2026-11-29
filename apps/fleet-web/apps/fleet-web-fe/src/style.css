@@ -905,6 +905,27 @@ svg {
   scrollbar-color: inherit;
   scroll-behavior: smooth;
 }
+.jump-latest {
+  position: sticky;
+  bottom: 12px;
+  margin-left: auto;
+  margin-right: clamp(24px, 5vw, 88px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 5;
+  background: #2a3134;
+  color: #e8ecec;
+  border: 1px solid #3d4448;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+.jump-latest:hover {
+  background: #33393c;
+}
 .chat-empty {
   display: flex;
   flex-direction: column;

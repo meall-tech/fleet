@@ -51,6 +51,8 @@ const lineageNav = ref<HTMLElement>();
 const picker = ref(false);
 const continuing = ref(false);
 const items = computed(() => agentState.value.items);
+/** True while the reader stays near the bottom; scrolled-up reading pauses auto-scroll. */
+const pinned = ref(true);
 const liveItem = computed(() => items.value.some((i) => i.kind === "assistant" && i.streaming));
 const runningTool = computed(() =>
   items.value.some(
@@ -170,21 +172,62 @@ watch(selected, () => {
 });
 
 // Follow the bottom of the transcript unless the reader scrolled up.
-let pinned = true;
+function updatePinned() {
+  const el = chat.value;
+  if (!el) return;
+  pinned.value = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+}
+
+/** Scroll to the bottom now, and again whenever late layout (images, pack renderers) grows it. */
+function settleToBottom(el: HTMLElement, settleMs = 2000) {
+  const scrollTop = () => el.scrollTo({ top: el.scrollHeight, behavior: "instant" });
+  scrollTop();
+  const deadline = performance.now() + settleMs;
+  let last = -1;
+  const step = () => {
+    if (performance.now() >= deadline) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight > 120) return; // reader scrolled away
+    if (el.scrollHeight !== last) {
+      last = el.scrollHeight;
+      scrollTop();
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function jumpToLatest() {
+  const el = chat.value;
+  if (!el) return;
+  pinned.value = true;
+  settleToBottom(el);
+}
+
 watch(
   agent.version,
   () => {
     const el = chat.value;
-    pinned = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    pinned.value = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120;
   },
   { flush: "pre" },
 );
 watch(agent.version, () => {
-  if (pinned)
+  if (pinned.value)
     void nextTick(() =>
       chat.value?.scrollTo({ top: chat.value.scrollHeight, behavior: "instant" }),
     );
 });
+// A fresh snapshot (initial load, reconnect re-snapshot, conversation switch) always lands at
+// the bottom: the pin heuristic cannot distinguish a fresh load at the top from reading history.
+// Registered after the pin watchers so its forced jump wins their stale pre-flush measurement.
+watch(
+  () => (agentState.value.ready ? agentState.value.snapshotEpoch : 0),
+  (epoch, was) => {
+    if (!agentState.value.ready || (epoch === was && was !== 0)) return;
+    pinned.value = true;
+    void nextTick(() => chat.value && settleToBottom(chat.value));
+  },
+);
 watch(
   () => activeLineage.value.length,
   () =>
@@ -332,7 +375,7 @@ watch(
         </template>
       </div>
     </header>
-    <div ref="chat" class="chat-scroll" data-testid="chat">
+    <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">
       <div v-if="!agentState.ready" class="chat-empty">
         <Activity :size="30" />
         <h2 v-if="agent.status.value === 'fault'">This agent is unavailable.</h2>
@@ -341,6 +384,16 @@ watch(
         <p v-else>The agent keeps working on {{ device?.id }} while this view connects.</p>
       </div>
       <template v-else>
+        <button
+          v-if="!pinned && items.length"
+          class="jump-latest"
+          data-testid="jump-latest"
+          aria-label="Jump to latest"
+          title="Jump to latest"
+          @click="jumpToLatest"
+        >
+          <ChevronDown :size="16" aria-hidden="true" /><span>Jump to latest</span>
+        </button>
         <div v-if="!items.length" class="chat-empty">
           <div class="agent-orb"><img src="/icons/meall-mark.svg" alt="MeAll Fleet" /><i /></div>
           <span class="eyebrow">YOUR FLEET AGENT IS READY</span>
@@ -401,6 +454,7 @@ watch(
         <p v-if="agentState.compactionFailure" class="message-error" role="alert">
           Context compaction failed: {{ agentState.compactionFailure.error }}
         </p>
+        <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
         <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
       </template>
     </div>

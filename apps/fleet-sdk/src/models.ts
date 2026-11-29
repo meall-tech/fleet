@@ -57,6 +57,8 @@ export interface AgentViewState {
   docs: Record<string, unknown>;
   /** Set once the first snapshot arrives. */
   ready: boolean;
+  /** Bumped on every fresh snapshot frame (initial load, reconnect, conversation switch). */
+  snapshotEpoch: number;
 }
 
 const emptyAgentState = (): AgentViewState => ({
@@ -73,6 +75,7 @@ const emptyAgentState = (): AgentViewState => ({
   notices: [],
   docs: {},
   ready: false,
+  snapshotEpoch: 0,
 });
 
 function setPath(target: Record<string | number, unknown>, path: readonly (string | number)[], delta: string) {
@@ -209,6 +212,7 @@ export class AgentModel extends Emitter {
     this.state.compactionFailure = snapshot.compactionFailure;
     this.state.compactions = snapshot.compactions.map((c) => c.taskId);
     this.state.ready = true;
+    this.state.snapshotEpoch++;
   }
 
   /** Store a committed entry. Resets (sent as message_end) and compactions start a new context head. */
