@@ -111,6 +111,19 @@ const usageRows = computed(() => [
 ]);
 const background = computed(() => tasks.value.filter((t) => t.background).length);
 
+function navigateTabs(event: KeyboardEvent) {
+  const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+  if (!keys.includes(event.key)) return;
+  const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const index = buttons.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[next]?.click();
+  buttons[next]?.focus();
+  buttons[next]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 function configure(
   patch: Parameters<NonNullable<typeof agentHandle.value>["configure"]>[0],
   done?: string,
@@ -233,7 +246,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
       </button>
     </div>
     <template v-else>
-      <div class="inspector-tabs" role="tablist" aria-label="Session details">
+      <div class="inspector-tabs" role="tablist" aria-label="Session details" @keydown="navigateTabs">
         <button
           v-for="t in tabs"
           :id="`inspector-tab-${t.id}`"
@@ -242,6 +255,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           :aria-label="t.label"
           aria-controls="inspector-panel"
           :aria-selected="ui.tab === t.id"
+          :tabindex="ui.tab === t.id ? 0 : -1"
           :class="{ active: ui.tab === t.id }"
           @click="ui.tab = t.id"
         >

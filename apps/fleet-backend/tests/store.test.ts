@@ -431,7 +431,7 @@ test("owned subagents retain core after Safety is disabled and survive recovery"
     await store.setPack(main.row, main.c, "fleet-agent-safety", true);
     await store.setPack(main.row, main.c, "fleet-agent-safety", false);
     installFaux(store.models).setResponses([
-      fauxAssistantMessage(fauxToolCall("subagent", { task: "Inspect core capabilities." }), { stopReason: "toolUse" }),
+      fauxAssistantMessage(fauxToolCall("subagent", { task: "Inspect core capabilities.", title: " <Core worker> " }), { stopReason: "toolUse" }),
       fauxAssistantMessage("Child complete."),
       fauxAssistantMessage("Delegation complete."),
     ]);
@@ -439,6 +439,8 @@ test("owned subagents retain core after Safety is disabled and survive recovery"
     assert.equal((await store.settled(main.h, submission.id as number, 15000)).status, "done");
     const child = (await store.agents(main.row)).find((agent) => agent.kind === "subagent");
     assert.ok(child);
+    assert.equal(child.name, "<Core worker>");
+    store.setAgentName(main.row, child.id, "Operator name");
     let resolved = await store.resolveAgent(session.id, String(child.id));
     let detail = await store.agentDetail(main.row, resolved.c);
     assert.deepEqual(detail.extensions, ["coding-tools"]);
@@ -448,6 +450,7 @@ test("owned subagents retain core after Safety is disabled and survive recovery"
     await store.close();
     store = await t.open();
     main = await store.resolveAgent(session.id, "main");
+    assert.equal((await store.agents(main.row)).find(a => a.id === child.id)?.name, "Operator name");
     resolved = await store.resolveAgent(session.id, String(child.id));
     detail = await store.agentDetail(main.row, resolved.c);
     assert.deepEqual(detail.extensions, ["coding-tools"]);
@@ -468,7 +471,7 @@ for (const kind of ["subagent", "job"] as const) {
       let main = await store.resolveAgent(session.id, "main");
       installFaux(store.models).setResponses([
         fauxAssistantMessage(kind === "subagent"
-          ? fauxToolCall("subagent", { task: "Inspect workspace", wake_on_completion: true })
+          ? fauxToolCall("subagent", { task: "Inspect workspace", title: "Background worker", wake_on_completion: true })
           : fauxToolCall("run_durable_job", { job: "workspace-snapshot", wake_on_completion: true }), { stopReason: "toolUse" }),
         fauxAssistantMessage("Work in progress or worker complete."),
         fauxAssistantMessage("Work in progress or worker complete."),
@@ -479,6 +482,7 @@ for (const kind of ["subagent", "job"] as const) {
       const inputs = async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.user" && JSON.stringify(e).includes("Fleet completion follow-up"));
       await until(async () => (await inputs()).length === 1);
       await until(async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.assistant").length >= 3);
+      if (kind === "subagent") assert.ok((await store.agents(main.row)).some(a => a.name === "Background worker"));
       assert.match(JSON.stringify(await inputs()), kind === "job" ? /check_durable_job/ : /conversationId/);
       await store.close();
       store = await t.open();
@@ -490,3 +494,175 @@ for (const kind of ["subagent", "job"] as const) {
     }
   });
 }
+
+test("agent archive: hide, cascade to subagents, unarchive, rename precedence, restart persistence", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Archive", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    store.setAgentName(main.row, 1, "Lead");
+    // One fork and one task-owned subagent under the main agent.
+    await store.updateState(main.c, { increment: true });
+    const entry = (await store.activeEntries(main.c)).at(-1)!;
+    const fork = await store.fork(main.row, main.c, { entryId: entry.id, name: "branch" });
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("subagent", { task: "Inspect workspace.", title: "Worker" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Child complete."),
+      fauxAssistantMessage("Delegation complete."),
+    ]);
+    const sent = await store.send(main.c, { content: "Delegate this inspection.", requestId: "archive-child" });
+    assert.equal((await store.settled(main.h, sent.id as number, 20000)).status, "done");
+    const child = (await store.agents(main.row, "all")).find((agent) => agent.kind === "subagent");
+    assert.ok(child, "subagent exists");
+
+    // Archive the main agent: nothing is deleted, but it and everything it owns hide from the default list.
+    const dbPath = session.dbPath;
+    assert.deepEqual(await store.archiveAgent(main.row, main.c), { archived: 1 });
+    assert.ok(existsSync(dbPath), "session database stays on disk");
+    assert.deepEqual((await store.agents(main.row)).map((a) => a.id), []);
+    const archived = await store.agents(main.row, "archived");
+    const byId = (a: { id: number }, b: { id: number }) => a.id - b.id;
+    assert.deepEqual(archived.sort(byId).map((a) => [a.id, a.name, a.archived, a.hiddenByCascade]), [
+      [1, "Lead", true, undefined],
+      [fork.id, "branch", undefined, true],
+      [child.id, "Worker", undefined, true],
+    ]);
+
+    // Archived agents stay resolvable read-only, by id and by operator-assigned name...
+    assert.equal((await store.resolveAgent(session.id, "lead")).c.id, 1);
+    assert.equal((await store.resolveAgent(session.id, String(child.id))).c.id, child.id);
+    // ...but cannot start new work until unarchived.
+    await assert.rejects(() => store.assertAgentActive(main.row, 1), (e: Error & { code?: string }) => e.code === "archived");
+    await assert.rejects(() => store.assertAgentActive(main.row, child.id), (e: Error & { code?: string }) => e.code === "archived");
+    // Renaming an archived agent keeps operator precedence for the later unarchive.
+    store.setAgentName(main.row, 1, "Lead Renamed");
+
+    // Unarchive restores the agent and its cascade-hidden children with full history.
+    assert.deepEqual(await store.unarchiveAgent(main.row, main.c), { unarchived: 1 });
+    const restored = await store.agents(main.row);
+    assert.deepEqual(restored.map((a) => a.id).sort((a, b) => a - b), [1, fork.id, child.id].sort((a, b) => a - b));
+    assert.ok(restored.every((a) => !a.archived && !a.hiddenByCascade));
+    assert.equal(restored.find((a) => a.id === 1)!.name, "Lead Renamed");
+    assert.ok((await store.activeEntries(main.c)).length > 0, "history survives archiving");
+
+    // Archive state persists across a store restart; rename precedence survives too.
+    await store.archiveAgent(main.row, main.c);
+    await store.close();
+    store = await t.open();
+    const reopened = store.resolveSession("archive");
+    assert.deepEqual((await store.agents(reopened)).map((a) => a.id), []);
+    assert.equal((await store.agents(reopened, "archived")).find((a) => a.id === 1)!.name, "Lead Renamed");
+    await store.unarchiveAgent(reopened, (await store.resolveAgent(reopened.id, "1")).c);
+
+    // Session archiving is the superset: it clears per-agent archive rows with the session.
+    await store.archiveAgent(reopened, (await store.resolveAgent(reopened.id, "1")).c);
+    await store.archive(reopened);
+    const db = new DatabaseSync(store.catalogPath);
+    assert.equal((db.prepare("SELECT count(*) as n FROM agent_archive WHERE sessionId=?").get(reopened.id) as { n: number }).n, 0);
+    db.close();
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("background run_durable_job defaults to one queued completion follow-up turn", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Default wake", cwd: t.work, model: faux });
+    let main = await store.resolveAgent(session.id, "main");
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("run_durable_job", { job: "workspace-snapshot" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Work in progress or worker complete."),
+      fauxAssistantMessage("Work in progress or worker complete."),
+      fauxAssistantMessage("Default wake reacted to completion."),
+    ]);
+    const initial = await store.send(main.c, { content: "Run workspace-snapshot and react when it settles.", requestId: "default-wake" });
+    assert.equal((await store.settled(main.h, initial.id as number, 15000)).status, "done");
+    const followUps = async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.user" && JSON.stringify(e).includes("Fleet completion follow-up"));
+    await until(async () => (await followUps()).length === 1, 15000, "default follow-up");
+    await until(async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.assistant").length >= 3, 15000, "wake turn");
+    // Crash recovery: the replayed run does not queue a second follow-up.
+    await store.close();
+    store = await t.open();
+    main = await store.resolveAgent(session.id, "main");
+    assert.equal((await followUps()).length, 1);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("archiving an agent aborts its running work first (abort-then-archive)", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const session = await store.create({ name: "Abort archive", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    const sent = await store.send(main.c, { content: "!sleep 2; echo finished", requestId: "slow-archive" });
+    await store.archiveAgent(main.row, main.c);
+    const settled = await store.settled(main.h, sent.id as number, 20000);
+    assert.notEqual(settled.status, "pending", "the running submission was aborted, not left running");
+    assert.equal((await store.agents(main.row)).length, 0);
+    assert.equal((await store.agents(main.row, "archived")).find((a) => a.id === 1)?.archived, true);
+    // A fresh submission is refused with the archived fault until unarchive.
+    await assert.rejects(() => store.assertAgentActive(main.row, 1), (e: Error & { code?: string }) => e.code === "archived");
+    await store.unarchiveAgent(main.row, main.c);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+test("wake_on_completion: false opts out of the completion follow-up", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Wake opt-out", cwd: t.work, model: faux });
+    let main = await store.resolveAgent(session.id, "main");
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("run_durable_job", { job: "workspace-snapshot", wake_on_completion: false }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Run started in the background."),
+    ]);
+    const initial = await store.send(main.c, { content: "Run workspace-snapshot without waking me.", requestId: "wake-off" });
+    assert.equal((await store.settled(main.h, initial.id as number, 15000)).status, "done");
+    const runs = await jobs(store, session.id);
+    const id = Object.values(runs.items).find(r => r.startedBy === "agent")?.id;
+    assert.ok(id);
+    await until(async () => (await jobs(store, session.id)).items[String(id!)]?.status === "completed", 15000, "run");
+    await store.close();
+    store = await t.open();
+    main = await store.resolveAgent(session.id, "main");
+    await main.h.waitForTask(id as never, ctx);
+    const followUps = (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.user" && JSON.stringify(e).includes("Fleet completion follow-up"));
+    assert.equal(followUps.length, 0, "opt-out queues no follow-up");
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("wait:true is synchronous and errors when combined with wake", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Wait exclusivity", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("run_durable_job", { job: "workspace-snapshot", wait: true }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Handled the wait error."),
+    ]);
+    const initial = await store.send(main.c, { content: "Run workspace-snapshot synchronously.", requestId: "wait-wake" });
+    assert.equal((await store.settled(main.h, initial.id as number, 15000)).status, "done");
+    const messages = (await store.entries(main.c, undefined, 100)).items.flatMap(e => e.model ?? []);
+    const result = messages.find((m: { role?: string; toolName?: string }) => m.role === "toolResult" && m.toolName === "run_durable_job");
+    assert.ok(result);
+    assert.equal((result as { isError?: boolean }).isError, true);
+    assert.match(JSON.stringify(result), /wake_on_completion requires a background job \(wait must be false\)/);
+    assert.equal(Object.values((await jobs(store, session.id)).items).filter(r => r.startedBy === "agent").length, 0, "no run was started");
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});

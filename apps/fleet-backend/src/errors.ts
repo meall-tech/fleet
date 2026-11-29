@@ -10,6 +10,7 @@ const STATUS: Record<ErrorCode, number> = {
   conflict: 409,
   ambiguous: 409,
   unavailable: 503,
+  archived: 409,
   internal: 500,
   offline: 503,
 };

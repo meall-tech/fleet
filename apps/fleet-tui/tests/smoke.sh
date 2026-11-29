@@ -45,12 +45,53 @@ if [ "$TARGET" = "faux" ]; then
     FLEET_START_DIRS="$TMP/work" FLEET_DEVICE_NAME=faux-smoke node --import tsx src/main.ts --port "$PORT" --host 127.0.0.1 >"$TMP/backend.log" 2>&1) &
   BACKEND_PID=$!
   for _ in $(seq 1 100); do curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null && break; sleep 0.1; done
+  sleep 0.5
   (cd ../fleet-backend && npm run pack:proactive >/dev/null)
-  FLEET_SMOKE_URL="http://127.0.0.1:$PORT" FLEET_SMOKE_TOKEN="$TOKEN" npx tsx -e 'import { readFile } from "node:fs/promises"; import { DpiClient } from "../fleet-sdk/src/client.ts"; void (async () => { const client = new DpiClient(process.env.FLEET_SMOKE_URL!, process.env.FLEET_SMOKE_TOKEN!); await client.installPack(new Uint8Array(await readFile("../../dist/fleet-proactive-ops.zip"))); await client.activatePack("fleet-proactive-ops"); })();'
+  FLEET_TITLE_FIXTURE="$TMP/title-fixture.zip" FLEET_SMOKE_URL="http://127.0.0.1:$PORT" FLEET_SMOKE_TOKEN="$TOKEN" npx tsx -e 'import { readFile } from "node:fs/promises"; import { DpiClient } from "../fleet-sdk/src/client.ts"; void (async () => { const client = new DpiClient(process.env.FLEET_SMOKE_URL!, process.env.FLEET_SMOKE_TOKEN!); await client.installPack(new Uint8Array(await readFile("../../dist/fleet-proactive-ops.zip"))); await client.activatePack("fleet-proactive-ops"); })();'
+  (cd ../fleet-backend && npx tsx scripts/build-pack.ts tests/fixtures/subagent-title --out "$TMP/title-fixture.zip" >/dev/null)
+  FLEET_TITLE_FIXTURE="$TMP/title-fixture.zip" FLEET_SMOKE_URL="http://127.0.0.1:$PORT" FLEET_SMOKE_TOKEN="$TOKEN" npx tsx -e 'import { readFile } from "node:fs/promises"; import { DpiClient } from "../fleet-sdk/src/client.ts"; void (async () => { const c = new DpiClient(process.env.FLEET_SMOKE_URL!, process.env.FLEET_SMOKE_TOKEN!); await c.installPack(new Uint8Array(await readFile(process.env.FLEET_TITLE_FIXTURE!))); await c.activatePack("title-smoke-fixture"); })();'
   CONNECT="--url http://127.0.0.1:$PORT --token $TOKEN"
   tui "$CONNECT --new smoke --cwd $TMP/work/project"
   wait_for "● live" 20
   pass "connected to a faux device"
+
+  send "job: title-smoke wait"
+  wait_for "completed" 60
+  send "/agents"
+  wait_for "Reviewer title proof" 15
+  pass "real SDK subagent title appears in actual TUI agent picker"
+  tmux send-keys -t "$S" Down
+  sleep 0.5
+  tmux send-keys -t "$S" Enter
+  sleep 1
+  send "/name Operator reviewer"
+  wait_for "Agent renamed to Operator reviewer" 10
+  send "/agents"
+  wait_for "Operator reviewer" 10
+  tmux send-keys -t "$S" Escape
+  sleep 0.3
+  tmux send-keys -t "$S" C-c
+  sleep 1
+  REF=$(reattach_ref | sed "s/<token>/$TOKEN/")
+  tui "$REF"
+  wait_for "● live" 20
+  send "/agents"
+  wait_for "Operator reviewer" 10
+  pass "operator rename survives actual TUI reattach"
+  tmux send-keys -t "$S" Down
+  sleep 0.5
+  tmux send-keys -t "$S" Enter
+  sleep 1
+  screen | grep -q 'subagent ↳ Subagent #'
+  pass "untitled subagent fallback navigation"
+  send "/agents"
+  sleep 0.5
+  tmux send-keys -t "$S" Up Up
+  sleep 0.5
+  tmux send-keys -t "$S" Enter
+  sleep 1
+  screen | grep -q 'agent Main'
+  pass "root fallback navigation"
 
   send "/packs"
   wait_for "core active Fleet Proactive Ops" 10

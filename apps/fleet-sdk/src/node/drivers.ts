@@ -12,7 +12,7 @@ import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./conf
 import { NetworkRegistry } from "./registry.js";
 import { exeDev, q, remote, rsync, run, shPath, sleep } from "./ops.js";
 import { requireDockerBuildInputs } from "./docker-build.js";
-import { desktopSecretPath } from "./docker-device.js";
+import { desktopPasswordMount } from "./docker-device.js";
 
 export interface DriverContext {
   config: NetworkConfig;
@@ -557,8 +557,7 @@ const dockerDriver: Driver = {
         "--volume", `${dockerTuxeeStateVolume(d)}:/var/lib/tuxee`,
         "--volume", `${dockerTuxeeRootVolume(d)}:/root`,
         "--volume", `${dockerTuxeeInitVolume(d)}:/init`,
-        ...(ctx.desktopPasswordFile ? ["--mount", `type=bind,src=${ctx.desktopPasswordFile},dst=/run/fleet-desktop-password,readonly`,
-          "--env", "ROOT_PASSWORD_FILE=/run/fleet-desktop-password"] : []),
+        ...desktopPasswordMount(d.id, ctx.desktopPasswordFile),
         "--env", "FLEET_ENV_FILE=/var/lib/meall-fleet/backend.env", image,
       ], { timeoutMs: 60_000 });
       ctx.log(`up ${d.id}: Tuxee desktop http://127.0.0.1:${d.desktopPort}; Fleet API ${d.url}; persistent Fleet/workspace/Tuxee volumes`);
@@ -583,11 +582,8 @@ const dockerDriver: Driver = {
     const container = dockerName(d);
     const found = await run("docker", ["inspect", "--format", "{{ index .Config.Labels \"meall.fleet.device\" }}", container], { allowFail: true });
     if (found.code !== 0 || found.stdout.trim() !== d.id) throw Error(`${d.id}: no Fleet-managed Docker core exists to update`);
-    // CLI updates must reuse the hub-owned desktop secret when recreating containers.
-    const secret = desktopSecretPath(d.id);
-    const desktopPasswordFile = ctx.desktopPasswordFile ?? (existsSync(secret) ? secret : undefined);
     await run("docker", ["rm", "--force", container]);
-    await dockerDriver.up!(d, { ...ctx, desktopPasswordFile });
+    await dockerDriver.up!(d, ctx);
   },
   async restart(d, ctx) { await run("docker", ["restart", dockerName(d)]); ctx.log(`restart ${d.id}: done`); },
   async down(d, ctx) { await run("docker", ["stop", dockerName(d)]); ctx.log(`down ${d.id}: stopped; persistent volumes retained`); },

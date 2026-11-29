@@ -2,9 +2,10 @@
 // The selected agent's context window: how full it is, where automatic compaction starts in the background, and
 // where the next request waits for a summary. Both markers drag (or take arrow keys) and save the session's
 // thresholds, which pi-durable reads at its next request.
+import { used } from "../client/contextUsage";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { Info, X } from "@lucide/vue";
-import { compactionThresholds, defaultCompaction, type CompactionSettings, type WireAssistantMessage } from "@sdk/api";
+import { compactionThresholds, defaultCompaction, type CompactionSettings } from "@sdk/api";
 import { agentState, attempt, currentModel, sessionHandle, sessionSummary, ui } from "../client/store";
 
 const STEP = 512;
@@ -15,16 +16,6 @@ const k = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n 
 const window = computed(() => currentModel.value?.contextWindow ?? 0);
 
 /** The last reply's prompt plus output: what the next request starts from. */
-const used = computed(() => {
-  const entries = agentState.value.entries;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].kind !== "pi.assistant") continue;
-    const reply = entries[i].model?.find((m) => m.role === "assistant") as WireAssistantMessage | undefined;
-    const u = reply?.usage;
-    if (u) return u.totalTokens || u.input + u.output + u.cacheRead + u.cacheWrite;
-  }
-  return 0;
-});
 const compacting = computed(() => agentState.value.compactions.length > 0);
 
 // A saved value shows at once; the stream's session summary confirms it a moment later.

@@ -1,10 +1,21 @@
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fleetHome } from "./registry.js";
 import { run } from "./ops.js";
 import type { NetDevice } from "./config.js";
 
 export const desktopSecretPath = (id: string) => join(fleetHome(), "desktop-secrets", `${id}.password`);
 export const dockerContainer = (id: string) => `meall-fleet-${id}`;
+
+/** Reuse a hub-owned desktop secret whenever a managed Docker container is created again. */
+export function desktopPasswordMount(id: string, explicit?: string) {
+  const source = explicit ? resolve(explicit) : resolve(desktopSecretPath(id));
+  if (!explicit && !existsSync(source)) return [];
+  return [
+    "--mount", `type=bind,src=${source},dst=/run/fleet-desktop-password,readonly`,
+    "--env", "ROOT_PASSWORD_FILE=/run/fleet-desktop-password",
+  ];
+}
 
 export async function inspectDockerDevice(device: NetDevice) {
   const name = dockerContainer(device.id);

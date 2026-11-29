@@ -179,7 +179,7 @@ export async function sessionStream(store: Store, row: SessionRow, res: Response
   const tasksOf = (value: { tasks: Readonly<Record<string, unknown>> }) =>
     Object.values(value.tasks).map((t) => store.taskNode(t));
   let tasks = await store.labelTasks(h, tasksOf(watch.value));
-  sse.send({ type: "session", agents: await store.agents(row, tasks), tasks, usage: await store.usage(h) });
+  sse.send({ type: "session", agents: await store.agents(row, "active", tasks), tasks, usage: await store.usage(h) });
   watch.start(async (call) => {
     if (sse.closed || call.kind !== "value") return;
     tasks = await store.labelTasks(h, tasksOf(call.value));
@@ -188,7 +188,7 @@ export async function sessionStream(store: Store, row: SessionRow, res: Response
   });
   const push = coalesce(async () => {
     if (sse.closed || !store.opened.has(row.id)) return;
-    sse.sendIfChanged("agents", { type: "agents", agents: await store.agents(row, tasks) });
+    sse.sendIfChanged("agents", { type: "agents", agents: await store.agents(row, "active", tasks) });
     sse.sendIfChanged("usage", { type: "usage", usage: await store.usage(h) });
   }, 250);
   const observation = h.observeCommits({ advance: () => push(), end() {} });

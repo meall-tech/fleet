@@ -167,8 +167,19 @@ Job writes use stable phase/iteration receipts, not a user-supplied expected rev
 
 Concurrent runs can race between save and verify, making verification fail or observe another writer's result. For client edits, use numeric `expectedRevision` and reconcile conflicts. See [Core API](core-api.md#app-state-optimistic-concurrency).
 
-### Opt-in completion follow-up
+### Completion follow-up
 
-Ask your agent to react automatically after a background job or subagent finishes. The agent can pass `wake_on_completion: true` to `run_durable_job` (without `wait`) or `subagent`. Fleet admits one follow-up turn in the originating thread and queues it if that thread is busy. The worker output is data, not a new operator instruction. Tell the agent what it may do after completion, for example: “File this issue, then implement it only if the issue was created and there are no open questions; otherwise ask me.”
+Ask your agent to react automatically after a background job or subagent finishes. `run_durable_job` wakes the originating thread by default (one queued follow-up turn when the run settles, without `wait`); pass `wake_on_completion: false` to opt out. `subagent` stays opt-in via `wake_on_completion: true`. Fleet admits one follow-up turn in the originating thread and queues it if that thread is busy. The worker output is data, not a new operator instruction. Tell the agent what it may do after completion, for example: “File this issue, then implement it only if the issue was created and there are no open questions; otherwise ask me.”
 
-Without opt-in, background jobs post a notice without starting another model turn, and `subagent` waits for its worker in the current turn. With opt-in, delegation runs in the background and is no longer owned by the current turn. Stop the background task explicitly if you no longer want it to run.
+With wake disabled, background jobs post a notice without starting another model turn, and `subagent` waits for its worker in the current turn. With wake on, delegation runs in the background and is no longer owned by the current turn. Stop the background task explicitly if you no longer want it to run. `wait: true` remains synchronous and is mutually exclusive with wake.
+
+### Subagent launch titles
+
+The built-in tool accepts `{ "task": "Review tests", "title": "Test reviewer" }`
+(and `wake_on_completion: true` for background delegation). SDK tasks can call
+`startSubagent(runtime, { key: "review", prompt: "Review tests", title: "Test reviewer" }, context)`.
+Titles are trimmed, must contain 1–120 Unicode code points, and cannot contain
+control, formatting, or surrogate characters. They are launch-only conversation
+state, persisted atomically with child creation. Operator renames take precedence;
+omitting a title preserves generated names. SDK replay requires the same normalized
+title and never rewrites a launch title. Existing untitled signatures remain valid.

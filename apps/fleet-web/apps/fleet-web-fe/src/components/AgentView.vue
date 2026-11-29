@@ -12,14 +12,21 @@ import {
   GitFork,
   MessageSquare,
   Pencil,
+  Archive,
+  ArchiveRestore,
 } from "@lucide/vue";
 import type { AgentSummary } from "@sdk/api";
 import { lineage } from "@sdk/models";
 import TranscriptItem from "./TranscriptItem.vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import Composer from "./Composer.vue";
+import { used } from "../client/contextUsage";
 import OperatorInputPanel from "./OperatorInputPanel.vue";
 import {
+  detail,
+  inspectorExpanded, showInspector, icon,
+  currentModel,
+  usage,
   activeLineage,
   agent,
   agentHandle,
@@ -35,6 +42,8 @@ import {
   toggle,
   layout,
   ui,
+  archiveAgent,
+  unarchiveAgent,
 } from "../client/store";
 
 const chat = ref<HTMLElement>();
@@ -46,9 +55,14 @@ const liveItem = computed(() => items.value.some((i) => i.kind === "assistant" &
 const runningTool = computed(() =>
   items.value.some(
     (i) =>
-      (i.kind === "tool" && ["pending", "running", "sleeping", "waiting"].includes(i.call.status)) ||
+      (i.kind === "tool" &&
+        ["pending", "running", "sleeping", "waiting"].includes(i.call.status)) ||
       (i.kind === "assistant" &&
-        i.blocks.some((b) => b.type === "tool" && ["pending", "running", "sleeping", "waiting"].includes(b.call.status))),
+        i.blocks.some(
+          (b) =>
+            b.type === "tool" &&
+            ["pending", "running", "sleeping", "waiting"].includes(b.call.status),
+        )),
   ),
 );
 
@@ -91,8 +105,11 @@ async function continueRun() {
   const handle = agentHandle.value;
   if (!handle || continuing.value) return;
   continuing.value = true;
-  try { await attempt(() => handle.continue()); }
-  finally { continuing.value = false; }
+  try {
+    await attempt(() => handle.continue());
+  } finally {
+    continuing.value = false;
+  }
 }
 
 function fork(entryId: number) {
@@ -128,6 +145,24 @@ function renameAgent() {
     submit: "Save name",
     run: (name) => handle.rename(name),
   };
+}
+
+const isArchived = computed(() => !!detail.value?.archived);
+function archiveCurrent() {
+  const target = detail.value;
+  if (!target || !selected.value) return;
+  ui.dialog = {
+    kind: "prompt",
+    title: `Archive ${target.name}?`,
+    hint: "Stops all of its work, including subagents, and hides it from the tree. Nothing is deleted; unarchive restores it.",
+    submit: "Archive agent",
+    danger: true,
+    run: () => archiveAgent(selected.value!.deviceId, selected.value!.sessionId, selected.value!.agentId),
+  };
+}
+function unarchiveCurrent() {
+  if (!selected.value) return;
+  void attempt(() => unarchiveAgent(selected.value!.deviceId, selected.value!.sessionId, selected.value!.agentId));
 }
 
 watch(selected, () => {
@@ -213,6 +248,25 @@ watch(
               </button>
             </template>
           </nav>
+          <button
+            class="icon-button"
+            v-if="isArchived"
+            aria-label="Unarchive agent"
+            title="Unarchive agent (restores it to the tree; nothing was deleted)"
+            @click="unarchiveCurrent"
+          >
+            <ArchiveRestore :size="18" />
+          </button>
+          <button
+            class="icon-button"
+            v-else
+            aria-label="Archive agent"
+            title="Archive agent (stops its work, hides it, deletes nothing)"
+            :disabled="!current"
+            @click="archiveCurrent"
+          >
+            <Archive :size="18" />
+          </button>
           <button
             class="icon-button"
             aria-label="Rename agent"
@@ -326,14 +380,23 @@ watch(
           Retrying: {{ agentState.retry.error }}
         </p>
         <div v-if="agentState.runFailure" class="entry" role="status">
-          <p><strong>Run stopped: {{ agentState.runFailure.reason.replaceAll("_", " ") }}</strong></p>
-          <p v-if="agentState.runFailure.detail" class="message-error">{{ agentState.runFailure.detail }}</p>
+          <p>
+            <strong>Run stopped: {{ agentState.runFailure.reason.replaceAll("_", " ") }}</strong>
+          </p>
+          <p v-if="agentState.runFailure.detail" class="message-error">
+            {{ agentState.runFailure.detail }}
+          </p>
           <button
-            v-if="agentState.runFailure.reason !== 'nothing_to_answer' && device?.info?.capabilities?.includes('continue')"
+            v-if="
+              agentState.runFailure.reason !== 'nothing_to_answer' &&
+              device?.info?.capabilities?.includes('continue')
+            "
             class="secondary"
             :disabled="continuing || agentState.running"
             @click="continueRun"
-          >Continue without a new message</button>
+          >
+            Continue without a new message
+          </button>
         </div>
         <p v-if="agentState.compactionFailure" class="message-error" role="alert">
           Context compaction failed: {{ agentState.compactionFailure.error }}
@@ -346,6 +409,11 @@ watch(
       :session-id="selected?.sessionId"
       :supported="!!device?.info?.capabilities?.includes('operator-input')"
     />
-    <Composer />
+    <Composer>
+      <div v-if="!(inspectorExpanded && ui.tab === 'session')" class="mini-usage">
+        <button id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" />{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</button>
+        <button id="composer-model-shortcut" type="button" class="mini-model" :aria-label="`Choose model: ${currentModel?.name ?? 'Unavailable'}`" @click="showInspector('session'); ui.dialog = { kind: 'models' }"><img v-if="currentModel" :src="icon(currentModel.id)" alt=""/><span>{{ currentModel?.name ?? currentModel?.id ?? 'Model unavailable' }}</span><ChevronDown :size="14"/></button>
+      </div>
+    </Composer>
   </section>
 </template>

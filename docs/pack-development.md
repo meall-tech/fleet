@@ -259,6 +259,8 @@ const target = await host.sessions.resolve(started.session.id, context);
 
 `key` is pack-local and survives restarts. Same-key retries return the same session and first submission. A different specification needs a different key; an archived session is not silently recreated. Omitting `model` uses the core default at creation, not the active browser selection.
 
+Agent-level archiving does not change pack spawn keys: an archived pack **session** is still refused on recreate, while archiving an individual agent or task-owned subagent hides it from lists and operators only. Its history and receipts stay intact, it remains resolvable read-only, and unarchive restores it without replay impact.
+
 Only start sessions from admitted actions or task phases. Session construction loads packs again, so starting sessions from `register`, `session` or `ready` can recurse. New work is rejected when the pack is no longer admitting it.
 
 #### External writes and client actions
@@ -369,3 +371,14 @@ Packs can still supply durable jobs, optional tools, extensions, meaningful text
 Candidate installation in an isolated disposable test core is allowed before review; it is not approval to change a live/user core. Use fresh test state/workspaces and fixture credentials, preferably the trusted validator or an equivalently isolated container. A temporary `FLEET_HOME` alone is not an operating-system sandbox. Never approve your own production proposal or test by replacing the user's installed live pack.
 
 Then test the behavior on a disposable core: tool results, selected scope, real UI, restart recovery, pending decisions, draining and uninstall. Runtime validator registration and job-catalog checks do **not** execute job bodies. For every contributed job, require an actual job smoke run and inspect its effective agent cwd, terminal card and phases, downloadable artifact, uncaught-failure and abort behavior, and restart recovery. Record this evidence separately from validator success; a static manifest check or runtime catalog result does not prove functionality. See [the review workflow](agent-authored-packs.md) before proposing installation on a daily-use core.
+
+### Subagent launch titles
+
+The built-in tool accepts `{ "task": "Review tests", "title": "Test reviewer" }`
+(and `wake_on_completion: true` for background delegation). SDK tasks can call
+`startSubagent(runtime, { key: "review", prompt: "Review tests", title: "Test reviewer" }, context)`.
+Titles are trimmed, must contain 1–120 Unicode code points, and cannot contain
+control, formatting, or surrogate characters. They are launch-only conversation
+state, persisted atomically with child creation. Operator renames take precedence;
+omitting a title preserves generated names. SDK replay requires the same normalized
+title and never rewrites a launch title. Existing untitled signatures remain valid.

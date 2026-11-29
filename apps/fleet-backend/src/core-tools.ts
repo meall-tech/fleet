@@ -1,3 +1,4 @@
+import { SubagentTitle, validateSubagentTitle } from "../../fleet-sdk/src/node/agent-runtime.js";
 import type { SharedState } from "./shared-state.js";
 import { bool, int, lit, map, num, obj, oneOf, opt, str, union } from "@earendil-works/pi-schema";
 import { isAbsolute, resolve } from "node:path";
@@ -196,14 +197,14 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
   const runJob = defineTool({
     name: "run_durable_job",
     description:
-      'Start a durable job: a repeatable workflow with named phases that runs as one checkpointed task and shows live in the chat. Call list_durable_jobs first for ids and inputs. It runs in the background: you get its task id at once, the conversation owns the run, and you check it with check_durable_job. Set wait true only when the user wants you to wait for the result; then the call owns the run, an interrupt stops it, and you get the outcome of every phase. Example: {"job":"workspace-snapshot","input":{"path":"."}}.',
+      'Start a durable job: a repeatable workflow with named phases that runs as one checkpointed task and shows live in the chat. Call list_durable_jobs first for ids and inputs. It runs in the background: you get its task id at once, the conversation owns the run, and you check it with check_durable_job. By default the conversation receives one queued follow-up turn when the run settles; pass wake_on_completion false to opt out. Set wait true only when the user wants you to wait for the result; then the call owns the run, an interrupt stops it, and you get the outcome of every phase; wait and wake are mutually exclusive. Example: {"job":"workspace-snapshot","input":{"path":"."}}.',
     parameters: obj({
       job: str({ description: "Job id from list_durable_jobs." }),
       input: opt(map(union([str(), num()]), {
         description: "The job's inputs by name. Omitted inputs use their defaults.",
       })),
       wait: opt(bool({ description: "Wait for the run to finish, including any approval. Default false." })),
-      wake_on_completion: opt(bool({ description: "Opt in to one queued follow-up turn in this thread after the background job settles. Use only when the operator requests automatic follow-up. Incompatible with wait." })),
+      wake_on_completion: opt(bool({ description: "Default true: queue one follow-up turn in this thread after the background job settles. Pass false to opt out. Incompatible with wait." })),
     }),
     replay: "safe",
     execute: async (args, api, ctx) => {
@@ -211,7 +212,8 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
       if (!def) throw Error(`Unknown job ${args.job}. Jobs: ${jobs.defs.map((d) => d.id).join(", ")}`);
       const input = resolveJobInput(def, args.input ?? {});
       const wait = args.wait === true;
-      if (wait && args.wake_on_completion) throw Error("wake_on_completion requires a background job (wait must be false)");
+      const wake = args.wake_on_completion !== false;
+      if (wait && wake) throw Error("wake_on_completion requires a background job (wait must be false)");
       // A replay after a crash finds the run this call started instead of starting another.
       const taskId = await api.commit(async (tx) => {
         const receipt = await tx.doc(Receipt, api.taskId);
@@ -224,7 +226,7 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
           ...(wait ? { owner: api.taskId } : {}),
           now: Date.now(),
         });
-        if (args.wake_on_completion) await tx.createTask(CompletionFollowUp, { kind: "job", jobTaskId: id as number }, {
+        if (wake) await tx.createTask(CompletionFollowUp, { kind: "job", jobTaskId: id as number }, {
           conversationId: api.conversationId, ownership: { kind: "conversation" }, background: true,
         });
         receipt.applied = true;
@@ -379,14 +381,15 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
     name: "subagent",
     description:
       "Delegate a self-contained task to an owned child conversation. By default this waits, and parent interruption interrupts the child. An opted-in background delegation queues a follow-up turn on completion.",
-    parameters: obj({ task: str(), wake_on_completion: opt(bool({ description: "Run in the background and queue one follow-up turn in this thread on completion. Use only when the operator requests automatic follow-up." })) }),
+    parameters: obj({ task: str(), title: opt(str()), wake_on_completion: opt(bool({ description: "Run in the background and queue one follow-up turn in this thread on completion. Use only when the operator requests automatic follow-up." })) }),
     replay: "safe",
     execute: async (args, api, ctx): Promise<ToolExecutionResult> => {
+      const title = validateSubagentTitle(args.title);
       if (args.wake_on_completion) {
         const taskId = await api.commit(async (tx) => {
           const receipt = await tx.doc(Receipt, api.taskId);
           if (receipt.applied) return Number(receipt.result);
-          const id = await tx.createTask(CompletionFollowUp, { kind: "subagent", prompt: args.task }, {
+          const id = await tx.createTask(CompletionFollowUp, { kind: "subagent", prompt: args.task, title }, {
             conversationId: api.conversationId, ownership: { kind: "conversation" }, background: true,
           });
           receipt.applied = true;
@@ -398,10 +401,15 @@ export function createCoreTools(shared: SharedState, sessionId: string, spawn: S
       const parent = await api.agent(ctx);
       const id = await api.commit(async (tx) => {
         const found = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
-        if (found) return found.id;
+        if (found) {
+          const saved = (await tx.doc(SubagentTitle, found.id)).title;
+          if (saved !== title) throw new Error("Subagent replay title mismatch");
+          return found.id;
+        }
         const child = await tx.createConversation({
           ownership: { kind: "task", taskId: api.taskId },
         });
+        if (title !== undefined) (await tx.doc(SubagentTitle, child.id)).title = title;
         await configure(tx, child.id, { tools: parent.tools.filter((tool) => tool.name !== subagent.name) });
         return child.id;
       }, ctx);
