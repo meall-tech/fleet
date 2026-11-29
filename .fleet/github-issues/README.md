@@ -46,3 +46,13 @@ Run `github-issue-implement` with `issue`, optional `repository`, and optional `
 Implementation takes place in a separate worktree under the checkout parent's `.fleet-worktrees/`. The worker makes and pushes focused commits; the job rechecks GitHub before opening a draft PR and never merges. Worktrees and worker conversations are retained for follow-up. Do not start concurrent runs for the same issue. Both jobs report open questions and expose the worker thread; task-owned conversations use Fleet's default subagent titles.
 
 PRs targeting the default branch include `Closes #<issue>` so merging closes the issue. PRs targeting other branches get a reference only. Closing a PR without merging does not close the issue.
+
+### Completion gate (1.3.0)
+New implementation runs require full scope and relevant passing checks before PR reporting.
+An independent read-only verification worker inspects code and executes checks. Incomplete
+or malformed verification automatically launches a continuation worker in the same worktree.
+Eight verification/continuation cycles are bounded to prevent runaway cost; exhausting this
+budget fails the job, never reports success. Serious external blockers require evidence
+and the specific operator action needed, and also fail rather than complete the job.
+This is model-assisted verification, not a formal proof of completeness. Existing admitted
+runs retain their original prompt/signatures and behavior for replay compatibility.
