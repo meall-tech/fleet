@@ -494,3 +494,83 @@ for (const kind of ["subagent", "job"] as const) {
     }
   });
 }
+
+test("background run_durable_job defaults to one queued completion follow-up turn", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Default wake", cwd: t.work, model: faux });
+    let main = await store.resolveAgent(session.id, "main");
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("run_durable_job", { job: "workspace-snapshot" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Work in progress or worker complete."),
+      fauxAssistantMessage("Work in progress or worker complete."),
+      fauxAssistantMessage("Default wake reacted to completion."),
+    ]);
+    const initial = await store.send(main.c, { content: "Run workspace-snapshot and react when it settles.", requestId: "default-wake" });
+    assert.equal((await store.settled(main.h, initial.id as number, 15000)).status, "done");
+    const followUps = async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.user" && JSON.stringify(e).includes("Fleet completion follow-up"));
+    await until(async () => (await followUps()).length === 1, 15000, "default follow-up");
+    await until(async () => (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.assistant").length >= 3, 15000, "wake turn");
+    // Crash recovery: the replayed run does not queue a second follow-up.
+    await store.close();
+    store = await t.open();
+    main = await store.resolveAgent(session.id, "main");
+    assert.equal((await followUps()).length, 1);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("wake_on_completion: false opts out of the completion follow-up", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Wake opt-out", cwd: t.work, model: faux });
+    let main = await store.resolveAgent(session.id, "main");
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("run_durable_job", { job: "workspace-snapshot", wake_on_completion: false }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Run started in the background."),
+    ]);
+    const initial = await store.send(main.c, { content: "Run workspace-snapshot without waking me.", requestId: "wake-off" });
+    assert.equal((await store.settled(main.h, initial.id as number, 15000)).status, "done");
+    const runs = await jobs(store, session.id);
+    const id = Object.values(runs.items).find(r => r.startedBy === "agent")?.id;
+    assert.ok(id);
+    await until(async () => (await jobs(store, session.id)).items[String(id!)]?.status === "completed", 15000, "run");
+    await store.close();
+    store = await t.open();
+    main = await store.resolveAgent(session.id, "main");
+    await main.h.waitForTask(id as never, ctx);
+    const followUps = (await store.entries(main.c, undefined, 100)).items.filter(e => e.kind === "pi.user" && JSON.stringify(e).includes("Fleet completion follow-up"));
+    assert.equal(followUps.length, 0, "opt-out queues no follow-up");
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("wait:true is synchronous and errors when combined with wake", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Wait exclusivity", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("run_durable_job", { job: "workspace-snapshot", wait: true }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Handled the wait error."),
+    ]);
+    const initial = await store.send(main.c, { content: "Run workspace-snapshot synchronously.", requestId: "wait-wake" });
+    assert.equal((await store.settled(main.h, initial.id as number, 15000)).status, "done");
+    const messages = (await store.entries(main.c, undefined, 100)).items.flatMap(e => e.model ?? []);
+    const result = messages.find((m: { role?: string; toolName?: string }) => m.role === "toolResult" && m.toolName === "run_durable_job");
+    assert.ok(result);
+    assert.equal((result as { isError?: boolean }).isError, true);
+    assert.match(JSON.stringify(result), /wake_on_completion requires a background job \(wait must be false\)/);
+    assert.equal(Object.values((await jobs(store, session.id)).items).filter(r => r.startedBy === "agent").length, 0, "no run was started");
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
