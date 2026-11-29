@@ -494,3 +494,96 @@ for (const kind of ["subagent", "job"] as const) {
     }
   });
 }
+
+test("agent archive: hide, cascade to subagents, unarchive, rename precedence, restart persistence", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Archive", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    store.setAgentName(main.row, 1, "Lead");
+    // One fork and one task-owned subagent under the main agent.
+    await store.updateState(main.c, { increment: true });
+    const entry = (await store.activeEntries(main.c)).at(-1)!;
+    const fork = await store.fork(main.row, main.c, { entryId: entry.id, name: "branch" });
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("subagent", { task: "Inspect workspace.", title: "Worker" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Child complete."),
+      fauxAssistantMessage("Delegation complete."),
+    ]);
+    const sent = await store.send(main.c, { content: "Delegate this inspection.", requestId: "archive-child" });
+    assert.equal((await store.settled(main.h, sent.id as number, 20000)).status, "done");
+    const child = (await store.agents(main.row, "all")).find((agent) => agent.kind === "subagent");
+    assert.ok(child, "subagent exists");
+
+    // Archive the main agent: nothing is deleted, but it and everything it owns hide from the default list.
+    const dbPath = session.dbPath;
+    assert.deepEqual(await store.archiveAgent(main.row, main.c), { archived: 1 });
+    assert.ok(existsSync(dbPath), "session database stays on disk");
+    assert.deepEqual((await store.agents(main.row)).map((a) => a.id), []);
+    const archived = await store.agents(main.row, "archived");
+    const byId = (a: { id: number }, b: { id: number }) => a.id - b.id;
+    assert.deepEqual(archived.sort(byId).map((a) => [a.id, a.name, a.archived, a.hiddenByCascade]), [
+      [1, "Lead", true, undefined],
+      [fork.id, "branch", undefined, true],
+      [child.id, "Worker", undefined, true],
+    ]);
+
+    // Archived agents stay resolvable read-only, by id and by operator-assigned name...
+    assert.equal((await store.resolveAgent(session.id, "lead")).c.id, 1);
+    assert.equal((await store.resolveAgent(session.id, String(child.id))).c.id, child.id);
+    // ...but cannot start new work until unarchived.
+    await assert.rejects(() => store.assertAgentActive(main.row, 1), (e: Error & { code?: string }) => e.code === "archived");
+    await assert.rejects(() => store.assertAgentActive(main.row, child.id), (e: Error & { code?: string }) => e.code === "archived");
+    // Renaming an archived agent keeps operator precedence for the later unarchive.
+    store.setAgentName(main.row, 1, "Lead Renamed");
+
+    // Unarchive restores the agent and its cascade-hidden children with full history.
+    assert.deepEqual(await store.unarchiveAgent(main.row, main.c), { unarchived: 1 });
+    const restored = await store.agents(main.row);
+    assert.deepEqual(restored.map((a) => a.id).sort((a, b) => a - b), [1, fork.id, child.id].sort((a, b) => a - b));
+    assert.ok(restored.every((a) => !a.archived && !a.hiddenByCascade));
+    assert.equal(restored.find((a) => a.id === 1)!.name, "Lead Renamed");
+    assert.ok((await store.activeEntries(main.c)).length > 0, "history survives archiving");
+
+    // Archive state persists across a store restart; rename precedence survives too.
+    await store.archiveAgent(main.row, main.c);
+    await store.close();
+    store = await t.open();
+    const reopened = store.resolveSession("archive");
+    assert.deepEqual((await store.agents(reopened)).map((a) => a.id), []);
+    assert.equal((await store.agents(reopened, "archived")).find((a) => a.id === 1)!.name, "Lead Renamed");
+    await store.unarchiveAgent(reopened, (await store.resolveAgent(reopened.id, "1")).c);
+
+    // Session archiving is the superset: it clears per-agent archive rows with the session.
+    await store.archiveAgent(reopened, (await store.resolveAgent(reopened.id, "1")).c);
+    await store.archive(reopened);
+    const db = new DatabaseSync(store.catalogPath);
+    assert.equal((db.prepare("SELECT count(*) as n FROM agent_archive WHERE sessionId=?").get(reopened.id) as { n: number }).n, 0);
+    db.close();
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("archiving an agent aborts its running work first (abort-then-archive)", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const session = await store.create({ name: "Abort archive", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    const sent = await store.send(main.c, { content: "!sleep 2; echo finished", requestId: "slow-archive" });
+    await store.archiveAgent(main.row, main.c);
+    const settled = await store.settled(main.h, sent.id as number, 20000);
+    assert.notEqual(settled.status, "pending", "the running submission was aborted, not left running");
+    assert.equal((await store.agents(main.row)).length, 0);
+    assert.equal((await store.agents(main.row, "archived")).find((a) => a.id === 1)?.archived, true);
+    // A fresh submission is refused with the archived fault until unarchive.
+    await assert.rejects(() => store.assertAgentActive(main.row, 1), (e: Error & { code?: string }) => e.code === "archived");
+    await store.unarchiveAgent(main.row, main.c);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});

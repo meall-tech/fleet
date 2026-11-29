@@ -270,7 +270,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS session_spawns(namespace TEXT NOT NULL,key TEXT NOT NULL,sessionId TEXT NOT NULL,PRIMARY KEY(namespace,key));
       CREATE TABLE IF NOT EXISTS pack_session_starts(packId TEXT NOT NULL,key TEXT NOT NULL,spec TEXT NOT NULL,sessionId TEXT,submissionId INTEGER,PRIMARY KEY(packId,key));
       CREATE TABLE IF NOT EXISTS session_compaction(sessionId TEXT PRIMARY KEY,settings TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS proactive_agents(sessionId TEXT NOT NULL,role TEXT NOT NULL,agentId INTEGER NOT NULL,PRIMARY KEY(sessionId,role));`);
+      CREATE TABLE IF NOT EXISTS proactive_agents(sessionId TEXT NOT NULL,role TEXT NOT NULL,agentId INTEGER NOT NULL,PRIMARY KEY(sessionId,role));
+      CREATE TABLE IF NOT EXISTS agent_archive(sessionId TEXT NOT NULL,agentId INTEGER NOT NULL,archivedAt INTEGER NOT NULL,PRIMARY KEY(sessionId,agentId));`);
     const spawnColumns = this.catalog.prepare("PRAGMA table_info(session_spawns)").all() as { name: string }[];
     if (!spawnColumns.some(({ name }) => name === "namespace")) {
       this.catalog.exec(`BEGIN;
@@ -1179,7 +1180,8 @@ export class Store {
     return this.sessionSummary(this.row(row.id));
   }
 
-  /** Stop all work, close the harness and move its files to archive/. Nothing is deleted. */
+  /** Stop all work, close the harness and move its files to archive/. Nothing is deleted.
+   * Archiving a session implies every agent in it is gone with it; per-agent archive rows do not survive. */
   async archive(row: SessionRow) {
     const opened = this.opened.get(row.id);
     if (opened) {
@@ -1204,10 +1206,58 @@ export class Store {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
     this.catalog.prepare("DELETE FROM conversation_names WHERE sessionId=?").run(row.id);
+    this.catalog.prepare("DELETE FROM agent_archive WHERE sessionId=?").run(row.id);
     this.catalog.prepare("DELETE FROM sessions WHERE id=?").run(row.id);
     this.errors.delete(row.id);
     this.notify();
     return { archived: target };
+  }
+
+  /**
+   * Archive one agent: stop its work and the work of every subagent it owns, then hide it from
+   * the default lists. Nothing is deleted; the agent stays resolvable read-only until unarchived.
+   */
+  async archiveAgent(row: SessionRow, c: Conversation) {
+    const h = this.harness(row);
+    const records = await this.scanAll(h);
+    const owned = new Set<number>([c.id as number]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const record of records) {
+        const id = record.id as number;
+        const owner = record.owner?.conversationId as number | undefined;
+        if (owner !== undefined && owned.has(owner) && !owned.has(id)) {
+          owned.add(id);
+          grew = true;
+        }
+      }
+    }
+    for (const id of owned) {
+      const conversation = await h.conversation(id as ConversationId, ctx);
+      if (conversation) await conversation.abort(ctx, { background: true }).catch(() => {});
+    }
+    this.catalog
+      .prepare("INSERT INTO agent_archive(sessionId,agentId,archivedAt) VALUES(?,?,?) ON CONFLICT(sessionId,agentId) DO NOTHING")
+      .run(row.id, c.id as number, Date.now());
+    this.notify();
+    return { archived: c.id as number };
+  }
+
+  async unarchiveAgent(row: SessionRow, c: Conversation) {
+    this.catalog.prepare("DELETE FROM agent_archive WHERE sessionId=? AND agentId=?").run(row.id, c.id as number);
+    this.notify();
+    return { unarchived: c.id as number };
+  }
+
+  /** Agents archived explicitly or hidden by cascade cannot start new work until unarchived. */
+  async assertAgentActive(row: SessionRow, agentId: number) {
+    const h = this.harness(row);
+    const records = await this.scanAll(h);
+    const archive = this.archiveState(records, row.id);
+    if (!archive.hidden.has(agentId)) return;
+    if (archive.archived.has(agentId)) throw new ApiFault("archived", `Agent ${agentId} is archived; unarchive it first`);
+    throw new ApiFault("archived", `Agent ${agentId} is hidden because its parent agent is archived; unarchive the parent first`);
   }
 
   openAgent(row: SessionRow, create = false, thinkingLevel: ThinkingLevel = "low") {
@@ -1357,6 +1407,41 @@ export class Store {
 
   // ------------------------------------------------------------ agents
 
+  /** Agent ids explicitly archived within a session. */
+  private archivedIds(sessionId: string) {
+    return new Set(
+      (
+        this.catalog.prepare("SELECT agentId FROM agent_archive WHERE sessionId=?").all(sessionId) as {
+          agentId: number;
+        }[]
+      ).map((r) => r.agentId),
+    );
+  }
+
+  /** Hidden = explicitly archived, or forked from / owned by a hidden agent, transitively. */
+  private hiddenIds(records: ConversationRecord[], archived: Set<number>): Set<number> {
+    const hidden = new Set(archived);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const record of records) {
+        const id = record.id as number;
+        if (hidden.has(id)) continue;
+        const via = [record.parent?.conversationId as number | undefined, record.owner?.conversationId as number | undefined];
+        if (via.some((p) => p !== undefined && hidden.has(p as number))) {
+          hidden.add(id);
+          grew = true;
+        }
+      }
+    }
+    return hidden;
+  }
+
+  private archiveState(records: ConversationRecord[], sessionId: string) {
+    const archived = this.archivedIds(sessionId);
+    return { archived, hidden: this.hiddenIds(records, archived) };
+  }
+
   private names(sessionId: string) {
     return new Map(
       (
@@ -1367,7 +1452,7 @@ export class Store {
     );
   }
 
-  private agentRef(record: ConversationRecord, names: Map<number, string>): AgentRef {
+  private agentRef(record: ConversationRecord, names: Map<number, string>, archive: { archived: Set<number>; hidden: Set<number> }): AgentRef {
     const id = record.id as number;
     const kind = record.parent ? "fork" : record.owner ? "subagent" : "root";
     const custom = names.get(id);
@@ -1382,10 +1467,17 @@ export class Store {
       ...(record.owner
         ? { ownerAgentId: record.owner.conversationId as number, ownerTaskId: record.owner.taskId as number }
         : {}),
+      ...(archive.archived.has(id) ? { archived: true } : {}),
+      ...(archive.hidden.has(id) && !archive.archived.has(id) ? { hiddenByCascade: true } : {}),
     };
   }
 
-  async agents(row: SessionRow, tasks?: TaskNode[]): Promise<AgentSummary[]> {
+  /**
+   * Agent list. `active` (the default) hides archived agents and everything forked from or owned
+   * by them; `archived` returns only those; `all` returns everything. Nothing is deleted by
+   * archiving: history, receipts and the session database stay untouched.
+   */
+  async agents(row: SessionRow, filter: "active" | "archived" | "all" = "active", tasks?: TaskNode[]): Promise<AgentSummary[]> {
     const h = this.opened.get(row.id)?.harness;
     if (!h) throw new ApiFault("unavailable", this.errors.get(row.id) ?? `Session ${row.name} is unavailable`);
     const names = this.names(row.id);
@@ -1396,11 +1488,14 @@ export class Store {
         if (title !== undefined) names.set(record.id as number, title);
       }
     }
+    const archive = this.archiveState(records, row.id);
+    const wanted =
+      filter === "all" ? records : records.filter((record) => archive.hidden.has(record.id as number) === (filter === "archived"));
     const live = tasks ?? (await this.liveTasks(h));
-    return records.map((record) => {
+    return wanted.map((record) => {
       const own = live.filter((t) => t.conversationId === (record.id as number));
       return {
-        ...this.agentRef(record, names),
+        ...this.agentRef(record, names, archive),
         busy: own.some((t) => !t.background),
         background: own.filter((t) => t.background).length,
       };
@@ -1456,7 +1551,8 @@ export class Store {
     else if (agentRef.toLowerCase() === "main") id = 1;
     else {
       const wanted = agentRef.toLowerCase();
-      const matches = (await this.agents(row))
+      // Archived agents stay resolvable (read-only), so their names keep working.
+      const matches = (await this.agents(row, "all"))
         .filter((a) => a.name.toLowerCase() === wanted);
       if (matches.length > 1) throw new ApiFault("ambiguous", `${matches.length} agents are named "${agentRef}"`);
       id = matches[0]?.id;
@@ -1485,7 +1581,7 @@ export class Store {
   }
 
   async agentSummary(row: SessionRow, c: Conversation): Promise<AgentSummary> {
-    const agents = await this.agents(row);
+    const agents = await this.agents(row, "all");
     return agents.find((a) => a.id === (c.id as number))!;
   }
 

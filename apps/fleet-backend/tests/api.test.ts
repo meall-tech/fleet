@@ -290,3 +290,53 @@ test("max-turns continues unanswered runs without an input and rejects busy cont
     await t.cleanup();
   }
 });
+
+test("agent archive API: archived filter, archived fault, unknown agent 404, session archive superset", async () => {
+  const t = await tempStore();
+  const token = newToken();
+  const server = await bootServer({ home: join(t.root, "home"), startDirs: t.work, token });
+  try {
+    const client = new DpiClient(server.base, token);
+    const s = await client.createSession({ name: "Archive", cwd: t.work, model: faux });
+    const main = client.agent(s.id, "main");
+    await main.rename("Lead");
+    await main.send("hello", "followUp", "archive-hello", 15000);
+    const entry = (await main.entries({ scope: "active" })).items.filter((e) => e.kind === "pi.assistant").at(-1)!.id;
+    const fork = await main.fork({ entryId: entry, name: "branch" });
+    const reviewer = await client.session(s.id).createAgent({ name: "reviewer" });
+
+    // Archive a root agent; it leaves the default list and shows up in the archived filter.
+    assert.deepEqual(await client.agent(s.id, "reviewer").archive(), { archived: reviewer.id });
+    assert.deepEqual((await client.session(s.id).agents()).map((a) => a.id).sort(), [1, fork.id].sort((x, y) => x - y));
+    const archived = await client.session(s.id).agents("archived");
+    assert.deepEqual(archived.map((a) => [a.id, a.name, a.archived]), [[reviewer.id, "reviewer", true]]);
+    assert.equal((await client.session(s.id).agents("all")).length, 3);
+
+    // Archived agents stay resolvable read-only, but new work is refused with a distinct fault.
+    const detail = await client.agent(s.id, "reviewer").get();
+    assert.equal(detail.id, reviewer.id);
+    await assert.rejects(() => client.agent(s.id, "reviewer").send("nope"), (e: DpiError) => e.code === "archived" && e.status === 409);
+    await assert.rejects(() => client.agent(s.id, "nobody").archive(), (e: DpiError) => e.code === "not_found" && e.status === 404);
+
+    // Unarchive restores the agent; rename precedence applies to archived agents too.
+    await client.agent(s.id, reviewer.id).rename("Reviewer Prime");
+    assert.deepEqual(await client.agent(s.id, reviewer.id).unarchive(), { unarchived: reviewer.id });
+    assert.equal((await client.session(s.id).agents()).find((a) => a.id === reviewer.id)!.name, "Reviewer Prime");
+
+    // Cascade: archiving the main agent hides its forks until it is unarchived.
+    await client.agent(s.id, "main").archive();
+    assert.deepEqual((await client.session(s.id).agents()).map((a) => a.id), [reviewer.id]);
+    const hidden = await client.session(s.id).agents("archived");
+    assert.equal(hidden.find((a) => a.id === fork.id)?.hiddenByCascade, true);
+    await client.agent(s.id, "main").unarchive();
+    assert.ok((await client.session(s.id).agents()).some((a) => a.id === fork.id));
+
+    // Whole-session archive still works and supersedes per-agent archive rows.
+    await client.agent(s.id, reviewer.id).archive();
+    await client.session(s.id).archive();
+    assert.equal((await client.sessions()).length, 0);
+  } finally {
+    await server.stop();
+    await t.cleanup();
+  }
+});

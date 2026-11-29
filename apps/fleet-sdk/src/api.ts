@@ -27,6 +27,7 @@ export type ErrorCode =
   | "conflict"
   | "ambiguous"
   | "unavailable"
+  | "archived"
   | "internal"
   | "offline";
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
@@ -102,6 +103,10 @@ export interface AgentRef {
   forkedAt?: number;
   ownerAgentId?: number;
   ownerTaskId?: number;
+  /** True when this agent was explicitly archived; it stays resolvable read-only. */
+  archived?: boolean;
+  /** True when a transitive parent or owner is archived, so this agent is hidden by cascade. */
+  hiddenByCascade?: boolean;
 }
 
 export interface AgentStatus {

@@ -321,8 +321,8 @@ export class SessionHandle {
   archive() {
     return this.client.request<{ archived: string }>("DELETE", this.base);
   }
-  agents() {
-    return this.client.request<AgentSummary[]>("GET", `${this.base}/agents`);
+  agents(filter: "active" | "archived" | "all" = "active") {
+    return this.client.request<AgentSummary[]>("GET", `${this.base}/agents?filter=${filter}`);
   }
   createAgent(body: CreateAgentBody = {}, idempotencyKey = newId()) {
     return this.client.request<AgentSummary>("POST", `${this.base}/agents`, body, { idempotencyKey });
@@ -377,6 +377,13 @@ export class AgentHandle {
   }
   rename(name: string) {
     return this.client.request<AgentSummary>("PATCH", this.base, { name });
+  }
+  /** Stop the agent's work and hide it from the default lists. Nothing is deleted. */
+  archive() {
+    return this.client.request<{ archived: number }>("POST", `${this.base}/archive`, {});
+  }
+  unarchive() {
+    return this.client.request<{ unarchived: number }>("POST", `${this.base}/unarchive`, {});
   }
   send(content: string, whenBusy: WhenBusy = "followUp", requestId = newId(), waitMs?: number) {
     return this.client.request<SendResult>(
