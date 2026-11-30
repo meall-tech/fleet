@@ -2415,6 +2415,10 @@ button:disabled {
   flex-shrink: 0;
 }
 .cwd-trail {
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   min-width: 0;
   flex: 1;
   white-space: nowrap;
