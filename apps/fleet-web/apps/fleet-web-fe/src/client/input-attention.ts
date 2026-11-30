@@ -15,8 +15,13 @@ export function useInputAttention() {
     const tasks = network.devices.value.filter(d => d.status === 'online' && d.info?.capabilities?.includes('operator-input')).flatMap(d =>
       (d.tree?.sessions ?? []).map(s => async () => {
         const key = inputSessionKey(d.id, s.id);
-        try { next[key] = [...new Set((await listOperatorInputs(d.id, s.id, controller.signal)).filter(r => r.state === 'pending').map(r => r.agentId))]; }
-        catch { next[key] = inputAttention.value[key] ?? []; }
+        const request = new AbortController();
+        const abort = () => request.abort();
+        controller.signal.addEventListener('abort', abort, { once: true });
+        const deadline = setTimeout(abort, 5000);
+        try { next[key] = [...new Set((await listOperatorInputs(d.id, s.id, request.signal)).filter(r => r.state === 'pending').map(r => r.agentId))]; }
+        catch { next[key] = []; }
+        finally { clearTimeout(deadline); controller.signal.removeEventListener('abort', abort); }
       }));
     let cursor = 0;
     await Promise.all(Array.from({ length: Math.min(4, tasks.length) }, async () => {

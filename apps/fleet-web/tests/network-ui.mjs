@@ -601,6 +601,25 @@ try {
   await page.evaluate(() => { Element.prototype.scrollIntoView = window.__originalScrollIntoView; });
   pass("durable jobs: run cards with phases and steps, stop, approval across reload, agent run, task tree, stop all");
 
+  // Archived view retains job history and navigation without restoring its owner.
+  const archivedJobOwner = page.locator(".tree-row.agent.sel");
+  const archivedJobKey = await archivedJobOwner.getAttribute("data-key");
+  await archivedJobOwner.hover();
+  await archivedJobOwner.getByRole("button", { name: /Archive agent/ }).click();
+  await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  const archivedJobRow = page.locator(`.tree-row[data-key="${archivedJobKey}"]`);
+  await expect(archivedJobRow).toBeVisible();
+  await expect(revealRow).toBeVisible({ timeout: 15000 });
+  await revealRow.locator(".job-link").click();
+  await expect(byAgent).toBeInViewport({ timeout: 15000 });
+  await expect(archivedJobRow).toHaveClass(/sel/);
+  await archivedJobRow.hover();
+  await archivedJobRow.getByRole("button", { name: /Unarchive agent/ }).click();
+  await page.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(archivedJobRow).toBeVisible();
+  pass("archived job owner: history navigation without unarchiving");
+
   // Controlled network fixtures exercise actual private form rendering and draft isolation.
   const inputs = [
     { id: "ui-first", agentId: "1", title: "First private request", prompt: "First private prompt", state: "pending" },
@@ -608,7 +627,9 @@ try {
     { id: "ui-other", agentId: "999", title: "Hidden private request", prompt: "Never render this prompt", state: "pending" },
   ];
   let privateOwnerUrl;
+  let inputOffline = false;
   await page.route("**/operator-inputs**", async route => {
+    if (inputOffline) { await route.abort(); return; }
     const url = decodeURIComponent(route.request().url());
     if (!privateOwnerUrl && url.includes("/devices/box-b/")) privateOwnerUrl = url.split("/operator-inputs")[0];
     if (url.split("/operator-inputs")[0] !== privateOwnerUrl) {
@@ -627,6 +648,10 @@ try {
   await expect(page.getByText("Never render foreign session prompt", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Never render this prompt", { exact: true })).toHaveCount(0);
   await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible();
+  inputOffline = true;
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toHaveCount(0, { timeout: 15000 });
+  inputOffline = false;
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible({ timeout: 15000 });
   await cards.nth(0).getByRole("textbox").fill("first answer");
   await cards.nth(1).getByLabel("Secret reply", { exact: true }).fill("second draft");
   await cards.nth(0).getByRole("button", { name: "Send reply" }).click();
@@ -731,6 +756,7 @@ try {
 
   // Agent archive: abort-then-archive a subagent, cascade counts, archived-only view, unarchive.
   const agentRowByText = (text) => page.locator(".tree-row.agent").filter({ hasText: text }).first();
+  const beforeArchivedInput = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
   await agentRowByText("Child 0").hover();
   await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
@@ -739,10 +765,23 @@ try {
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   const archivedRow = agentRowByText("Child 0");
   await expect(archivedRow).toBeVisible({ timeout: 10000 });
+  const archivedKey = await archivedRow.getAttribute("data-key");
+  const [, , archivedSession, , archivedAgent] = archivedKey.split("/");
+  await page.route("**/operator-inputs**", route => route.fulfill({ json:
+    decodeURIComponent(route.request().url()).includes(`/sessions/${archivedSession}/`)
+      ? [{ id: "archived-input", agentId: archivedAgent, title: "Archived owner request", prompt: "Archived owner prompt", state: "pending" }] : []
+  }));
+  await expect(page.locator(".input-pill").filter({ hasText: `#${archivedAgent} needs input` })).toBeVisible({ timeout: 15000 });
+  await page.locator(".input-pill").filter({ hasText: `#${archivedAgent} needs input` }).click();
+  await expect(page.locator(".operator-input-card")).toContainText("Archived owner prompt", { timeout: 15000 });
+  await expect(archivedRow).toHaveClass(/sel/);
+  await page.unroute("**/operator-inputs**");
+  pass("archived input owner: attention navigates to archived owner without unarchiving");
   await archivedRow.hover();
   await archivedRow.getByRole("button", { name: /Unarchive agent/ }).click();
   await page.getByRole("button", { name: "Active", exact: true }).click();
   await expect(agentRowByText("Child 0")).toBeVisible({ timeout: 10000 });
+  await page.locator(`.tree-row[data-key="${beforeArchivedInput}"]`).click();
   pass("agent archive: hide, archived-only view, unarchive with history intact");
 
   // Reload: selection and fold state come back from the hub's ui_state.
