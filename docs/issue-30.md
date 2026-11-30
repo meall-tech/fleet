@@ -9,7 +9,7 @@
 - [x] Verify 760/761 boundary and 1280/1440 desktop behavior in browser.
 - [x] Frontend/hub build and lint (generated bundle warnings only).
 - [x] Full test suite and browser suite.
-- [ ] Push reviewed implementation to origin/fleet/issue-30; no PR permitted.
+- [x] Push reviewed implementation to origin/fleet/issue-30; no PR permitted.
 
 Distribution is tracked and regenerated with the normal frontend build.
 
