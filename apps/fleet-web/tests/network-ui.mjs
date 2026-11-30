@@ -284,7 +284,7 @@ try {
   for (const key of ["Home", "ArrowRight", "End", "ArrowLeft"]) {
     await page.keyboard.press(key);
     await expect(page.locator('[role="tab"]:focus')).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+    await expect(selectedTab.locator('..').locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
   }
   await tab("Proactive Ops");
   expect(await page.getByRole("tab").count()).toBeGreaterThanOrEqual(24);
@@ -473,16 +473,20 @@ try {
 
   // App State: live controls and the JSON editor with its revision guard.
   await tab("State");
+  await tab("Edit");
   await page.getByRole("button", { name: "Increment /counter", exact: true }).click();
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
   ).toHaveValue("1");
+  await tab("Raw JSON");
   const json = page.getByLabel("App State JSON");
   const current = JSON.parse(await json.inputValue());
   await json.fill(JSON.stringify({ ...current, goal: "From the JSON editor" }, null, 2));
   await page.getByRole("button", { name: "Save JSON" }).click();
   await expect(page.locator(".toast")).toContainText("Shared App State saved.");
+  await tab("Edit");
   await expect(page.getByLabel("Value of /goal")).toHaveValue("From the JSON editor");
+  await tab("Raw JSON");
   await json.fill(JSON.stringify({ ...current, goal: "stale edit" }, null, 2));
   await fetch(`${base}/api/devices/box-b/v1/sessions/Renamed B/agents/main/state`, {
     method: "POST",
@@ -491,6 +495,7 @@ try {
   });
   await expect(page.getByText("State changed elsewhere")).toBeVisible();
   await page.getByRole("button", { name: "Load latest" }).click();
+  await tab("Edit");
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
   ).toHaveValue("2");
