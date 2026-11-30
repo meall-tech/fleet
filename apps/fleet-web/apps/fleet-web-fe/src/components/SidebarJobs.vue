@@ -52,19 +52,18 @@ function open(run: JobRun) {
 </script>
 <template>
   <div v-for="run in (!pollOnly && expanded ? items ?? [] : [])" :key="run.id" v-bind="$attrs" class="sidebar-job" role="treeitem" :aria-level="depth + 2" :aria-label="run.title" :style="{ paddingLeft: `${(depth + 1) * 16 + 22}px` }">
-    <button class="job-link" @click="open(run)"><Workflow :size="16"/><span>{{ run.title }}</span><span class="phase-dots"><i role="img" v-for="phase in run.phases" :key="phase.id" :class="phase.status" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span></button>
+    <button class="job-link" @click="open(run)"><Workflow :size="16"/><span>{{ run.title }}</span><span class="phase-dots"><i role="img" v-for="phase in run.phases" :key="phase.id" :class="[phase.status, { 'busy-pulse': phase.status === 'running' }]" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span></button>
     <button v-if="run.status === 'running' || run.status === 'waiting'" class="job-stop" @keydown.stop :aria-label="`Stop ${run.title}`" @click="attempt(() => deviceClient(target.deviceId).session(target.sessionId).abortTask(run.id))"><Square :size="12"/></button>
   </div>
 </template>
 <style scoped>
-.sidebar-job { min-height:34px; display:flex; gap:4px; min-width:0; padding-right:8px; }
-.job-link { display:flex; align-items:center; gap:6px; min-width:0; flex:1; padding:6px 0; font-size:15px; text-align:left; }
+.sidebar-job { min-height:34px; display:flex; align-items:center; gap:7px; min-width:0; padding:3px 6px; border-radius:6px; color:#e9e2e2; }
+.job-link { display:flex; align-items:center; gap:7px; min-width:0; flex:1; padding:0; font-size:15px; text-align:left; }
+.sidebar-job:hover { background:#ffffff08; }
+.sidebar-job:focus-within { box-shadow:inset 0 0 0 1px var(--line); }
 .job-link>span:first-of-type { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .phase-dots { display:flex; gap:3px; }
 i { width:6px; height:6px; border-radius:50%; background:var(--muted); opacity:.4; }
-i.done { background:#60bc87; opacity:1; } i.waiting { background:#e8be45; opacity:1; } i.running { background:#6aa9ef; opacity:1; } i.failed,i.aborted { background:#df7777; opacity:1; }
+i.done { background:#60bc87; opacity:1; } i.waiting { background:#e8be45; opacity:1; } i.running { background:var(--accent); opacity:1; } i.failed,i.aborted { background:#df7777; opacity:1; }
 .job-stop { opacity:0; } .sidebar-job:hover .job-stop,.sidebar-job:focus-within .job-stop { opacity:1; }
-i.running { animation: job-pulse 1.5s ease-in-out infinite; }
-@keyframes job-pulse { 50% { opacity:.4; } }
-@media (prefers-reduced-motion: reduce) { i.running { animation:none; } }
 </style>

@@ -343,7 +343,7 @@
 }
 .dot.chk {
   background: var(--secondary);
-  animation: dpi-pulse 1.1s ease-in-out infinite;
+
 }
 .dot.err {
   background: #ff6b6b;
@@ -353,13 +353,19 @@
 }
 .dot.work {
   background: var(--accent);
-  animation: dpi-pulse 1.1s ease-in-out infinite;
+
 }
 .dot.bg {
   background: transparent;
   border: 2px solid var(--accent);
   width: 9px;
   height: 9px;
+}
+.dot.chk, .dot.work, .busy-pulse {
+  animation: dpi-pulse 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot.chk, .dot.work, .busy-pulse { animation: none; }
 }
 @keyframes dpi-pulse {
   50% {

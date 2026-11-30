@@ -22,3 +22,10 @@ Follow-up verification:
 - Moved hidden owner pollers outside the sidebar visibility branch so collapsing the whole sidebar no longer interrupts tracking. Added a regression guard.
 - Unit suite rerun: 41 passed, 1 skipped; production build passed.
 - Browser coverage was investigated and partially passed, not a complete green end-to-end run (timeout noted above).
+
+Final follow-up verification:
+- Running phase indicators now use the shared green dpi-pulse (1.1s ease-in-out), including reduced-motion suppression.
+- Job rows match tree height, typography, spacing, rounded hover and focus treatment.
+- Full real-backend/hub/Docker browser suite passed after these styling changes (`/tmp/issue33-browser-final.log`), including private input, archived owner and real subagent coverage.
+- Unit tests: 41 passed, 1 skipped. Production build and lint passed.
+- An additional mixed-owner keyboard experiment was inconclusive and removed; no claim of new browser coverage for that interaction.
