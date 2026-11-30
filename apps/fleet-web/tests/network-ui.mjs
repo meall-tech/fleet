@@ -501,6 +501,29 @@ try {
       .filter({ hasText: /#\d+/ })
       .first(),
   ).toBeVisible({ timeout: 10000 });
+  // A transcript can arrive much later than the sidebar. Navigation must not expire.
+  const revealRow = page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).first();
+  await expect(revealRow).toBeVisible();
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    window.__originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...args) {
+      if (this.dataset.jobRun) window.__revealedRuns.push(this.dataset.jobRun);
+      return window.__originalScrollIntoView.apply(this, args);
+    };
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.waitForTimeout(7100);
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  await page.evaluate(() => { Element.prototype.scrollIntoView = window.__originalScrollIntoView; });
   pass("durable jobs: run cards with phases and steps, stop, approval across reload, agent run, task tree, stop all");
 
   // Controlled network fixtures exercise actual private form rendering and draft isolation.
@@ -509,8 +532,14 @@ try {
     { id: "ui-second", agentId: "1", title: "Second private request", prompt: "Second private prompt", state: "pending", secret: true },
     { id: "ui-other", agentId: "999", title: "Hidden private request", prompt: "Never render this prompt", state: "pending" },
   ];
+  let privateOwnerUrl;
   await page.route("**/operator-inputs**", async route => {
-    const url = route.request().url();
+    const url = decodeURIComponent(route.request().url());
+    if (!privateOwnerUrl && url.includes("/devices/box-b/")) privateOwnerUrl = url.split("/operator-inputs")[0];
+    if (url.split("/operator-inputs")[0] !== privateOwnerUrl) {
+      await route.fulfill({ json: [{ id: "foreign-private", agentId: "1", title: "Foreign private request", prompt: "Never render foreign session prompt", state: "pending" }] });
+      return;
+    }
     const id = /operator-inputs\/([^/]+)\/(?:reply|cancel)/.exec(url)?.[1];
     if (id) {
       inputs.splice(inputs.findIndex(r => r.id === id), 1);
@@ -520,6 +549,7 @@ try {
   await page.reload();
   const cards = page.locator(".operator-input-card");
   await expect(cards).toHaveCount(2, { timeout: 15000 });
+  await expect(page.getByText("Never render foreign session prompt", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Never render this prompt", { exact: true })).toHaveCount(0);
   await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible();
   await cards.nth(0).getByRole("textbox").fill("first answer");

@@ -27,3 +27,11 @@ The component boundary regression assertions are source guards, not a replacemen
 - Reply submission removes only its own draft; other pending secret drafts survive.
 - Full Docker-backed network browser suite passed after adding real sidebar row phase/count, completed-stop absence, click-to-reveal and sidebar Stop assertions.
 - Browser network fixtures additionally verify selected-agent-only private forms, hidden other-agent prompts, attention pills, independent secret drafts, reply resolution and cancellation. These fixtures test frontend behavior, not pack-runtime delivery or cross-physical-device transport.
+
+## Delayed transcript follow-up
+
+- Removed the fixed reveal retry cutoff: selected navigation can wait beyond seven seconds for transcript cards. Unmount invalidates pending nextTick work as well as timers.
+- Docker browser regression hides card attributes for 7.1 seconds and verifies the eventual scroll, rather than relying on source assertions.
+- Private-input fixtures now route by device/session ownership instead of returning the selected session's secrets to every route. Foreign owners return a distinct private prompt; it must never appear in the selected form.
+- Re-ran the full Docker browser suite successfully after this routing change. Unit tests (37 pass, 1 skip), lint and build passed for the reveal implementation. Tracked distribution assets are included consistently with the existing repository policy.
+- Remaining coverage limits: no dedicated behavioral unmount/late-reveal race or simultaneous multi-session switching test has been added; those boundaries still rely on implementation review and existing guards.

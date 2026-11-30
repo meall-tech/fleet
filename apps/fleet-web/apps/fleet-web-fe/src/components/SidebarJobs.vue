@@ -24,12 +24,11 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer); });
 let navigationGeneration = 0;
 watch(selected, () => { navigationGeneration++; clearTimeout(revealTimer); }, { flush: 'sync' });
 let revealTimer: ReturnType<typeof setTimeout>;
-onBeforeUnmount(() => clearTimeout(revealTimer));
+onBeforeUnmount(() => { navigationGeneration++; clearTimeout(revealTimer); });
 function open(run: JobRun) {
   const owner = { ...props.target };
   select(owner);
   const navigation = ++navigationGeneration;
-  let tries = 0;
   const reveal = async () => {
     await nextTick();
     if (navigation !== navigationGeneration) return;
@@ -37,7 +36,7 @@ function open(run: JobRun) {
     if (selected.value?.agentId !== t.agentId || selected.value?.sessionId !== t.sessionId || selected.value?.deviceId !== t.deviceId) return;
     const card = document.querySelector(`[data-job-run="${run.id}"]`);
     if (card && agentState.value.docs[JOB_RUNS_DOC]) card.scrollIntoView({ block: 'center' });
-    else if (++tries < 60) revealTimer = setTimeout(reveal, 100);
+    else revealTimer = setTimeout(reveal, 100);
   };
   clearTimeout(revealTimer); reveal();
 }
