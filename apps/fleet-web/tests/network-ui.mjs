@@ -463,11 +463,19 @@ try {
   await expect(snapshot).toContainText("Completed", { timeout: 20000 });
   await expect(snapshot.locator(".job-stepper .ph-done")).toHaveCount(4);
   await expect(snapshot.locator(".job-steps code").filter({ hasText: "git status --short" })).toHaveCount(1);
+  const sidebarSnapshot = page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).first();
+  await expect(sidebarSnapshot).toBeVisible({ timeout: 15000 });
+  await expect(sidebarSnapshot.locator('[role="img"]')).toHaveCount(4);
+  await expect(sidebarSnapshot.locator(".job-stop")).toHaveCount(0);
+  await sidebarSnapshot.locator(".job-link").click();
+  await expect(snapshot).toBeInViewport();
   await page.getByRole("button", { name: "Run Change watch" }).click();
   const watching = chat().locator(".job-run").filter({ hasText: "Change watch" }).first();
   await expect(watching.locator(".job-stepper .ph-running, .job-stepper .ph-waiting")).toContainText("Watch", { timeout: 15000 });
   await expect(page.locator(".task-row").filter({ hasText: "Change watch #1" })).toBeVisible();
-  await watching.getByRole("button", { name: "Stop" }).click();
+  const sidebarWatch = page.locator(".sidebar-job").filter({ hasText: "Change watch" }).first();
+  await expect(sidebarWatch.getByRole("button", { name: "Stop Change watch", exact: true })).toBeVisible({ timeout: 15000 });
+  await sidebarWatch.getByRole("button", { name: "Stop Change watch", exact: true }).click();
   await expect(watching).toContainText("Stopped", { timeout: 15000 });
   await page.getByRole("button", { name: "Run Release check" }).click();
   const release = chat().locator(".job-run").filter({ hasText: "Release check" }).first();
@@ -494,6 +502,35 @@ try {
       .first(),
   ).toBeVisible({ timeout: 10000 });
   pass("durable jobs: run cards with phases and steps, stop, approval across reload, agent run, task tree, stop all");
+
+  // Controlled network fixtures exercise actual private form rendering and draft isolation.
+  const inputs = [
+    { id: "ui-first", agentId: "1", title: "First private request", prompt: "First private prompt", state: "pending" },
+    { id: "ui-second", agentId: "1", title: "Second private request", prompt: "Second private prompt", state: "pending", secret: true },
+    { id: "ui-other", agentId: "999", title: "Hidden private request", prompt: "Never render this prompt", state: "pending" },
+  ];
+  await page.route("**/operator-inputs**", async route => {
+    const url = route.request().url();
+    const id = /operator-inputs\/([^/]+)\/(?:reply|cancel)/.exec(url)?.[1];
+    if (id) {
+      inputs.splice(inputs.findIndex(r => r.id === id), 1);
+      await route.fulfill({ json: { ok: true } });
+    } else await route.fulfill({ json: inputs });
+  });
+  await page.reload();
+  const cards = page.locator(".operator-input-card");
+  await expect(cards).toHaveCount(2, { timeout: 15000 });
+  await expect(page.getByText("Never render this prompt", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible();
+  await cards.nth(0).getByRole("textbox").fill("first answer");
+  await cards.nth(1).getByLabel("Secret reply", { exact: true }).fill("second draft");
+  await cards.nth(0).getByRole("button", { name: "Send reply" }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.getByLabel("Secret reply", { exact: true })).toHaveValue("second draft");
+  await cards.getByRole("button", { name: "Cancel request" }).click();
+  await expect(cards).toHaveCount(0);
+  await page.unroute("**/operator-inputs**");
+  pass("operator input: private ownership, attention pill, independent secret draft, reply and cancel resolution (network fixtures)");
 
   // Context bar: the auto-compaction marker moves with the keyboard and the session keeps it.
   await tab("Session");

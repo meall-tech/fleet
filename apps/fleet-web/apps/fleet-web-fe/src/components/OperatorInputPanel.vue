@@ -71,7 +71,7 @@ async function answer(request: OperatorInputRequest) {
   const run = generation;
   if (!deviceId || !sessionId || request.state !== "pending") return;
   const value = replies.value[request.id] ?? "";
-  clearReplies();
+  delete replies.value[request.id];
   delete errors.value[request.id];
   try {
     await replyOperatorInput(deviceId, sessionId, request.id, value);

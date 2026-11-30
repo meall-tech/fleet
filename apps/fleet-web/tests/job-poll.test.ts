@@ -34,3 +34,15 @@ test('private forms require device, session and agent ownership; mutations gate 
   assert.match(source, /r.agentId === String\(selected.value\?\.agentId\)/);
   assert.equal((source.match(/if \(run === generation && props.deviceId === deviceId && props.sessionId === sessionId\)/g) ?? []).length, 4);
 });
+test('reveal invalidates on every selection transition, including away and back', () => {
+  const source = component('SidebarJobs');
+  assert.match(source, /watch\(selected,.*navigationGeneration\+\+/);
+  assert.match(source, /flush: 'sync'/);
+  assert.match(source, /if \(navigation !== navigationGeneration\) return/);
+});
+test('submitting one request preserves other pending drafts', () => {
+  const source = component('OperatorInputPanel');
+  const answer = source.slice(source.indexOf('async function answer'), source.indexOf('async function cancel'));
+  assert.doesNotMatch(answer, /clearReplies\(/);
+  assert.match(answer, /delete replies.value\[request.id\]/);
+});

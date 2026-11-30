@@ -13,10 +13,17 @@
 ## Final validation
 
 - Web build: passed (including TypeScript checks and tracked production assets).
-- Unit tests: 35 passed, 1 skipped, no failures.
+- Unit tests: 37 passed, 1 skipped, no failures.
 - Lint: no errors; existing warning-heavy repository/generated assets remain.
 - Full Docker-backed network browser suite: passed twice after the inherited edits, including once after the shared polling gate. Covers real job execution/approval/stop, subagents, archive/unarchive, reconnect, keyboard navigation, narrow breakpoints, reduced motion and no browser runtime errors.
 
 ## Review limits
 
 The component boundary regression assertions are source guards, not a replacement for browser behavior tests. The existing full browser suite does not exhaustively simulate simultaneous private inputs across multiple physical devices. Device/session/agent isolation and late reply/cancel handling were additionally reviewed directly in the component. Polling is concurrency-bounded, not a subscription: total reads still scale with expanded conversation rows and online sessions.
+
+## Follow-up regression verification
+
+- Fixed away/back navigation invalidation synchronously, including the Vue nextTick boundary.
+- Reply submission removes only its own draft; other pending secret drafts survive.
+- Full Docker-backed network browser suite passed after adding real sidebar row phase/count, completed-stop absence, click-to-reveal and sidebar Stop assertions.
+- Browser network fixtures additionally verify selected-agent-only private forms, hidden other-agent prompts, attention pills, independent secret drafts, reply resolution and cancellation. These fixtures test frontend behavior, not pack-runtime delivery or cross-physical-device transport.

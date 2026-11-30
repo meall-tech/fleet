@@ -21,14 +21,18 @@ async function refresh(g: number) {
   finally { if (g === generation) timer = setTimeout(() => void refresh(g), 3000); }
 }
 onBeforeUnmount(() => { generation++; clearTimeout(timer); });
+let navigationGeneration = 0;
+watch(selected, () => { navigationGeneration++; clearTimeout(revealTimer); }, { flush: 'sync' });
 let revealTimer: ReturnType<typeof setTimeout>;
 onBeforeUnmount(() => clearTimeout(revealTimer));
 function open(run: JobRun) {
   const owner = { ...props.target };
   select(owner);
+  const navigation = ++navigationGeneration;
   let tries = 0;
   const reveal = async () => {
     await nextTick();
+    if (navigation !== navigationGeneration) return;
     const t = owner;
     if (selected.value?.agentId !== t.agentId || selected.value?.sessionId !== t.sessionId || selected.value?.deviceId !== t.deviceId) return;
     const card = document.querySelector(`[data-job-run="${run.id}"]`);
