@@ -19,3 +19,22 @@ Remaining external verification blockers:
 - `e2e-network.mjs` requires a registered device managed by launchd/systemd and restarts it through fleet-sdk. Available verification device is Docker, not a provisioned service-managed test device. Needs an isolated service-managed device for the restart scenario; restarting operator infrastructure is not appropriate.
 
 No merge, deployment or PR requested/performed in this follow-up.
+
+## Continuation verification (2026-07-06)
+
+Re-ran the existing implementation without relaxing tests:
+
+- `cd apps/fleet-web && npm test`: 33 passed, 0 failed, 1 environment-gated skip (34 total).
+- `npm run build`: passed.
+- `npm run lint`: passed.
+- `node tests/json-browser.mjs`: passed.
+- `node tests/network-ui.mjs`: completed successfully, `ALL NETWORK UI CHECKS PASSED` (600-second tool budget; no assertions changed).
+- `node tests/chat-scroll.mjs`: passed.
+- `node tests/operator-input-ui.mjs`: passed.
+- `FLEET_URL=http://localhost:14789 FLEET_DEVICE=fleet-dev node tests/json-docker.mjs`: passed.
+- Same environment `node tests/browser-close.mjs`: passed real-model continuation after Chrome closure.
+- Same environment `timeout 240 node tests/device-ui.mjs`: failed again waiting 20 seconds for `.job-run` containing `Change watch` / `.job-stepper .ph-running`. The observed card describes an unrelated GitHub implementation workflow, not the expected Change watch workflow. Requires a correctly provisioned isolated device/job inventory, not weaker UI assertions.
+- Same environment `timeout 240 node tests/agent-features.mjs`: failed again at line 80, actual counter 4 versus expected 6 after model steering. Requires investigation of real-model/runtime steering on an isolated device; not evidence of a JSON renderer failure.
+- Service-managed restart scenario remains blocked: available Fleet verification device is a Docker container; `systemctl --user is-system-running` fails because no user bus/XDG runtime is present. No operator infrastructure restarted or modified.
+
+All presentation scope remains implemented; full real-device acceptance is explicitly NOT claimed. The remaining blockers require an isolated service-managed test device with the expected job inventory and working model steering. No PR, merge, or deployment performed, per the latest instruction.
