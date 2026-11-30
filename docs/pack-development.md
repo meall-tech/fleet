@@ -382,3 +382,11 @@ control, formatting, or surrogate characters. They are launch-only conversation
 state, persisted atomically with child creation. Operator renames take precedence;
 omitting a title preserves generated names. SDK replay requires the same normalized
 title and never rewrites a launch title. Existing untitled signatures remain valid.
+
+### Operator input presentation
+
+`host.inputs.ask` presentation belongs to Fleet, not the pack. Do not build
+replacement approval forms to work around host layout problems. Fleet presents
+up to three non-secret choices as direct buttons (without a default selection),
+and longer lists as selectors. Choice values are unchanged; cancellation is not
+a decline. Operator cards share the composer's responsive outer gutters.
