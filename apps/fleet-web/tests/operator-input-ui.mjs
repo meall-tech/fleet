@@ -8,12 +8,14 @@ const browser = await chromium.launch({headless:true});
 try {
  const page = await browser.newPage();
  page.on('pageerror', error => { throw error; });
+ let staleList = false, staleStarted = false;
  let polls = 0, listFail = false, fail = false, operations = [], replies = [];
  const cards = [
- {id:'a', choices:['Approve','Decline']}, {id:'b'}, {id:'c',choices:['one','two','three','four']}, {id:'d',secret:true}, {id:'e',choices:['A very long choice '.repeat(15),'Other']}
+ {id:'boundary',choices:['First','Second','Third']}, {id:'a', choices:['Approve','Decline']}, {id:'b'}, {id:'c',choices:['one','two','three','four']}, {id:'d',secret:true}, {id:'e',choices:['A very long choice '.repeat(15),'Other']}
  ].map(c=>({state:'pending',title:'Request',prompt:'Long prompt '.repeat(40),agentId:1,...c}));
  await page.route('**/*operator-inputs**', async route => {
   if(route.request().method()==='GET') {
+   if(staleList) { staleList=false; staleStarted=true; await new Promise(r=>setTimeout(r,1800)); await route.fulfill({json:[{id:'stale',state:'pending',title:'Stale session request',prompt:'Old session',agentId:1}]}); return; }
    polls++; await new Promise(r=>setTimeout(r, polls%2 ? 150:700));
    await route.fulfill({status:listFail?500:200,json:listFail?{error:{message:"List unavailable"}}:cards});
   } else {
@@ -31,8 +33,11 @@ try {
   window.session = ref('one');
   createApp({render:()=>h('div', [h(Panel,{deviceId:'test',sessionId:window.session.value,supported:true}),h('div',{class:'composer-region'},h('div',{class:'composer'},'Composer'))])}).mount('#fixture');
  });
- assert.ok(await page.getByRole('status').count());
+ await page.getByText('Loading operator requests…', {exact:true}).waitFor({state:'visible'});
  await page.waitForSelector('.operator-input-card');
+ const boundary = page.locator('article').filter({has:page.getByRole('button',{name:'Third',exact:true})});
+ assert.equal(await boundary.getByRole('combobox').count(),0);
+ assert.equal(await boundary.getByRole('button',{name:'First',exact:true}).count(),1);
  const draft = page.getByRole('textbox',{name:'Reply',exact:true});
  await draft.fill('ordinary draft'); await draft.focus();
  for (const width of [390,1440]) {
@@ -47,7 +52,7 @@ try {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  }
  assert.ok(polls>=6);
- assert.equal(await page.locator('.operator-input-announcement').textContent(),'5 new operator input requests.');
+ assert.equal(await page.locator('.operator-input-announcement').textContent(),'6 new operator input requests.');
  cards.push({id:'new',state:'pending',title:'Added request',prompt:'New ordinary request',agentId:1,choices:['Continue']});
  await page.waitForTimeout(3300);
  assert.equal(await page.locator('.operator-input-announcement').textContent(),'1 new operator input request.');
@@ -99,8 +104,16 @@ try {
  await page.waitForTimeout(1000);
  assert.equal(await page.locator('fieldset[disabled]').count(),0);
  assert.equal(await page.getByRole('textbox',{name:'Secret reply'}).inputValue(),'');
+ staleList=true;
+ while(!staleStarted) await page.waitForTimeout(100);
  await page.evaluate(()=>window.session.value='two');
  await page.waitForTimeout(900); assert.equal(await page.getByRole('textbox',{name:'Reply',exact:true}).inputValue(),'');
+ await page.waitForTimeout(2000);
+ assert.equal(await page.getByText('Stale session request',{exact:true}).count(),0);
+ assert.equal(await draft.inputValue(),'');
+ await page.getByRole('button',{name:'Third',exact:true}).click();
+ await page.waitForTimeout(500);
+ assert.deepEqual(replies.at(-1),{value:'Third'});
  await page.keyboard.press('Tab');
  await page.getByRole('button',{name:'Decline',exact:true}).focus();
  assert.notEqual(await page.getByRole('button',{name:'Decline',exact:true}).evaluate(e=>getComputedStyle(e).outlineStyle),'none');
