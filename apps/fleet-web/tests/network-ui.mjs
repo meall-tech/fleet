@@ -700,7 +700,9 @@ try {
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({width, height: 844});
     await composer().focus();
-    expect(await composer().evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
+    expect(await composer().evaluate(el => getComputedStyle(el).fontSize)).toBe('12px');
+    expect(await page.locator('.composer-toolbar .send').evaluate(el => el.getBoundingClientRect().height)).toBe(24);
+    expect(await page.locator('.send-actions select').evaluate(el => el.getBoundingClientRect().height)).toBe(24);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     for (const selector of ['pre', 'table']) {
       expect(await page.locator('#responsive-probe ' + selector).evaluate(el => {
@@ -768,7 +770,7 @@ try {
     const contracts = [
       ['.chat-scroll', 'paddingTop', 12],
       ['.chat-scroll', 'paddingLeft', 11],
-      ['.composer-region', 'paddingTop', 6],
+      ['.composer-region', 'paddingTop', 4],
       ['.tree-head', 'paddingTop', 5],
       ['.tree-head', 'paddingLeft', 8],
       ['.tree-list', 'paddingTop', 2],

@@ -543,3 +543,15 @@ img[src$="openai.png"] {padding:1.5px}
 .composer textarea { font-size:16px; min-width:0; }
 .icon-button, .tree-toggle, .inspector-toggle { min-width:32px; min-height:32px; }
 }
+
+/* Phone follow-up: shrink fixed heights as well as spacing. Usage/model row unchanged. */
+@media (max-width: 760px) {
+  .chat-header { min-height: 30px; padding: 2px 5px; gap: 2px; }
+  .chat-header-actions .secondary, .chat-header-actions .icon-button { min-height: 24px; height: 24px; }
+  .chat-header .lineage-toolbar, .chat-header .lineage-picker { margin-block: 0; padding-block: 0; }
+  .composer-region { padding-top: 4px; padding-bottom: 4px; }
+  .draft-field #message-editor { font-size: 12px; line-height: 16px; padding: 5px 28px 5px 6px; }
+  .send-actions .queue-mode select { min-height: 24px; height: 24px; font-size: 11px; padding: 2px 4px; }
+  .composer-toolbar .send { min-width: 24px; min-height: 24px; width: 24px; height: 24px; padding: 3px; }
+  .composer-toolbar .send svg { width: 14px; height: 14px; }
+}
