@@ -701,6 +701,15 @@ try {
     await page.setViewportSize({width, height: 844});
     await composer().focus();
     expect(await composer().evaluate(el => getComputedStyle(el).fontSize)).toBe('12px');
+    expect(await page.locator('.chat-header').evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(50);
+    const modeSelect = page.getByRole('combobox', {name:'When busy'});
+    await modeSelect.selectOption('steer');
+    const steerWidth = await modeSelect.evaluate(el => el.getBoundingClientRect().width);
+    await modeSelect.selectOption('reject');
+    const rejectWidth = await modeSelect.evaluate(el => el.getBoundingClientRect().width);
+    expect(steerWidth).toBeLessThan(rejectWidth);
+    expect(rejectWidth).toBeLessThan(150);
+    await modeSelect.selectOption('followUp');
     expect(await page.locator('.composer-toolbar .send').evaluate(el => el.getBoundingClientRect().height)).toBe(24);
     expect(await page.locator('.send-actions select').evaluate(el => el.getBoundingClientRect().height)).toBe(24);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);

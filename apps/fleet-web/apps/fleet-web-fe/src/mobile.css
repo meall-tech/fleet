@@ -555,3 +555,14 @@ img[src$="openai.png"] {padding:1.5px}
   .composer-toolbar .send { min-width: 24px; min-height: 24px; width: 24px; height: 24px; padding: 3px; }
   .composer-toolbar .send svg { width: 14px; height: 14px; }
 }
+
+@media (max-width: 760px) {
+  /* network.css supplies an explicit 74px height, not just a minimum. */
+  .chat-header { height: auto; min-height: 30px; }
+  .send-actions .queue-mode { min-width: 0; flex: 0 0 auto; }
+  .send-actions .queue-mode select {
+    width: calc(var(--mode-width) + 22px); max-width: none;
+    padding: 2px 18px 2px 4px;
+  }
+  .queue-mode > svg { width: 12px; height: 12px; right: 3px; }
+}
