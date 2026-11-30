@@ -331,9 +331,7 @@ watch(
             <ChevronDown :size="18" />
           </button>
         </div>
-        <div v-if="current && current.kind !== 'root'" class="lineage-source">
-          {{ source(current) }}
-        </div>
+
         <template v-if="picker">
           <button
             class="conversation-menu-dismiss"
@@ -375,6 +373,11 @@ watch(
         </template>
       </div>
     </header>
+    <div v-if="current?.kind === 'subagent'" class="lineage-source ownership-bar">
+      <CornerDownRight :size="16" aria-hidden="true" />
+      <span>Subagent Spawned and Owned by</span>
+      <button class="ownership-link" @click="choose(current.ownerAgentId)">agent #{{ current.ownerAgentId }}</button>
+    </div>
     <div class="chat-viewport">
     <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">
       <div v-if="!agentState.ready" class="chat-empty">
