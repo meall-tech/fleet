@@ -709,11 +709,16 @@ test("start_agent receipts survive restart and preserve independent identities",
     await store.close();
     store = await t.open();
     assert.deepEqual(await store.startPeer(store.resolveSession(session.id), input), first);
+    installFaux(store.models).setResponses([fauxAssistantMessage("Peer complete.")]);
     const prompted = { from: 1, key: "prompt", prompt: "hello peer" };
     const accepted = await store.startPeer(store.resolveSession(session.id), prompted);
     assert.equal(accepted.status, "accepted");
     assert.ok(accepted.submissionId);
+    const completedPeer = await store.resolveAgent(session.id, String(accepted.agentId));
+    assert.equal((await store.settled(completedPeer.h, accepted.submissionId as number, 15000)).status, "done");
+    const beforeReplay = await store.entries(completedPeer.c, undefined, 100);
     assert.deepEqual(await store.startPeer(store.resolveSession(session.id), prompted), accepted);
+    assert.deepEqual(await store.entries(completedPeer.c, undefined, 100), beforeReplay);
     await assert.rejects(() => store.startPeer(store.resolveSession(session.id), { from: 1, key: "bad", model: "not-a-model" }), /model/i);
     const source = await store.resolveAgent(session.id, "main");
     await source.c.commit(async (tx) => { (await tx.doc(AgentDoc, source.c.id)).tools = ["read", "start_agent"]; }, ctx);
@@ -742,12 +747,14 @@ test("start_agent tool creates a visible persistent peer and survives parent arc
     const main = await store.resolveAgent(session.id, "main");
     installFaux(store.models).setResponses([
       fauxAssistantMessage(fauxToolCall("start_agent", { name: "Independent" }), { stopReason: "toolUse" }),
-      fauxAssistantMessage("Created peer."),
+      fauxAssistantMessage(fauxToolCall("start_agent", { name: "Independent" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Created peers."),
     ]);
     const sent = await store.send(main.c, { content: "Create a persistent peer", requestId: "peer-tool" });
     assert.equal((await store.settled(main.h, sent.id as number, 15000)).status, "done");
     const peers = (await store.agents(main.row)).filter(a => a.id !== 1);
-    assert.equal(peers.length, 1);
+    assert.equal(peers.length, 2);
+    assert.notEqual(peers[0].id, peers[1].id);
     assert.equal(peers[0].name, "Independent");
     const messages = (await store.entries(main.c, undefined, 100)).items.flatMap(e => e.model ?? []);
     const result = messages.find((m: { role?: string; toolName?: string }) => m.role === "toolResult" && m.toolName === "start_agent");
