@@ -673,3 +673,122 @@ test("wait:true is synchronous and errors when combined with wake", async () => 
     await t.cleanup();
   }
 });
+
+test("start_agent inherits configuration, validates overrides, and survives launcher cancellation", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const session = await store.create({ name: "Defaults", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    const parent = await main.c.agent(ctx);
+    const first = await store.startPeer(main.row, { from: 1, key: "defaults" });
+    const peer = await store.resolveAgent(session.id, String(first.agentId));
+    const config = await peer.c.agent(ctx);
+    assert.equal(config.cwd, parent.cwd);
+    assert.deepEqual(config.model, parent.model);
+    assert.equal(config.thinkingLevel, parent.thinkingLevel);
+    const explicit = await store.startPeer(main.row, { from: 1, key: "explicit", cwd: t.work, model: faux.modelId });
+    assert.equal((await (await store.resolveAgent(session.id, String(explicit.agentId))).c.agent(ctx)).cwd, t.work);
+    const count = (await store.agents(main.row)).length;
+    await assert.rejects(() => store.startPeer(main.row, { from: 1, key: "bad-cwd", cwd: `${t.work}/missing-workspace` }));
+    assert.equal((await store.agents(main.row)).length, count);
+    const running = await store.send(peer.c, { content: "!sleep 2; echo independent", requestId: "peer-active" });
+    const launcher = await store.send(main.c, { content: "!sleep 10", requestId: "launcher-active" });
+    await store.abort(main.c, true);
+    assert.notEqual((await store.settled(main.h, launcher.id as number, 15000)).status, "pending");
+    assert.equal((await store.settled(peer.h, running.id as number, 15000)).status, "done");
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+test("start_agent receipts survive restart and preserve independent identities", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Peers", cwd: t.work, model: faux });
+    const row = store.resolveSession(session.id);
+    const input = { from: 1, key: "first", name: "same" };
+    const first = await store.startPeer(row, input);
+    assert.equal(first.status, "idle");
+    assert.deepEqual(await store.startPeer(row, input), first);
+    const second = await store.startPeer(row, { ...input, key: "second" });
+    assert.notEqual(first.agentId, second.agentId);
+    await assert.rejects(() => store.startPeer(row, { ...input, name: "changed" }), /Incompatible/);
+    await store.close();
+    store = await t.open();
+    assert.deepEqual(await store.startPeer(store.resolveSession(session.id), input), first);
+    installFaux(store.models).setResponses([fauxAssistantMessage("Peer complete.")]);
+    const prompted = { from: 1, key: "prompt", prompt: "hello peer" };
+    const accepted = await store.startPeer(store.resolveSession(session.id), prompted);
+    assert.equal(accepted.status, "accepted");
+    assert.ok(accepted.submissionId);
+    const completedPeer = await store.resolveAgent(session.id, String(accepted.agentId));
+    assert.equal((await store.settled(completedPeer.h, accepted.submissionId as number, 15000)).status, "done");
+    const beforeReplay = await store.entries(completedPeer.c, undefined, 100);
+    assert.deepEqual(await store.startPeer(store.resolveSession(session.id), prompted), accepted);
+    assert.deepEqual(await store.entries(completedPeer.c, undefined, 100), beforeReplay);
+    await assert.rejects(() => store.startPeer(store.resolveSession(session.id), { from: 1, key: "bad", model: "not-a-model" }), /model/i);
+    const source = await store.resolveAgent(session.id, "main");
+    await source.c.commit(async (tx) => { (await tx.doc(AgentDoc, source.c.id)).tools = ["read", "start_agent"]; }, ctx);
+    const restricted = await store.startPeer(source.row, { from: 1, key: "restricted" });
+    const restrictedAgent = await store.resolveAgent(session.id, String(restricted.agentId));
+    const restrictedDetail = await store.agentDetail(source.row, restrictedAgent.c);
+    assert.ok(!restrictedDetail.tools.some((tool) => tool.name === "bash" && tool.offered));
+    await store.configure(source.row, source.c, { readOnly: true });
+    await assert.rejects(() => store.startPeer(source.row, { from: 1, key: "forbidden" }), /not permitted/);
+    const detail = await store.agentDetail(source.row, source.c);
+    assert.ok(!detail.tools.some((tool) => tool.name === "start_agent" && tool.offered));
+    await store.close();
+    store = await t.open();
+    const reopened = await store.resolveAgent(session.id, "main");
+    const reconciled = await store.agentDetail(reopened.row, reopened.c);
+    assert.ok(!reconciled.tools.some((tool) => tool.name === "start_agent" && tool.offered));
+    await assert.rejects(() => store.startPeer(reopened.row, { from: 1, key: "after-reconciliation" }), /not permitted/);
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+test("start_agent tool creates a visible persistent peer and survives parent archive", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const session = await store.create({ name: "Tool peers", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("start_agent", { name: "Independent" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage(fauxToolCall("start_agent", { name: "Independent" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Created peers."),
+    ]);
+    const sent = await store.send(main.c, { content: "Create a persistent peer", requestId: "peer-tool" });
+    assert.equal((await store.settled(main.h, sent.id as number, 15000)).status, "done");
+    const peers = (await store.agents(main.row)).filter(a => a.id !== 1);
+    assert.equal(peers.length, 2);
+    assert.notEqual(peers[0].id, peers[1].id);
+    assert.equal(peers[0].name, "Independent");
+    const messages = (await store.entries(main.c, undefined, 100)).items.flatMap(e => e.model ?? []);
+    const result = messages.find((m: { role?: string; toolName?: string }) => m.role === "toolResult" && m.toolName === "start_agent");
+    assert.ok(result);
+    assert.notEqual((result as { isError?: boolean }).isError, true);
+    await store.archiveAgent(main.row, main.c);
+    assert.equal((await store.agents(main.row)).some(a => a.id === peers[0].id), true);
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+ test("start_agent retries interrupted submission without duplicating peer", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Interrupted peers", cwd: t.work, model: faux });
+    const input = { from: 1, key: "interrupted", prompt: "hello" };
+    const send = store.send;
+    store.send = async () => { throw new Error("injected submission failure"); };
+    await assert.rejects(() => store.startPeer(store.resolveSession(session.id), input), /injected/);
+    assert.equal((await store.agents(store.resolveSession(session.id))).length, 2);
+    store.send = send;
+    await store.close();
+    store = await t.open();
+    const accepted = await store.startPeer(store.resolveSession(session.id), input);
+    assert.equal(accepted.status, "accepted");
+    assert.ok(accepted.submissionId);
+    assert.deepEqual(await store.startPeer(store.resolveSession(session.id), input), accepted);
+    assert.equal((await store.agents(store.resolveSession(session.id))).length, 2);
+  } finally { await store.close(); await t.cleanup(); }
+});
