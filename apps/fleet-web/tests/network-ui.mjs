@@ -309,7 +309,7 @@ try {
   async function expectSendPair() {
     const [mode, send, toolbar] = await Promise.all(['.queue-mode', '.composer-toolbar .send', '.composer-toolbar'].map(s => page.locator(s).boundingBox()));
     expect(Math.abs(mode.y + mode.height / 2 - send.y - send.height / 2)).toBeLessThan(1);
-    expect(send.x - mode.x - mode.width).toBeCloseTo(6, 0);
+    expect(send.x - mode.x - mode.width).toBeCloseTo(page.viewportSize().width <= 760 ? 3 : 6, 0);
     const padding = await page.locator('.composer-toolbar').evaluate(el => parseFloat(getComputedStyle(el).paddingRight));
     expect(toolbar.x + toolbar.width - send.x - send.width).toBeCloseTo(padding, 0);
   }
@@ -685,9 +685,45 @@ try {
   await expect(crumbs.locator(".device-icon")).toHaveCount(1);
   pass("breadcrumb labels device, workspace and agent");
 
+  // Adversarial content exercises intrinsic sizing, not just normal transcripts.
+  await chat().evaluate(el => {
+    const probe = document.createElement('div');
+    probe.id = 'responsive-probe'; probe.className = 'markdown';
+    const prose = document.createElement('p'); prose.textContent = 'https://example.test/' + 'unbroken'.repeat(300);
+    const pre = document.createElement('pre'); pre.textContent = 'wide-code'.repeat(300);
+    const table = document.createElement('table');
+    table.innerHTML = '<tr>' + '<td>wide column content</td>'.repeat(60) + '</tr>';
+    const img = document.createElement('img'); img.width = 2400; img.height = 200;
+    img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="200"/>');
+    probe.append(prose, pre, table, img); el.append(probe);
+  });
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({width, height: 844});
+    await composer().focus();
+    expect(await composer().evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    for (const selector of ['pre', 'table']) {
+      expect(await page.locator('#responsive-probe ' + selector).evaluate(el => {
+        el.scrollLeft = el.scrollWidth;
+        return el.scrollLeft > 0 && el.clientWidth <= innerWidth;
+      })).toBe(true);
+    }
+    for (const [name, selector] of [['Toggle network', '.network-sidebar.open'], ['Toggle inspector', '.inspector.overlay']]) {
+      await page.getByRole('button', {name, exact:true}).click();
+      const bounds = await page.locator(selector).boundingBox();
+      const workspace = await page.locator('.net-workspace').boundingBox();
+      expect(bounds.width).toBeCloseTo(workspace.width, 0);
+      expect(bounds.height).toBeCloseTo(workspace.height, 0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', {name, exact:true})).toBeFocused();
+    }
+  }
+  await page.locator('#responsive-probe').evaluate(el => el.remove());
+  pass('phone adversarial overflow, full panels, dismissal and composer focus');
+
   // Breakpoints and reduced motion must preserve essential controls and page bounds.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const width of [360, 390, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
+  for (const width of [320, 360, 390, 430, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.locator(".composer")).toBeVisible();
