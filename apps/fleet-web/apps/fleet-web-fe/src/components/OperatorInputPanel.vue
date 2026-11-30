@@ -6,7 +6,7 @@ import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "../
 import { inputAttention, inputSessionKey } from "../client/input-attention";
 const props = defineProps<{ deviceId?: string; sessionId?: string; supported: boolean }>();
 import { selected, select } from "../client/store";
-const ownRequests = computed(() => requests.value.filter(r => r.agentId === String(selected.value?.agentId)));
+const ownRequests = computed(() => requests.value.filter(r => props.deviceId === selected.value?.deviceId && props.sessionId === selected.value?.sessionId && r.agentId === String(selected.value?.agentId)));
 const otherAgents = computed(() => Object.entries(inputAttention.value).flatMap(([key, ids]) => {
   const [deviceId, sessionId] = JSON.parse(key) as [string, string];
   return ids.filter(id => !(deviceId === selected.value?.deviceId && sessionId === selected.value?.sessionId && id === String(selected.value?.agentId))).map(id => ({ key: `${key}:${id}`, deviceId, sessionId, agentId: Number(id) }));
@@ -53,7 +53,7 @@ async function refresh(deviceId: string, sessionId: string) {
   }
 }
 watch(
-  () => [props.deviceId, props.sessionId, props.supported] as const,
+  () => [props.deviceId, props.sessionId, props.supported, selected.value?.agentId] as const,
   ([deviceId, sessionId, supported]) => {
     stop();
     errors.value = {};
@@ -99,7 +99,7 @@ async function cancel(request: OperatorInputRequest) {
   <p v-if="deviceId && sessionId && !supported" class="operator-input-unavailable" role="status">
     This core does not advertise operator input support. Update the core to use operator prompts.
   </p>
-  <section v-if="supported && (requests.length || otherAgents.length || errors._list)" class="operator-inputs" aria-label="Operator input requests">
+  <section v-if="otherAgents.length || (supported && (ownRequests.length || errors._list))" class="operator-inputs" aria-label="Operator input requests">
     <button v-for="id in otherAgents" :key="id.key" class="input-pill" @click="select(id)">✋ Agent #{{ id.agentId }} needs input</button>
     <article v-for="request in ownRequests" :key="request.id" class="operator-input-card">
       <header><strong>{{ request.title }}</strong><span>Agent #{{ request.agentId }}</span></header>

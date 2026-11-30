@@ -10,7 +10,7 @@ const props = defineProps<{ target: AgentTarget; depth: number }>();
 const runs = ref<JobRun[]>([]);
 let generation = 0;
 let timer: ReturnType<typeof setTimeout>;
-watch(() => props.target, () => { const g = ++generation; clearTimeout(timer); runs.value = []; void refresh(g); }, { immediate: true });
+watch(() => JSON.stringify(props.target), () => { const g = ++generation; clearTimeout(timer); runs.value = []; void refresh(g); }, { immediate: true });
 async function refresh(g: number) {
   try {
     const t = props.target;
