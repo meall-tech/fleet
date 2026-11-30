@@ -4,10 +4,13 @@ defineProps<{ modelValue: string; disabled?: boolean }>();
 const emit = defineEmits<{ "update:modelValue": [string] }>();
 </script>
 <template>
+  <p v-if="modelValue.length > 20000" role="status">
+    Large draft: highlighting disabled above 20,000 characters; full text remains editable.
+  </p>
   <div class="editor">
     <pre
       aria-hidden="true"
-    ><span v-for="(token,i) in jsonTokens(modelValue)" :key="i" :class="token.type">{{ token.text }}</span>{{ '\n' }}</pre>
+    ><template v-if="modelValue.length > 20000">{{ modelValue }}</template><span v-for="(token,i) in modelValue.length <= 20000 ? jsonTokens(modelValue) : []" :key="i" :class="token.type">{{ token.text }}</span>{{ '\n' }}</pre>
     <textarea
       aria-label="App State JSON"
       spellcheck="false"

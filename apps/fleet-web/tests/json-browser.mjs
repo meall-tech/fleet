@@ -18,10 +18,10 @@ try {
   });
   await page.locator("textarea").first().fill(source);
   await page.getByRole("button", { name: "Switch", exact: true }).click();
-  await page.locator("summary").filter({ hasText: "ok" }).focus();
+  await page.locator("summary").filter({ hasText: "ok" }).first().focus();
   await page.keyboard.press("Enter");
   await page.waitForTimeout(100);
-  assert.match(await page.locator("details[open]").innerText(), /true/);
+  assert.match(await page.locator("details[open]").first().innerText(), /true/);
   assert.equal(await page.evaluate(() => window.pwned), undefined);
   await page.getByRole("button", { name: "Switch", exact: true }).click();
   assert.equal(await page.locator("textarea").first().inputValue(), source);
@@ -35,6 +35,17 @@ try {
     await page.getByRole("button", { name: "Switch", exact: true }).click();
     assert.equal(await page.locator("textarea").first().inputValue(), text);
   }
+  await page.locator("textarea").first().fill("x".repeat(20001));
+  assert.match(await page.getByRole("status").first().innerText(), /highlighting disabled/);
+  assert.equal((await page.locator("textarea").first().inputValue()).length, 20001);
+  await page
+    .locator("textarea")
+    .first()
+    .fill('[{"name":"Alice","ok":true},{"name":"Bob","ok":false}]');
+  await page.locator("#result summary").first().click();
+  await page.locator("#result").getByRole("button", { name: "Table", exact: true }).click();
+  assert.match(await page.locator("#result table").innerText(), /Alice/);
+  assert.match(await page.locator("#result table").innerText(), /Bob/);
   await page.locator("textarea").first().fill('{"completed":true}');
   assert.equal(await page.locator("#transcript .json-view").count(), 0);
   await page.getByRole("button", { name: "Complete transcript", exact: true }).click();

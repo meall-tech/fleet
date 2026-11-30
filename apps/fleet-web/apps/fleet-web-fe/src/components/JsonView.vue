@@ -36,6 +36,8 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
     <p v-if="!parsed && text.length > 200000">
       Large payload: raw view only (200,000 character limit).
     </p>
+    <p v-if="(depth ?? 0) >= 6">Depth limit reached (6 levels): full subtree shown as raw text.</p>
+    <p v-if="entries.length > 100">Expansion limited to 100 fields; complete raw text follows.</p>
     <p v-if="mode === 'Table' && new Set(rows.flatMap(Object.keys)).size > 20">
       Showing first 20 columns; use Tree or Raw for all fields.
     </p>

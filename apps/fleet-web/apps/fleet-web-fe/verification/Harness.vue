@@ -48,5 +48,10 @@ const draft = ref("{}"),
       :item="{ kind: 'assistant', id: 1, streaming, blocks: [{ type: 'text', text: draft }] }"
     />
   </section>
+  <section id="result">
+    <TranscriptItem
+      :item="{ kind: 'tool-result', id: 2, name: 'fixture', text: draft, images: [] }"
+    />
+  </section>
   <section id="inspector"><Inspector /></section>
 </template>
