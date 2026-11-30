@@ -445,10 +445,11 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             your agents can read, create, update or delete values and fields. Changes appear live
             and persist across closed browsers, interrupted agents and backend restarts.
           </p>
-          <div role="tablist" aria-label="App State mode" @keydown="navigateTabs">
+          <div class="state-mode-tabs" role="tablist" aria-label="App State mode" @keydown="navigateTabs">
             <button
               role="tab"
-              v-for="mode in ['Raw JSON', 'Visualizer', 'Edit']"
+              class="secondary small"
+              v-for="mode in ['Raw JSON', 'Visualizer', 'Editor']"
               :key="mode"
               :aria-selected="stateMode === mode"
               :tabindex="stateMode === mode ? 0 : -1"
@@ -457,7 +458,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
               {{ mode }}
             </button>
           </div>
-          <p>{{ stateDirty ? "Unsaved draft" : "Saved state" }}</p>
+          <p v-if="stateDirty" class="hint">Unsaved draft</p>
           <JsonView v-if="stateMode === 'Visualizer'" :text="stateDraft" />
           <HighlightedEditor
             v-if="stateMode === 'Raw JSON'"
@@ -477,6 +478,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
               {{ stateConflict ? "Load latest" : "Reset" }}
             </button>
             <button
+              v-if="stateMode === 'Editor'"
               class="primary small"
               :disabled="!stateDirty || stateSaving || stateConflict"
               @click="saveStateJson"
@@ -486,7 +488,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           </div>
           <p v-if="stateError" class="message-error" role="alert">{{ stateError }}</p>
           <StateEditor
-            v-if="stateMode === 'Edit'"
+            v-if="stateMode === 'Editor'"
             :value="shared?.value ?? {}"
             :disabled="stateSaving || stateDirty || !shared"
             @change="editState"
@@ -569,3 +571,8 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
     </template>
   </aside>
 </template>
+
+<style scoped>
+.state-mode-tabs { display: flex; gap: .5rem; margin-bottom: 1rem; }
+.state-mode-tabs [aria-selected="true"] { border-color: var(--accent); background: var(--bg-hover); }
+</style>

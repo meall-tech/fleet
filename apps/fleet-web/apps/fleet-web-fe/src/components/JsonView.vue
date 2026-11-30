@@ -58,7 +58,7 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
       </tbody>
     </table>
     <template v-else-if="parsed && mode === 'Tree' && entries.length && (depth ?? 0) < 6"
-      ><template v-for="[key, value] in entries.slice(0, 100)" :key="key"><div v-if="value === null || typeof value !== 'object'" class="scalar-row"><span class="key">{{ key }}</span><small>{{ value === null ? "null" : typeof value }}</small><code><span v-for="(token,i) in jsonTokens(stringify(value))" :key="i" :class="token.type">{{ token.text }}</span></code></div><details v-else>
+      ><div class="scalar-row column-headings"><span>Key</span><span>Type</span><span>Value</span></div><template v-for="[key, value] in entries.slice(0, 100)" :key="key"><div v-if="value === null || typeof value !== 'object'" class="scalar-row"><span class="key">{{ key }}</span><small :class="'type-' + (value === null ? 'null' : typeof value)">{{ value === null ? "null" : typeof value }}</small><code class="scalar-value">{{ stringify(value) }}</code></div><details v-else>
         <summary
           @click.prevent="
             expanded.set(key, !expanded.get(key));
@@ -68,7 +68,7 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
             );
           "
         >
-          {{ key }} · {{ value === null ? "null" : Array.isArray(value) ? "array" : typeof value }}
+          <span class="key">{{ key }}</span> <small :class="Array.isArray(value) ? 'type-array' : 'type-object'">{{ Array.isArray(value) ? "array" : "object" }}</small> <span>{{ expanded.get(key) ? "Hide" : "Expand" }}</span>
         </summary>
         <JsonView v-if="expanded.get(key)" :text="stringify(value)" :depth="(depth ?? 0) + 1" />
       </details></template>
@@ -95,6 +95,18 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
   margin: 0.4rem 0;
 }
 .scalar-row { display: grid; grid-template-columns: minmax(5rem, 1fr) 5rem minmax(0, 2fr); gap: .5rem; padding: .3rem; overflow-wrap: anywhere; }
+.key { color: #86d993; }
+.type-string { color: #e8b87a; }
+.type-number { color: #8bc7ff; }
+.type-boolean { color: #d7a1f9; }
+.type-null { color: #b6becb; }
+.type-object { color: #7edbd1; }
+.type-array { color: #f0a4bc; }
+.scalar-value { color: var(--text-primary, #f3f4f6); }
+.column-headings { font-weight: 600; border-bottom: 1px solid var(--border); }
+summary { display: grid; grid-template-columns: minmax(5rem, 1fr) 5rem minmax(0, 2fr); gap: .5rem; }
+summary::before { content: "▸"; position: absolute; margin-left: -.8rem; }
+details[open] > summary::before { content: "▾"; }
 .literal {
   font-weight: 700;
 }

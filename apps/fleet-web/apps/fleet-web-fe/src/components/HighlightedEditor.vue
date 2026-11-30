@@ -23,6 +23,9 @@ const emit = defineEmits<{ "update:modelValue": [string] }>();
 <style scoped>
 .editor {
   position: relative;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 1rem 0;
   max-height: 32rem;
   overflow: auto;
   min-height: 16rem;
