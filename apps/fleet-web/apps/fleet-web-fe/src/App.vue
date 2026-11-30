@@ -5,6 +5,8 @@ import {
   CircleHelp,
   Info,
   PanelLeft,
+  Menu,
+  PanelsTopLeft,
   PanelRight,
   Plus,
   X,
@@ -178,7 +180,7 @@ onBeforeUnmount(() => {
           title="Network"
           @click="ui.drawer = !ui.drawer"
         >
-          <PanelLeft :size="19" /></button
+          <PanelLeft class="desktop-panel-icon" :size="19" /><Menu class="mobile-panel-icon" :size="19" /></button
         ><img class="brandmark" src="/icons/meall-mark.svg" alt="MeAll" /><strong
           >MeAll Fleet</strong
         >
@@ -214,7 +216,7 @@ onBeforeUnmount(() => {
           :disabled="!selected || !online"
           @click="ui.inspectorOverlay ? hideInspector() : showInspector()"
         >
-          <PanelRight :size="19" />
+          <PanelRight class="desktop-panel-icon" :size="19" /><PanelsTopLeft class="mobile-panel-icon" :size="19" />
         </button>
       </div>
     </header>
