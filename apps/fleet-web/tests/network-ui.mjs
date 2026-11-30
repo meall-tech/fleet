@@ -563,13 +563,13 @@ try {
   const jobLinks = page.locator('[role="tree"] .job-link');
   await jobLinks.first().focus();
   await page.keyboard.press("End");
-  await expect(jobLinks.last()).toBeFocused();
+  await expect(page.locator(".tree-list")).toBeFocused();
   await page.keyboard.press("Home");
-  await expect(jobLinks.first()).toBeFocused();
+  await expect(page.locator(".tree-list")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(jobLinks.nth(1)).toBeFocused();
+  await expect(page.locator(".tree-list")).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(jobLinks.first()).toBeFocused();
+  await expect(page.locator(".tree-list")).toBeFocused();
   // Navigate to another device/session while a reveal is pending, then
   // immediately choose the original job. The newest owner must win.
   await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();

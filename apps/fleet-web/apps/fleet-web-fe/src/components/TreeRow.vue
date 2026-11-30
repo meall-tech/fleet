@@ -26,6 +26,7 @@ const needsInput = computed(() => {
 });
 const props = defineProps<{
   node: TreeNode;
+  hasJobChildren?: boolean;
   depth: number;
   open: boolean;
   selected: boolean;
@@ -34,7 +35,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ toggle: []; activate: []; action: [name: string] }>();
 
-const hasChildren = computed(() => props.node.children.length > 0);
+const hasChildren = computed(() => props.node.children.length > 0 || props.hasJobChildren);
 const device = computed(() => (props.node.type === "device" ? props.node.device : undefined));
 const session = computed(() => (props.node.type === "session" ? props.node.session : undefined));
 const agent = computed(() => (props.node.type === "agent" ? props.node.agent : undefined));
