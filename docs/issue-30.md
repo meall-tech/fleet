@@ -9,10 +9,12 @@
 - [x] Verify 760/761 boundary and 1280/1440 desktop behavior in browser.
 - [x] Frontend/hub build and lint (generated bundle warnings only).
 - [x] Full test suite and browser suite.
-- [x] Push reviewed implementation to origin/fleet/issue-30; no PR permitted.
+- [x] Push implementation to origin/fleet/issue-30. The current operator instruction prohibits opening a PR (superseding the issue's draft-PR request).
 
 Distribution is tracked and regenerated with the normal frontend build.
 
 Chromium network UI suite passes, including synthetic unbroken URL, wide code/table, oversized image, local horizontal scrolling, full panel bounds, Escape focus restoration and 16px composer focus at 320/390/430. Boundary matrix covers 760/761 and desktop 1280/1440. Existing suite also verifies conversation selection and keyboard panel navigation. Native iOS keyboard/zoom and physical-device rendering were not tested. Full tests pass (one skipped); lint has no errors and generated-bundle warnings.
 
 Follow-up verification: explicit computed spacing contracts now cover conversation scroll/composer padding, network heading/list padding and inspector tabs at 320/390/430/760, alongside half-typography assertions. Build (frontend and hub type checks), npm test (31 pass, one existing skip), lint (955 warnings, zero errors), and the complete Docker-backed Chromium network UI suite passed again. Build left tracked distribution unchanged. No PR opened per the current operator instruction.
+
+Continuation verification: reran `npm run build` (frontend/hub type checks and bundle build), `npm test` (31 passed, one existing skip), `npm run lint` (955 warnings, zero errors), and `node tests/network-ui.mjs` (all Docker-backed Chromium checks passed). Rebuild did not change tracked distribution. No tests were weakened or newly skipped. Physical iOS keyboard/zoom remains untested; no implementation blockers remain.
