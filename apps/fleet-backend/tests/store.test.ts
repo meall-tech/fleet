@@ -44,6 +44,8 @@ test("sessions, browse, names, forks, jobs, restart recovery, approval, interrup
     assert.ok(session.dbPath.startsWith(join(t.options.dataDir, "sessions")));
     assert.equal(store.resolveSession("test").id, session.id);
     assert.deepEqual(session.agents.map((a) => [a.id, a.name, a.kind]), [[1, "Main", "root"]]);
+    const rootCreatedAt = session.agents[0].createdAt;
+    assert.ok(rootCreatedAt && rootCreatedAt > 0);
     const db = new DatabaseSync(store.catalogPath);
     assert.equal((db.prepare("SELECT count(*) as n FROM sessions").get() as { n: number }).n, 1);
     db.close();
@@ -54,6 +56,8 @@ test("sessions, browse, names, forks, jobs, restart recovery, approval, interrup
     const entry = (await store.activeEntries(main.c)).at(-1)!;
     await store.updateState(main.c, { increment: true });
     const fork = await store.fork(main.row, main.c, { entryId: entry.id, name: "alt approach" });
+    assert.ok(fork.createdAt && fork.createdAt >= rootCreatedAt!);
+    const forkCreatedAt = fork.createdAt;
     assert.equal(fork.kind, "fork");
     assert.equal(fork.parentId, 1);
     assert.equal((await store.resolveAgent("Test", "alt approach")).c.id, fork.id);
@@ -65,6 +69,9 @@ test("sessions, browse, names, forks, jobs, restart recovery, approval, interrup
     await store.close();
     store = await t.open();
     assert.equal(store.list()[0].id, session.id);
+    const recoveredAgents = await store.agents(store.resolveSession(session.id));
+    assert.equal(recoveredAgents.find(a => a.id === 1)?.createdAt, rootCreatedAt);
+    assert.equal(recoveredAgents.find(a => a.id === fork.id)?.createdAt, forkCreatedAt);
     await until(async () => (await jobs(store, session.id)).items[watch]?.status === "completed", 30000, "watch completion");
     let run = (await jobs(store, session.id)).items[watch];
     assert.deepEqual(run.phases.map((p) => p.status), ["done", "done", "done"]);

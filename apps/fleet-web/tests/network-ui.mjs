@@ -3,7 +3,7 @@
 //   npm run build && node tests/network-ui.mjs        (HEADED=1 to watch)
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -14,8 +14,15 @@ const { chromium, expect } = require("@playwright/test");
 const app = resolve(import.meta.dirname, "..");
 const backendDir = resolve(app, "../fleet-backend");
 const tmp = mkdtempSync(join(tmpdir(), "dpi-net-ui-"));
+// Keep real checksum phases observable without mutating browser state.
+const bin = join(tmp, "bin");
+mkdirSync(bin);
+const cksum = spawnSync("which", ["cksum"], { encoding: "utf8" }).stdout.trim();
+writeFileSync(join(bin, "cksum"), `#!/bin/sh\nsleep 8\nexec "${cksum}" "$@"\n`);
+chmodSync(join(bin, "cksum"), 0o755);
 const work = join(tmp, "work");
 mkdirSync(join(work, "project-alpha"), { recursive: true });
+writeFileSync(join(work, "project-alpha", "checksum-fixture.txt"), "real checksum phase fixture\n");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const token = () => randomBytes(24).toString("hex");
 const freePort = () =>
@@ -63,6 +70,7 @@ async function backend(name, port, tok) {
       FLEET_PROVIDER: "faux",
       FLEET_START_DIRS: work,
       FLEET_DEVICE_NAME: name,
+      PATH: `${bin}:${process.env.PATH}`,
     },
     backendDir,
   );
@@ -497,11 +505,30 @@ try {
   await expect(snapshot).toContainText("Completed", { timeout: 20000 });
   await expect(snapshot.locator(".job-stepper .ph-done")).toHaveCount(4);
   await expect(snapshot.locator(".job-steps code").filter({ hasText: "git status --short" })).toHaveCount(1);
+  const sidebarSnapshot = page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).first();
+  await expect(sidebarSnapshot).toBeVisible({ timeout: 15000 });
+  await expect(sidebarSnapshot.locator('[role="img"]')).toHaveCount(4);
+  await expect(sidebarSnapshot.locator(".job-stop")).toHaveCount(0);
+  await expect(sidebarSnapshot).toHaveAttribute("role", "treeitem");
+  await sidebarSnapshot.locator(".job-link").focus();
+  await page.keyboard.press("Enter");
+  await expect(snapshot).toBeInViewport();
   await page.getByRole("button", { name: "Run Change watch" }).click();
   const watching = chat().locator(".job-run").filter({ hasText: "Change watch" }).first();
-  await expect(watching.locator(".job-stepper .ph-running, .job-stepper .ph-waiting")).toContainText("Watch", { timeout: 15000 });
-  await expect(page.locator(".task-row").filter({ hasText: "Change watch #1" })).toBeVisible();
-  await watching.getByRole("button", { name: "Stop" }).click();
+  const sidebarWatch = page.locator(".sidebar-job").filter({ hasText: "Change watch" }).first();
+  const runningDot = sidebarWatch.locator("i.running").first();
+  await expect(runningDot).toBeVisible({ timeout: 15000 });
+  expect(await runningDot.evaluate(el => {
+    const s = getComputedStyle(el);
+    return [s.backgroundColor, s.animationName, s.animationDuration, s.animationTimingFunction];
+  })).toEqual(["rgb(0, 216, 127)", "dpi-pulse", "1.1s", "ease-in-out"]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(runningDot).toBeVisible();
+  expect(await runningDot.evaluate(el => getComputedStyle(el).animationName)).toBe("none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect(await sidebarWatch.locator(".job-link").evaluate(el => getComputedStyle(el).fontSize)).toBe("15px");
+  expect((await sidebarWatch.boundingBox()).height).toBe(34);
+  await sidebarWatch.getByRole("button", { name: "Stop Change watch", exact: true }).click();
   await expect(watching).toContainText("Stopped", { timeout: 15000 });
   await page.getByRole("button", { name: "Run Release check" }).click();
   const release = chat().locator(".job-run").filter({ hasText: "Release check" }).first();
@@ -527,7 +554,184 @@ try {
       .filter({ hasText: /#\d+/ })
       .first(),
   ).toBeVisible({ timeout: 10000 });
+  // A transcript can arrive much later than the sidebar. Navigation must not expire.
+  const revealRow = page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).first();
+  await expect(revealRow).toBeVisible();
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    window.__originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...args) {
+      if (this.dataset.jobRun) window.__revealedRuns.push(this.dataset.jobRun);
+      return window.__originalScrollIntoView.apply(this, args);
+    };
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.waitForTimeout(7100);
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  // Reconnect/render delays beyond ten seconds must still reveal the card.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.waitForTimeout(10400);
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  // A newer job selection supersedes an outstanding reveal of another run.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  const releaseRow = page.locator(".sidebar-job").filter({ hasText: "Release check" }).first();
+  await releaseRow.locator(".job-link").click();
+  const releaseId = await release.getAttribute("data-delayed-run");
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => window.__revealedRuns)).toEqual([releaseId]);
+  const jobLinks = page.locator('[role="tree"] .job-link');
+  await jobLinks.first().focus();
+  await page.keyboard.press("ArrowLeft");
+  const ownerRow = page.locator('.tree-row.focus');
+  await expect(ownerRow).toHaveCount(1);
+  const ownerKey = await ownerRow.getAttribute('data-key');
+  await page.keyboard.press("ArrowLeft");
+  await expect(ownerRow).toHaveAttribute('aria-expanded', 'false');
+  await expect(revealRow).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(ownerRow).toHaveAttribute('aria-expanded', 'true');
+  await expect(revealRow).toBeVisible();
+  const visibleRows = await page.locator('[role="tree"] .tree-row, [role="tree"] .sidebar-job').count();
+  for (let i = 0; i < visibleRows && !await jobLinks.first().evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(jobLinks.first()).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator('.tree-row.focus')).toHaveAttribute('data-key', ownerKey);
+  // Navigate to another device/session while a reveal is pending, then
+  // immediately choose the original job. The newest owner must win.
+  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByLabel("Device", { exact: true }).selectOption("box-a");
+  await page.getByLabel("Session name").fill("Job navigation A");
+  await page.getByRole("button", { name: "Create session", exact: true }).click();
+  await expect(page.locator(".device-chip")).toHaveText("box-a");
+  await revealRow.locator(".job-link").click();
+  await expect(page.locator(".device-chip")).toHaveText("box-b");
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(1);
+  // Unmounting the sidebar must cancel an outstanding reveal, even if the
+  // same run card becomes available after the sidebar is mounted again.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.getByRole("button", { name: "Collapse network" }).click();
+  await page.getByRole("button", { name: "Expand network" }).click();
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => window.__revealedRuns)).toEqual([]);
+  await page.evaluate(() => { Element.prototype.scrollIntoView = window.__originalScrollIntoView; });
   pass("durable jobs: run cards with phases and steps, stop, approval across reload, agent run, task tree, stop all");
+
+  // Archived view retains job history and navigation without restoring its owner.
+  const archivedJobOwner = page.locator(".tree-row.agent.sel");
+  const archivedJobKey = await archivedJobOwner.getAttribute("data-key");
+  await archivedJobOwner.hover();
+  await archivedJobOwner.getByRole("button", { name: /Archive agent/ }).click();
+  await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  const archivedJobRow = page.locator(`.tree-row[data-key="${archivedJobKey}"]`);
+  await expect(archivedJobRow).toBeVisible();
+  await expect(revealRow).toBeVisible({ timeout: 15000 });
+  await revealRow.locator(".job-link").click();
+  // The sidebar is newest-first; resolve the clicked run rather than assuming
+  // it is the first agent-started transcript card.
+  const revealedRun = await revealRow.locator(".job-link").getAttribute("data-run-id");
+  await expect(chat().locator(`[data-job-run="${revealedRun}"]`)).toBeInViewport({ timeout: 15000 });
+  await expect(archivedJobRow).toHaveClass(/sel/);
+  await archivedJobRow.hover();
+  await archivedJobRow.getByRole("button", { name: /Unarchive agent/ }).click();
+  await page.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(archivedJobRow).toBeVisible();
+  pass("archived job owner: history navigation without unarchiving");
+
+  // Controlled network fixtures exercise actual private form rendering and draft isolation.
+  const inputs = [
+    { id: "ui-first", agentId: "1", title: "First private request", prompt: "First private prompt", state: "pending" },
+    { id: "ui-second", agentId: "1", title: "Second private request", prompt: "Second private prompt", state: "pending", secret: true },
+    { id: "ui-other", agentId: "999", title: "Hidden private request", prompt: "Never render this prompt", state: "pending" },
+  ];
+  let privateOwnerUrl;
+  let inputOffline = false;
+  await page.route("**/operator-inputs**", async route => {
+    if (inputOffline) { await route.abort(); return; }
+    const url = decodeURIComponent(route.request().url());
+    if (!privateOwnerUrl && url.includes("/devices/box-b/")) privateOwnerUrl = url.split("/operator-inputs")[0];
+    if (url.split("/operator-inputs")[0] !== privateOwnerUrl) {
+      await route.fulfill({ json: [{ id: "foreign-private", agentId: "1", title: "Foreign private request", prompt: "Never render foreign session prompt", state: "pending" }] });
+      return;
+    }
+    const id = /operator-inputs\/([^/]+)\/(?:reply|cancel)/.exec(url)?.[1];
+    if (id) {
+      inputs.splice(inputs.findIndex(r => r.id === id), 1);
+      await route.fulfill({ json: { ok: true } });
+    } else await route.fulfill({ json: inputs });
+  });
+  await page.reload();
+  const cards = page.locator(".operator-input-card");
+  await expect(cards).toHaveCount(2, { timeout: 15000 });
+  await expect(page.getByText("Never render foreign session prompt", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Never render this prompt", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible();
+  inputOffline = true;
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toHaveCount(0, { timeout: 15000 });
+  inputOffline = false;
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible({ timeout: 15000 });
+  await cards.nth(0).getByRole("textbox").fill("first answer");
+  await cards.nth(1).getByLabel("Secret reply", { exact: true }).fill("second draft");
+  await stop(b);
+  await expect(row("box-b").locator(".dot.off")).toBeVisible({ timeout: 20000 });
+  await expect(cards).toHaveCount(0);
+  b = await backend("box-b", portB, tokenB);
+  await expect(row("box-b").locator(".dot.on")).toBeVisible({ timeout: 40000 });
+  await expect(cards).toHaveCount(2, { timeout: 15000 });
+  await expect(cards.nth(1).getByLabel("Secret reply", { exact: true })).toHaveValue("");
+  await cards.nth(0).getByRole("textbox").fill("first answer");
+  await cards.nth(1).getByLabel("Secret reply", { exact: true }).fill("second draft");
+  await cards.nth(0).getByRole("button", { name: "Send reply" }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.getByLabel("Secret reply", { exact: true })).toHaveValue("second draft");
+  await cards.getByRole("button", { name: "Cancel request" }).click();
+  await expect(cards).toHaveCount(0);
+  await page.unroute("**/operator-inputs**");
+  pass("operator input: private ownership, attention pill, independent secret draft, reply and cancel resolution (network fixtures)");
 
   // Context bar: the auto-compaction marker moves with the keyboard and the session keeps it.
   await tab("Session");
@@ -620,9 +824,143 @@ try {
     await expect(chat().locator(".entry.pi-assistant").last()).toContainText("Tool finished", { timeout: 15000 });
   }
   pass("twelve real task-owned subagents with long labels");
+  // A real owner with twelve subagents also owns a durable job.
+  const mixedOwner = page.locator(`.tree-row.agent[data-key="${await page.locator(".tree-row.agent.sel").getAttribute("data-key")}"]`);
+  const mixedOwnerKey = await mixedOwner.getAttribute("data-key");
+  await send("job: workspace-snapshot");
+  await expect(chat().locator(".job-run").first()).toContainText("Completed", { timeout: 30000 });
+  await expect(mixedOwner).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(() => page.locator(".sidebar-job").count()).toBeGreaterThan(5);
+  const mixedJobCount = await page.locator(".sidebar-job").count();
+  // Actual creation order: twelve children, their owner's job, then a new child.
+  const earlierChildren = await page.locator('.tree-row.agent').evaluateAll(rows => rows.filter(r => r.textContent.includes('long nested label')).map(r => r.dataset.key));
+  const interleavedJobKey = await page.locator('.sidebar-job').last().getAttribute('data-key');
+  await send('delegate: Chronological child after owner job');
+  await expect(chat().locator('.entry.pi-assistant').last()).toContainText('Tool finished', { timeout: 15000 });
+  const laterChild = page.locator('.tree-row.agent').filter({ hasText: 'Chronological child after owner job' });
+  await expect(laterChild).toBeVisible();
+  const laterKey = await laterChild.getAttribute('data-key');
+  const orderedKeys = await page.locator('.tree-row.agent, .sidebar-job').evaluateAll(rows => rows.map(r => r.dataset.key));
+  expect(earlierChildren).toHaveLength(12);
+  for (const key of earlierChildren) expect(orderedKeys.indexOf(key)).toBeLessThan(orderedKeys.indexOf(interleavedJobKey));
+  expect(orderedKeys.indexOf(interleavedJobKey)).toBeLessThan(orderedKeys.indexOf(laterKey));
+
+  const metrics = await page.evaluate(() => {
+    const agent = [...document.querySelectorAll('.tree-row.agent')].find(row => row.textContent.includes('Chronological child after owner job'));
+    const job = [...document.querySelectorAll('.sidebar-job')].at(-1);
+    return [agent, job].map(row => {
+      const icon = row.querySelector('svg');
+      const label = row.querySelector('.name, .job-link>span');
+      const style = getComputedStyle(label);
+      return { height: row.getBoundingClientRect().height,
+        level: row.getAttribute('aria-level'),
+        iconX: icon.getBoundingClientRect().x,
+        iconWidth: icon.getBoundingClientRect().width,
+        iconHeight: icon.getBoundingClientRect().height,
+        labelX: label.getBoundingClientRect().x,
+        fontSize: style.fontSize, fontFamily: style.fontFamily,
+        fontWeight: style.fontWeight, lineHeight: style.lineHeight };
+    });
+  });
+  expect(metrics[0]).toEqual(metrics[1]);
+
+  await page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).last().locator(".job-link").click();
+  await expect(page.locator(".tree-row.agent.sel")).toHaveAttribute("data-key", mixedOwnerKey);
+  for (const ancestor of [mixedOwner, page.locator(".tree-row.session").filter({ hasText: "Renamed B" }), page.locator('.tree-row.device[data-key="box-b"]')]) {
+    await ancestor.locator("button.chev").click();
+    await expect(page.locator(".sidebar-job")).toHaveCount(ancestor === mixedOwner ? mixedJobCount - 1 : 0);
+    await ancestor.locator("button.chev").click();
+    await expect(page.locator(".sidebar-job")).toHaveCount(mixedJobCount);
+  }
+  pass("mixed subagent/job owner collapse and job navigation");
+  // Recursive ownership: A(J1, B(J2, C), J3), never a session-flat list.
+  await laterChild.locator('.name').click();
+  await expect(laterChild).toHaveClass(/sel/);
+  await expect(chat()).toContainText('Chronological child after owner job');
+  await page.waitForTimeout(500);
+  await send('job: workspace-snapshot');
+  await expect(chat().locator('.job-run').first()).toContainText('Completed', { timeout: 30000 });
+  await expect(chat().locator('.entry.pi-assistant').filter({ hasText: 'Tool finished' }).last()).toContainText('Tool finished', { timeout: 15000 });
+  await page.waitForTimeout(500);
+  // Test-only transport fixture: task children intentionally cannot delegate.
+  // Transform network SSE snapshots, leaving production restrictions intact.
+  const nestedOwnerId = Number((await laterChild.getAttribute('data-key')).split('/').at(-1));
+  await page.evaluate((ownerId) => {
+    const parse = JSON.parse;
+    window.restoreRecursiveFixture = () => { JSON.parse = parse; };
+    JSON.parse = function (...args) {
+      const value = parse.apply(this, args);
+      const visit = (node) => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node.agents)) {
+          const owner = node.agents.find(agent => agent.id === ownerId);
+          if (owner && !node.agents.some(agent => agent.id === 999999))
+            node.agents.push({ ...owner, id: 999999, name: 'Recursive grandchild C', ownerAgentId: owner.id, parentId: undefined, createdAt: Date.now() });
+        }
+        for (const child of Object.values(node)) if (child && typeof child === 'object') visit(child);
+      };
+      visit(value);
+      return value;
+    };
+  }, nestedOwnerId);
+  await page.getByRole('button', { name: 'Rename agent', exact: true }).click();
+  await page.getByLabel('Agent name', { exact: true }).fill('Chronological child after owner job B');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  if (await laterChild.getAttribute('aria-expanded') !== 'true') await laterChild.locator('button.chev').click();
+  const grandchild = page.locator('.tree-row.agent').filter({ hasText: 'Recursive grandchild C' });
+  await expect(grandchild).toBeVisible({ timeout: 15000 });
+  expect(Number(await grandchild.getAttribute('aria-level'))).toBe(Number(await laterChild.getAttribute('aria-level')) + 1);
+  const nestedJob = page.locator('.sidebar-job').last();
+  expect(await nestedJob.getAttribute('aria-level')).toBe(await grandchild.getAttribute('aria-level'));
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeHidden();
+  await expect(page.locator('.sidebar-job')).toHaveCount(mixedJobCount);
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeVisible();
+  await mixedOwner.locator('.name').click();
+  await send('job: workspace-snapshot');
+  await expect(chat().locator('.job-run').last()).toContainText('Completed', { timeout: 30000 });
+  await expect(page.locator('.sidebar-job')).toHaveCount(mixedJobCount + 2);
+  const recursiveKeys = await page.locator('.tree-row.agent, .sidebar-job').evaluateAll(rows => rows.map(row => row.dataset.key));
+  const bKey = await laterChild.getAttribute('data-key');
+  const cKey = await grandchild.getAttribute('data-key');
+  const jobKeys = await page.locator('.sidebar-job').evaluateAll(rows => rows.map(row => row.dataset.key));
+  const j2Key = jobKeys[jobKeys.length - 2];
+  const j3Key = jobKeys[jobKeys.length - 1];
+  expect(recursiveKeys.indexOf(interleavedJobKey)).toBeLessThan(recursiveKeys.indexOf(bKey));
+  expect(recursiveKeys.indexOf(bKey)).toBeLessThan(recursiveKeys.indexOf(j2Key));
+  expect(recursiveKeys.indexOf(j2Key)).toBeLessThan(recursiveKeys.indexOf(cKey));
+  expect(recursiveKeys.indexOf(cKey)).toBeLessThan(recursiveKeys.indexOf(j3Key));
+  await laterChild.click();
+  await page.keyboard.press('ArrowLeft');
+  await expect(grandchild).toBeHidden();
+  await page.keyboard.press('ArrowRight');
+  await expect(grandchild).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.sidebar-job').filter({ has: page.locator(':focus') })).toHaveAttribute('data-key', j2Key);
+  await page.keyboard.press('ArrowLeft');
+  await expect(laterChild).toHaveClass(/focus/);
+  await page.screenshot({ path: '/tmp/issue33-recursive.png' });
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeHidden();
+  await page.screenshot({ path: '/tmp/issue33-recursive-collapsed.png' });
+  await laterChild.locator('button.chev').click();
+  pass('recursive owner nesting, nested metrics and independent collapse');
+
+  await laterChild.click();
+  await send('job: change-watch');
+  const nestedWatch = page.locator(`.sidebar-job[data-key^="${bKey}/job/"]`).filter({ hasText: 'Change watch' }).last();
+  await expect(nestedWatch).toBeVisible({ timeout: 15000 });
+  expect(await nestedWatch.getAttribute('data-key')).toContain(`${bKey}/job/`);
+  await nestedWatch.locator('.job-link').click();
+  await expect(page.locator('.tree-row.agent.sel')).toHaveAttribute('data-key', bKey);
+  await nestedWatch.getByRole('button', { name: 'Stop Change watch', exact: true }).click();
+  await expect(chat().locator('.job-run').filter({ hasText: 'Change watch' }).last()).toContainText('Stopped', { timeout: 15000 });
+  await page.evaluate(() => window.restoreRecursiveFixture());
 
   // Agent archive: abort-then-archive a subagent, cascade counts, archived-only view, unarchive.
   const agentRowByText = (text) => page.locator(".tree-row.agent").filter({ hasText: text }).first();
+  const beforeArchivedInput = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
   await agentRowByText("Child 0").hover();
   await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
@@ -631,10 +969,23 @@ try {
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   const archivedRow = agentRowByText("Child 0");
   await expect(archivedRow).toBeVisible({ timeout: 10000 });
+  const archivedKey = await archivedRow.getAttribute("data-key");
+  const [, , archivedSession, , archivedAgent] = archivedKey.split("/");
+  await page.route("**/operator-inputs**", route => route.fulfill({ json:
+    decodeURIComponent(route.request().url()).includes(`/sessions/${archivedSession}/`)
+      ? [{ id: "archived-input", agentId: archivedAgent, title: "Archived owner request", prompt: "Archived owner prompt", state: "pending" }] : []
+  }));
+  await expect(page.locator(".input-pill").filter({ hasText: `#${archivedAgent} needs input` })).toBeVisible({ timeout: 15000 });
+  await page.locator(".input-pill").filter({ hasText: `#${archivedAgent} needs input` }).click();
+  await expect(page.locator(".operator-input-card")).toContainText("Archived owner prompt", { timeout: 15000 });
+  await expect(archivedRow).toHaveClass(/sel/);
+  await page.unroute("**/operator-inputs**");
+  pass("archived input owner: attention navigates to archived owner without unarchiving");
   await archivedRow.hover();
   await archivedRow.getByRole("button", { name: /Unarchive agent/ }).click();
   await page.getByRole("button", { name: "Active", exact: true }).click();
   await expect(agentRowByText("Child 0")).toBeVisible({ timeout: 10000 });
+  await page.locator(`.tree-row[data-key="${beforeArchivedInput}"]`).click();
   pass("agent archive: hide, archived-only view, unarchive with history intact");
 
   // Reload: selection and fold state come back from the hub's ui_state.
@@ -715,7 +1066,7 @@ try {
 
   // Breadcrumb: device › workspace › agent levels.
   const crumbs = page.getByRole("navigation", { name: "Conversation lineage" });
-  await expect(crumbs.locator(".crumb-kind")).toHaveText(["device", "workspace", "agent"]);
+  await expect(crumbs.locator(".crumb-kind")).toHaveText(["device", "workspace", /^(sub)?agent$/]);
   await expect(crumbs.locator(".device-icon")).toHaveCount(1);
   pass("breadcrumb labels device, workspace and agent");
 
