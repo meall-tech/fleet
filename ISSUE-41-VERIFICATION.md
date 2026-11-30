@@ -95,3 +95,16 @@ No code or assertions changed; full presentation scope remains implemented. Fres
 - Same environment `timeout 240 node tests/browser-close.mjs`: FAIL: Chrome closed, real-model completion text absent after 20s.
 
 Evidence logs: `/tmp/i41-next-*.log`. These reproduce real runtime/model and provisioning prerequisites outside the JSON presentation scope, not suppressed test failures. Full integration acceptance remains unclaimed. No PR, merge or deployment performed. Provisioning a service-managed test device requires authorization outside this request.
+
+## Current requested continuation
+
+Fresh checks (no assertions weakened):
+- `npm test`: PASS (34 passed, one gated skip); `npm run build`, `npm run lint`: PASS.
+- `node tests/json-browser.mjs`, `node tests/chat-scroll.mjs`, `node tests/operator-input-ui.mjs`, `node tests/network-ui.mjs`: PASS. Network coverage includes forks, specialized cards, durable jobs, reconnect, scrolling and responsive layout.
+- `FLEET_URL=http://localhost:14789 FLEET_DEVICE=fleet-dev timeout 240 node tests/agent-features.mjs`: ALL REAL AGENT FEATURE CHECKS PASSED, including steering, subagent, compaction and reset. Earlier steering failure is not reproducible this run.
+- Same environment `json-docker.mjs`: PASS.
+- Same environment `browser-close.mjs`: FAIL after Chrome reopens. Investigation: snapshot shows the operator's unrelated active issue-41 conversation, not the newly created Browser close session. Test writes shared hub `tree.selected` before opening Chrome and assumes that selection survives until reopening; this shared operator hub does not provide isolated UI state. Tool output presence and agent idle assertions both passed before reattachment. This is concrete cross-client selection interference, not evidence of missing model completion. Needs an isolated hub/device fixture, not weaker assertions.
+- Same environment `device-ui.mjs`: FAIL at line 110. Snapshot explicitly shows `Change watch run 1: Waiting for you`, Watch 4/5; expected `.ph-running` is absent because workflow awaits operator action, rather than rendering a running phase incorrectly. Needs isolated compatible runtime fixture.
+- Same environment `e2e-network.mjs`: BLOCKED missing `/opt/meall-fleet/e2e`; provisioning is deployment, forbidden by current instruction.
+
+Evidence: `/tmp/i41-investigate*.log`, `/tmp/i41-final-{unit,build,lint}.log`. No deployment, merge or PR. Remaining external blocker is a provisioned isolated test hub/service-managed device, without shared operator selection or workflow checkpoint interference. Full real-device acceptance is not claimed.
