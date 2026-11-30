@@ -654,6 +654,15 @@ try {
   await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible({ timeout: 15000 });
   await cards.nth(0).getByRole("textbox").fill("first answer");
   await cards.nth(1).getByLabel("Secret reply", { exact: true }).fill("second draft");
+  await stop(b);
+  await expect(row("box-b").locator(".dot.off")).toBeVisible({ timeout: 20000 });
+  await expect(cards).toHaveCount(0);
+  b = await backend("box-b", portB, tokenB);
+  await expect(row("box-b").locator(".dot.on")).toBeVisible({ timeout: 40000 });
+  await expect(cards).toHaveCount(2, { timeout: 15000 });
+  await expect(cards.nth(1).getByLabel("Secret reply", { exact: true })).toHaveValue("");
+  await cards.nth(0).getByRole("textbox").fill("first answer");
+  await cards.nth(1).getByLabel("Secret reply", { exact: true }).fill("second draft");
   await cards.nth(0).getByRole("button", { name: "Send reply" }).click();
   await expect(cards).toHaveCount(1);
   await expect(cards.getByLabel("Secret reply", { exact: true })).toHaveValue("second draft");
