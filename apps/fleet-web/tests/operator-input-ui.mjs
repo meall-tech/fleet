@@ -8,7 +8,7 @@ const browser = await chromium.launch({headless:true});
 try {
  const page = await browser.newPage();
  page.on('pageerror', error => { throw error; });
- let polls = 0, listFail = false, fail = false, operations = [];
+ let polls = 0, listFail = false, fail = false, operations = [], replies = [];
  const cards = [
  {id:'a', choices:['Approve','Decline']}, {id:'b'}, {id:'c',choices:['one','two','three','four']}, {id:'d',secret:true}, {id:'e',choices:['A very long choice '.repeat(15),'Other']}
  ].map(c=>({state:'pending',title:'Request',prompt:'Long prompt '.repeat(40),agentId:1,...c}));
@@ -17,6 +17,7 @@ try {
    polls++; await new Promise(r=>setTimeout(r, polls%2 ? 150:700));
    await route.fulfill({status:listFail?500:200,json:listFail?{error:{message:"List unavailable"}}:cards});
   } else {
+   if (route.request().url().endsWith('/reply') && !route.request().url().includes('/d/')) replies.push(route.request().postDataJSON());
    operations.push(route.request().url().split('/').slice(-2).join('/'));
    await new Promise(r=>setTimeout(r,300));
    await route.fulfill({status:fail?500:200,json:fail?{error:'Retry available'}:{ok:true}});
@@ -58,6 +59,10 @@ try {
  await page.getByRole('button',{name:'Approve',exact:true}).dblclick();
  await page.waitForTimeout(500); assert.deepEqual(operations,['a/reply']);
  assert.equal(await draft.inputValue(),'ordinary draft');
+ assert.deepEqual(replies.at(-1),{value:'Approve'});
+ await draft.locator('..').getByRole('button',{name:'Send reply'}).click();
+ await page.waitForTimeout(500);
+ assert.deepEqual(replies.at(-1),{value:'ordinary draft'});
  await page.getByRole('combobox').selectOption('four');
  fail=true;
  await page.locator('article').filter({has:page.getByRole('combobox')}).getByRole('button',{name:'Send reply'}).click();
@@ -65,8 +70,17 @@ try {
  fail=false;
  await page.locator('article').filter({has:page.getByRole('combobox')}).getByRole('button',{name:'Send reply'}).click();
  await page.waitForTimeout(500);
- await page.getByRole('button',{name:'Cancel request'}).first().click(); await page.waitForTimeout(500);
- assert.ok(operations.includes('b/cancel'));
+ assert.deepEqual(replies.at(-1),{value:'four'});
+ fail=true;
+ const cancelsBefore=operations.filter(x=>x==='new/cancel').length;
+ await page.waitForTimeout(3300);
+ await page.locator('article').filter({has:page.getByRole('button',{name:'Continue',exact:true})}).getByRole('button',{name:'Cancel request'}).dblclick(); await page.waitForTimeout(500);
+ assert.equal(operations.filter(x=>x==='new/cancel').length,cancelsBefore+1);
+ assert.ok(await page.getByRole('alert').count());
+ fail=false;
+ await page.locator('article').filter({has:page.getByRole('button',{name:'Continue',exact:true})}).getByRole('button',{name:'Cancel request'}).click(); await page.waitForTimeout(500);
+ assert.equal(operations.filter(x=>x==='new/cancel').length,cancelsBefore+2);
+ assert.ok(operations.includes('new/cancel'));
  const secret = page.getByRole('textbox',{name:'Secret reply'});
  assert.equal(await secret.getAttribute('type'),'password');
  fail=true;
@@ -92,5 +106,6 @@ try {
  assert.notEqual(await page.getByRole('button',{name:'Decline',exact:true}).evaluate(e=>getComputedStyle(e).outlineStyle),'none');
  await page.keyboard.press('Enter'); await page.waitForTimeout(500);
  assert.equal(operations.at(-1),'a/reply');
+ assert.deepEqual(replies.at(-1),{value:'Decline'});
  console.log('Desktop/mobile alignment, overflow, varied-latency polls, focus/draft, direct choice, duplicate guard, selector retry, cancellation and session isolation passed');
 } finally { await browser.close(); await server.close(); }
