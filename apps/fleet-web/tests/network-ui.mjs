@@ -721,6 +721,47 @@ try {
   await page.locator('#responsive-probe').evaluate(el => el.remove());
   pass('phone adversarial overflow, full panels, dismissal and composer focus');
 
+  // Compare computed styles with the mobile stylesheet disabled: this tests
+  // density and desktop non-interference against the same live application.
+  for (const width of [320, 390, 430, 760, 761, 1280, 1440]) {
+    await page.setViewportSize({width, height:900});
+    const measurements = await page.evaluate(() => {
+      const read = () => Object.fromEntries(['.brand strong', '.tree-head', '.chat-scroll', '.composer-region'].map(selector => {
+        const style = getComputedStyle(document.querySelector(selector));
+        return [selector, [style.fontSize, style.paddingTop, style.paddingLeft]];
+      }));
+      const actual = read();
+      const rules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]);
+      const mobile = rules.filter(rule => /760px/.test(rule.conditionText || ''));
+      const saved = mobile.map(rule => rule.conditionText);
+      mobile.forEach(rule => rule.media.mediaText = 'not all');
+      const baseline = read();
+      mobile.forEach((rule, index) => rule.media.mediaText = saved[index]);
+      return {actual, baseline};
+    });
+    if (width > 760) {
+      expect(measurements.actual).toEqual(measurements.baseline);
+      expect(await page.locator('.desktop-panel-icon').first().evaluate(el => getComputedStyle(el).display)).not.toBe('none');
+      await expect(page.locator('.mobile-panel-icon').first()).toBeHidden();
+      if (width >= 1280) {
+        const separator = page.getByRole('separator', {name:'Resize network tree'});
+        const bounds = await separator.boundingBox();
+        const before = await page.locator('.network-sidebar').evaluate(el => el.getBoundingClientRect().width);
+        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 20);
+        await page.mouse.down();
+        await page.mouse.move(bounds.x + 30, bounds.y + 20);
+        await page.mouse.up();
+        expect(await page.locator('.network-sidebar').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(before);
+      }
+    }
+    else {
+      for (const selector of ['.brand strong', '.tree-head']) {
+        expect(parseFloat(measurements.actual[selector][0])).toBeCloseTo(parseFloat(measurements.baseline[selector][0]) / 2, 1);
+      }
+    }
+  }
+  pass('computed mobile half typography and desktop stylesheet non-interference');
+
   // Breakpoints and reduced motion must preserve essential controls and page bounds.
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const width of [320, 360, 390, 430, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
