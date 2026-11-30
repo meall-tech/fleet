@@ -10,6 +10,7 @@ import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import {
   attempt,
+  hideInspector,
   expanded,
   layout,
   network,
@@ -298,6 +299,8 @@ const isSelected = (node: TreeNode) =>
 
 function activate(node: TreeNode) {
   focusKey.value = node.key;
+  // Selecting a conversation should reveal it beneath the mobile inspector overlay.
+  if (node.type !== "device") hideInspector();
   if (node.type === "device") return openDevice(node.device.id);
   if (node.type === "agent")
     return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id });
