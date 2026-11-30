@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { OperatorInputRequest } from "@sdk/operator-input";
 import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "../client/operator-input";
 
+import { inputAttention, inputSessionKey } from "../client/input-attention";
 const props = defineProps<{ deviceId?: string; sessionId?: string; supported: boolean }>();
+import { selected, select } from "../client/store";
+const ownRequests = computed(() => requests.value.filter(r => r.agentId === String(selected.value?.agentId)));
+const otherAgents = computed(() => Object.entries(inputAttention.value).flatMap(([key, ids]) => {
+  const [deviceId, sessionId] = JSON.parse(key) as [string, string];
+  return ids.filter(id => !(deviceId === selected.value?.deviceId && sessionId === selected.value?.sessionId && id === String(selected.value?.agentId))).map(id => ({ key: `${key}:${id}`, deviceId, sessionId, agentId: Number(id) }));
+}));
 const requests = ref<OperatorInputRequest[]>([]);
 const replies = ref<Record<string, string>>({});
 const errors = ref<Record<string, string>>({});
@@ -37,6 +44,7 @@ async function refresh(deviceId: string, sessionId: string) {
     const nextIds = new Set(pending.map((request) => request.id));
     for (const id of Object.keys(replies.value)) if (!nextIds.has(id)) delete replies.value[id];
     requests.value = pending;
+    inputAttention.value[inputSessionKey(deviceId, sessionId)] = [...new Set(pending.map(r => r.agentId))];
   } catch (error) {
     if (!current.signal.aborted && run === generation)
       errors.value = { ...errors.value, _list: error instanceof Error ? error.message : String(error) };
@@ -91,8 +99,9 @@ async function cancel(request: OperatorInputRequest) {
   <p v-if="deviceId && sessionId && !supported" class="operator-input-unavailable" role="status">
     This core does not advertise operator input support. Update the core to use operator prompts.
   </p>
-  <section v-if="supported && (requests.length || errors._list)" class="operator-inputs" aria-label="Operator input requests">
-    <article v-for="request in requests" :key="request.id" class="operator-input-card">
+  <section v-if="supported && (requests.length || otherAgents.length || errors._list)" class="operator-inputs" aria-label="Operator input requests">
+    <button v-for="id in otherAgents" :key="id.key" class="input-pill" @click="select(id)">✋ Agent #{{ id.agentId }} needs input</button>
+    <article v-for="request in ownRequests" :key="request.id" class="operator-input-card">
       <header><strong>{{ request.title }}</strong><span>Agent #{{ request.agentId }}</span></header>
       <p>{{ request.prompt }}</p>
       <p v-if="request.secret" class="operator-input-boundary">
@@ -123,6 +132,7 @@ async function cancel(request: OperatorInputRequest) {
 </template>
 
 <style scoped>
+.input-pill { color: #e8be45; border: 1px solid currentColor; border-radius: 999px; padding: 5px 12px; justify-self: start; }
 .operator-input-unavailable { margin: 10px 20px; color: var(--muted); font-size: 13px; }
 .operator-inputs { display: grid; gap: 10px; padding: 12px clamp(20px, 3vw, 46px); border-top: 1px solid var(--line); }
 .operator-input-card { min-width: 0; overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }

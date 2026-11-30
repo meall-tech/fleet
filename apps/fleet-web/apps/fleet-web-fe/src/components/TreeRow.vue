@@ -17,6 +17,13 @@ import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import { ago, showArchived, archivedCount } from "../client/store";
 
+import { inputAttention, inputSessionKey } from "../client/input-attention";
+const needsInput = computed(() => {
+ const n = props.node;
+ if (n.type === "device") return false;
+ const ids = inputAttention.value[inputSessionKey(n.deviceId, n.type === "session" ? n.session.id : n.sessionId)] ?? [];
+ return n.type === "session" ? ids.length > 0 : ids.includes(String(n.agent.id));
+});
 const props = defineProps<{
   node: TreeNode;
   depth: number;
@@ -83,7 +90,7 @@ const title = computed(() => {
 <template>
   <div
     class="tree-row"
-    :class="[node.type, { sel: selected, focus: focused, stale: node.stale }]"
+    :class="[node.type, { needsInput, sel: selected, focus: focused, stale: node.stale }]"
     :style="{ '--depth': depth }"
     role="treeitem"
     :aria-level="depth + 1"
@@ -214,3 +221,7 @@ const title = computed(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.tree-row.needsInput { color: #e8be45; background: #e8be4515; }
+</style>

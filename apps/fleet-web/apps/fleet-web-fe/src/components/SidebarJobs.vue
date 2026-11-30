@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from 'vue';
+import { Workflow, Square } from '@lucide/vue';
+import type { JobRun, JobRunsDoc } from '@sdk/jobs';
+import { JOB_RUNS_DOC } from '@sdk/jobs';
+import { deviceClient } from '../client/hub';
+import { select, attempt, agentState, selected } from '../client/store';
+import type { AgentTarget } from '../client/composables';
+const props = defineProps<{ target: AgentTarget; depth: number }>();
+const runs = ref<JobRun[]>([]);
+let generation = 0;
+let timer: ReturnType<typeof setTimeout>;
+watch(() => props.target, () => { const g = ++generation; clearTimeout(timer); runs.value = []; void refresh(g); }, { immediate: true });
+async function refresh(g: number) {
+  try {
+    const t = props.target;
+    const doc = await deviceClient(t.deviceId).agent(t.sessionId, t.agentId).doc<JobRunsDoc>(JOB_RUNS_DOC);
+    if (g === generation) runs.value = Object.values(doc.value?.items ?? {}).sort((a,b) => b.id-a.id);
+  } catch { /* Offline rows retain their last known state. */ }
+  finally { if (g === generation) timer = setTimeout(() => void refresh(g), 3000); }
+}
+onBeforeUnmount(() => { generation++; clearTimeout(timer); });
+let revealTimer: ReturnType<typeof setTimeout>;
+onBeforeUnmount(() => clearTimeout(revealTimer));
+function open(run: JobRun) {
+  select(props.target);
+  let tries = 0;
+  const reveal = () => {
+    const t = props.target;
+    if (selected.value?.agentId !== t.agentId || selected.value?.sessionId !== t.sessionId || selected.value?.deviceId !== t.deviceId) return;
+    const card = document.querySelector(`[data-job-run="${run.id}"]`);
+    if (card && agentState.value.docs[JOB_RUNS_DOC]) card.scrollIntoView({ block: 'center' });
+    else if (++tries < 60) revealTimer = setTimeout(reveal, 100);
+  };
+  clearTimeout(revealTimer); reveal();
+}
+</script>
+<template>
+  <div v-for="run in runs" :key="run.id" class="sidebar-job" :style="{ paddingLeft: `${(depth + 1) * 16 + 22}px` }">
+    <button class="job-link" @click="open(run)"><Workflow :size="14"/><span>{{ run.title }}</span><span class="phase-dots"><i v-for="phase in run.phases" :key="phase.id" :class="phase.status" :title="`${phase.label}: ${phase.status}`" :aria-label="`${phase.label}: ${phase.status}`" /></span></button>
+    <button v-if="run.status === 'running' || run.status === 'waiting'" class="job-stop" :aria-label="`Stop ${run.title}`" @click="attempt(() => deviceClient(target.deviceId).session(target.sessionId).abortTask(run.id))"><Square :size="12"/></button>
+  </div>
+</template>
+<style scoped>
+.sidebar-job { display:flex; gap:4px; min-width:0; padding-right:8px; }
+.job-link { display:flex; align-items:center; gap:6px; min-width:0; flex:1; padding:6px 0; font-size:12px; text-align:left; }
+.job-link>span:first-of-type { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.phase-dots { display:flex; gap:3px; }
+i { width:6px; height:6px; border-radius:50%; background:var(--muted); opacity:.4; }
+i.done { background:#60bc87; opacity:1; } i.waiting { background:#e8be45; opacity:1; } i.running { background:#6aa9ef; opacity:1; } i.failed,i.aborted { background:#df7777; opacity:1; }
+.job-stop { opacity:0; } .sidebar-job:hover .job-stop,.sidebar-job:focus-within .job-stop { opacity:1; }
+</style>

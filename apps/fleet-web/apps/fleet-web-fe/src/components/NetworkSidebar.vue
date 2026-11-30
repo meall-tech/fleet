@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref } from "vue";
 import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
+import SidebarJobs from "./SidebarJobs.vue";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import {
@@ -25,6 +26,8 @@ import {
   displayTree,
 } from "../client/store";
 
+import { useInputAttention } from "../client/input-attention";
+useInputAttention();
 const manageOpen = ref(false);
 const managementSection = ref("");
 const managementActions = [
@@ -728,9 +731,8 @@ function keydown(e: KeyboardEvent) {
         @keydown="keydown"
         @focus="focusFirst"
       >
+        <template v-for="row in rows" :key="row.node.key">
         <TreeRow
-          v-for="row in rows"
-          :key="row.node.key"
           :node="row.node"
           :depth="row.depth"
           :open="expanded.has(row.node.key)"
@@ -741,6 +743,8 @@ function keydown(e: KeyboardEvent) {
           @activate="activate(row.node)"
           @action="action(row.node, $event)"
         />
+        <SidebarJobs v-if="row.node.type === 'agent'" :target="{ deviceId: row.node.deviceId, sessionId: row.node.sessionId, agentId: row.node.agent.id }" :depth="row.depth" />
+        </template>
         <p v-if="!rows.length" class="hint tree-empty">
           No devices yet. Declare them in <code>fleet-network.yaml</code> (start from
           <code>fleet-network.example.yaml</code>), then run
