@@ -31,10 +31,9 @@ const hasChildren = computed(() => props.node.children.length > 0);
 const device = computed(() => (props.node.type === "device" ? props.node.device : undefined));
 const session = computed(() => (props.node.type === "session" ? props.node.session : undefined));
 const agent = computed(() => (props.node.type === "agent" ? props.node.agent : undefined));
-const background = computed(() =>
-  showArchived.value ? 0 : session.value
-    ? session.value.agents.reduce((n, a) => n + a.background, 0)
-    : (agent.value?.background ?? 0),
+const background = computed(() => session.value
+  ? session.value.agents.reduce((n, a) => n + a.background, 0)
+  : (agent.value?.background ?? 0),
 );
 const archivedN = computed(() =>
   session.value && props.node.type === "session" ? archivedCount(props.node.deviceId, session.value.id) : 0,
