@@ -234,6 +234,40 @@ try {
   await expect(page.locator(".tree-row.session").filter({ hasText: "UI on B" })).toBeVisible();
   pass("session created on box-b via the dir browser and selected");
 
+  // Exercise native cards inside the real application shell (only input API is mocked).
+  let inputPolls = 0;
+  await page.route('**/*operator-inputs**', async route => {
+    inputPolls++;
+    await sleep(inputPolls % 2 ? 150 : 700);
+    await route.fulfill({json: [
+      {id:'shell-text',state:'pending',agentId:1,title:'Shell request',prompt:'Long prompt '.repeat(80)},
+      {id:'shell-choice',state:'pending',agentId:1,title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
+    ]});
+  });
+  await page.locator('.operator-input-card').first().waitFor({timeout:15000});
+  const shellDraft = page.getByRole('textbox',{name:'Reply',exact:true});
+  await shellDraft.fill('ordinary shell draft');
+  for (const width of [390,1440]) {
+    await page.setViewportSize({width,height:1000});
+    await shellDraft.focus();
+    const geometry = () => page.locator('.operator-input-card, .composer').evaluateAll(nodes=>nodes.map(n=>{const b=n.getBoundingClientRect();return [b.x,b.width,b.y,b.height]}));
+    const before = await geometry();
+    expect(before.length).toBe(3);
+    expect(before[0].slice(0,2)).toEqual(before[2].slice(0,2));
+    for(let sample=0;sample<90;sample++) {
+      await sleep(100);
+      expect(await geometry()).toEqual(before);
+    }
+    expect(await shellDraft.inputValue()).toBe('ordinary shell draft');
+    expect(await shellDraft.evaluate(n=>n===document.activeElement)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+    await page.screenshot({path:`test-results/operator-input/shell-${width}.png`,fullPage:true});
+  }
+  expect(inputPolls).toBeGreaterThan(4);
+  await page.unroute('**/*operator-inputs**');
+  await page.setViewportSize({width:1600,height:1000});
+  pass('native operator cards align and remain stable in actual desktop/mobile application shell');
+
   await tab("Proactive Ops");
   await expect(page.getByRole("button", { name: "Activate automation", exact: true })).toBeVisible();
   await expect(page.getByText("No demo log entries yet.")).toBeVisible();

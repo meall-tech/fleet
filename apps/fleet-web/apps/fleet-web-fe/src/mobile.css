@@ -123,7 +123,7 @@ small {font-size:8px}
 .starter-grid button > svg:first-child {margin-bottom:6.5px}
 .starter-grid strong {font-size:8px}
 .starter-grid span {font-size:8px}
-.composer-region {padding:9px clamp(10px, 3vw, 23px) 8px}
+.composer-region, .operator-inputs {padding:9px clamp(10px, 3vw, 23px) 8px}
 .composer textarea {padding:9px 10px 4.5px;font-size:8px}
 .composer-toolbar {padding:4.5px 5.5px 6px 8.5px;gap:3.5px}
 .composer-left,
@@ -259,7 +259,7 @@ textarea.app-state-json {margin-bottom:5px}
 .chat-header {padding:0 6.5px}
 .chat-scroll {padding:12px 11px}
 .chat-empty h2 {font-size:11px}
-.composer-region {padding:6px}
+.composer-region, .operator-inputs {padding:6px}
 .composer-left {gap:1.5px}
 .composer-right {gap:4px}
 .modal {padding:11px}

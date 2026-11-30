@@ -1022,7 +1022,7 @@ svg {
   top: 16px;
   color: #f2eeee;
 }
-.composer-region {
+.composer-region, .operator-inputs {
   padding: 18px clamp(20px, 3vw, 46px) 16px;
   background: linear-gradient(transparent, #151819 15%);
 }
@@ -1946,7 +1946,7 @@ textarea.app-state-json {
     padding-left: max(70px, calc((100% - 770px)/2));
     padding-right: max(70px, calc((100% - 770px)/2));
   }
-  .composer-region {
+  .composer-region, .operator-inputs {
     padding-left: max(46px, calc((100% - 830px)/2));
     padding-right: max(46px, calc((100% - 830px)/2));
   }
@@ -2059,7 +2059,7 @@ textarea.app-state-json {
   .chat-empty h2 {
     font-size: 22px;
   }
-  .composer-region {
+  .composer-region, .operator-inputs {
     padding: 12px;
   }
   .composer-left {
