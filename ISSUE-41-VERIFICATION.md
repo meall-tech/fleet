@@ -81,3 +81,17 @@ Fresh commands from `apps/fleet-web`:
 Logs: `/tmp/i41-current-{unit,build,lint,browser,network-ui,chat-scroll,operator-input-ui,json-docker,browser-close,device,agent-features,e2e}.log`.
 
 Remaining external prerequisite: isolated service-managed device provisioned for the restart scenario, plus runtime/model investigation for Change watch and steering. Full real-device acceptance is not claimed. No tests weakened, PR opened, merge or deployment performed.
+
+## Independent continuation recheck
+
+No code or assertions changed; full presentation scope remains implemented. Fresh checks:
+- `cd apps/fleet-web && npm test`: 34 passed, 0 failed, 1 environment-gated skip.
+- `npm run build`, `npm run lint`, `node tests/json-browser.mjs`: PASS.
+- `node tests/network-ui.mjs`, `node tests/chat-scroll.mjs`, `node tests/operator-input-ui.mjs`: PASS.
+- `FLEET_URL=http://localhost:14789 FLEET_DEVICE=fleet-dev node tests/json-docker.mjs`: PASS.
+- Same environment `timeout 240 node tests/device-ui.mjs`: FAIL: Change watch remains “Waiting for you”, not running (20s assertion).
+- Same environment `timeout 240 node tests/agent-features.mjs`: FAIL: actual counter 3, expected 5 at line 80; steering goal assertion passed, model did not perform expected increments.
+- Same environment `timeout 240 node tests/e2e-network.mjs`: BLOCKED at line 89: `/opt/meall-fleet/e2e` missing; test explicitly requires fleet-sdk deployment. Available device is Docker (`meall-fleet-fleet-dev`); host user service bus unavailable. Deployment is forbidden by current request.
+- Same environment `timeout 240 node tests/browser-close.mjs`: FAIL: Chrome closed, real-model completion text absent after 20s.
+
+Evidence logs: `/tmp/i41-next-*.log`. These reproduce real runtime/model and provisioning prerequisites outside the JSON presentation scope, not suppressed test failures. Full integration acceptance remains unclaimed. No PR, merge or deployment performed. Provisioning a service-managed test device requires authorization outside this request.
