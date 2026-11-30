@@ -27,11 +27,16 @@ try {
   assert.equal(await page.locator("textarea").first().inputValue(), source);
   for (const text of [
     "[".repeat(80) + "0" + "]".repeat(80),
+    "[".repeat(10000) + "0" + "]".repeat(10000),
     JSON.stringify({ large: "x".repeat(210000) }),
   ]) {
     await page.locator("textarea").first().fill(text);
     await page.getByRole("button", { name: "Switch", exact: true }).click();
     assert.ok((await page.locator(".json-view").first().innerText()).length > 0);
+    if (text.startsWith("[".repeat(65))) {
+      assert.match(await page.locator(".json-view").first().innerText(), /Deep payload/);
+      assert.equal(await page.locator(".json-view").first().locator("pre").textContent(), text);
+    }
     await page.getByRole("button", { name: "Switch", exact: true }).click();
     assert.equal(await page.locator("textarea").first().inputValue(), text);
   }
@@ -58,6 +63,10 @@ try {
     await page.locator("textarea").first().fill(text);
     await page.getByRole("button", { name: "Switch", exact: true }).click();
     assert.ok((await page.locator(".json-view").first().innerText()).length > 0);
+    if (text.startsWith("[".repeat(65))) {
+      assert.match(await page.locator(".json-view").first().innerText(), /Deep payload/);
+      assert.equal(await page.locator(".json-view").first().locator("pre").textContent(), text);
+    }
     assert.equal(await page.locator(".json-view").first().locator("img,script").count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.getByRole("button", { name: "Switch", exact: true }).click();

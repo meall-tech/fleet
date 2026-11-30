@@ -17,10 +17,26 @@ export function jsonTokens(text: string) {
 
 /** Lexical display only; never expands or executes shell input. */
 export function shellTokens(text: string) {
-  return text
-    .split(/('[^']*'|"(?:\\.|[^"\\])*"|[|&;<>]+)/g)
-    .map((text, i) => ({
-      text,
-      type: i % 2 ? (/^[|&;<>]/.test(text) ? "operator" : "string") : "plain",
-    }));
+  return text.split(/('[^']*'|"(?:\\.|[^"\\])*"|[|&;<>]+)/g).map((text, i) => ({
+    text,
+    type: i % 2 ? (/^[|&;<>]/.test(text) ? "operator" : "string") : "plain",
+  }));
+}
+
+/** Scan without recursion; quoted delimiters do not count toward nesting. */
+export function exceedsJsonDepth(text: string, limit = 64): boolean {
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (const char of text) {
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '\"') quoted = false;
+    } else if (char === '\"') quoted = true;
+    else if (char === "[" || char === "{") {
+      if (++depth > limit) return true;
+    } else if (char === "]" || char === "}") depth--;
+  }
+  return false;
 }

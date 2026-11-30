@@ -52,3 +52,15 @@ All presentation scope remains implemented; full real-device acceptance is expli
 - [ ] Fresh e2e-network failed provisioning prerequisite: `/opt/meall-fleet/e2e is missing on fleet-dev: deploy it with fleet-sdk`; tmux socket also absent. No deployment performed. Host user systemd bus remains unavailable.
 
 Full real-device acceptance is not claimed. Remaining requirements: isolated correctly provisioned service-managed device/job inventory and investigation of model steering/browser-close completion. Logs: `/tmp/i41-final-{json-docker,browser-close,device-ui,agent-features,e2e-network}.log`. No PR, merge or deployment.
+
+## Extreme-depth correction and fresh verification
+
+- Fixed review reproduction: a non-recursive, quote/escape-aware depth scan gates JsonView before parsing/subtree serialization. Beyond 64 nesting levels the complete original text renders in raw mode with an explicit notice. Existing six-level incremental tree limit remains.
+- Added 10,000-level (20,001-character) unit and browser regression, verifying complete raw preservation; quoted brackets do not trigger the guard.
+- `npm test`: 34 passed, 0 failed, 1 existing environment-gated skip.
+- `npm run build`, `npm run lint`: passed; tracked production assets regenerated.
+- `node tests/json-browser.mjs`, `node tests/network-ui.mjs`, `node tests/chat-scroll.mjs`, `node tests/operator-input-ui.mjs`: passed.
+- With `FLEET_URL=http://localhost:14789 FLEET_DEVICE=fleet-dev`: `json-docker.mjs`, `browser-close.mjs`, `agent-features.mjs`: passed (including steering and browser-close completion).
+- Same environment `device-ui.mjs`: failed waiting for Change watch `.ph-running`. Fresh snapshot now shows the correct Change watch workflow but **Waiting for you**, Watch 4/5, rather than running; this is a live runtime checkpoint/approval environment blocker, not the previously reported inventory mismatch. Assertions unchanged.
+- Same environment `e2e-network.mjs`: blocked by missing `/opt/meall-fleet/e2e` on fleet-dev and absent tmux socket. Provisioning/deployment is explicitly outside authorization. Full real-device acceptance remains unclaimed.
+- Logs: `/tmp/i41-depth-{browser-close,device-ui,agent-features,e2e-network}.log`. No tests weakened, no PR/merge/deployment.

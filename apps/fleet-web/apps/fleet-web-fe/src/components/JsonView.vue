@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { parseJson, jsonTokens } from "../client/jsonPresentation";
+import { parseJson, jsonTokens, exceedsJsonDepth } from "../client/jsonPresentation";
 const props = defineProps<{ text: string; depth?: number }>();
 const mode = ref("Tree");
 const expanded = ref(new Map<string, boolean>());
-const parsed = computed(() => (props.text.length <= 200000 ? parseJson(props.text) : undefined));
+const tooDeep = computed(() => exceedsJsonDepth(props.text));
+const parsed = computed(() =>
+  props.text.length <= 200000 && !tooDeep.value ? parseJson(props.text) : undefined,
+);
 const entries = computed(() =>
   parsed.value && parsed.value.value !== null && typeof parsed.value.value === "object"
     ? Object.entries(parsed.value.value)
@@ -36,6 +39,7 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
     <p v-if="!parsed && text.length > 200000">
       Large payload: raw view only (200,000 character limit).
     </p>
+    <p v-if="tooDeep">Deep payload: raw view only (64 nesting levels maximum).</p>
     <p v-if="(depth ?? 0) >= 6">Depth limit reached (6 levels): full subtree shown as raw text.</p>
     <p v-if="entries.length > 100">Expansion limited to 100 fields; complete raw text follows.</p>
     <p v-if="mode === 'Table' && new Set(rows.flatMap(Object.keys)).size > 20">
