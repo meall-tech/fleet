@@ -621,6 +621,11 @@
   }
 }
 @media (max-width: 760px) {
+  /* Drawer headers use the global mobile dismiss controls, not desktop collapse. */
+  .network-sidebar .panel-toggle,
+  .inspector .panel-toggle {
+    display: none;
+  }
   .tree-resizer {
     display: none;
   }
