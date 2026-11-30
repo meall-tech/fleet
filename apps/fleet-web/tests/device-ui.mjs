@@ -28,7 +28,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 const chat = () => page.getByTestId("chat");
 const tab = (label) => page.getByRole("tab", { name: label, exact: true }).click();
 const idle = () =>
-  expect(page.getByRole("button", { name: "Interrupt", exact: true })).toBeDisabled({
+  expect(page.getByRole("button", { name: "Abort", exact: true })).toHaveCount(0, {
     timeout: 180000,
   });
 let sessionId;
@@ -39,7 +39,7 @@ try {
   });
   pass("device online in the tree");
 
-  await page.getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
   await page.getByLabel("Device", { exact: true }).selectOption(device);
   await page.getByLabel("Session name").fill(name);
   await expect(page.getByLabel("Working directory", { exact: true })).not.toHaveValue("", {
@@ -90,10 +90,12 @@ try {
 
   // State tab (device-wide App State).
   await tab("State");
+  await tab("Edit");
   const counter = page.getByRole("spinbutton", { name: "Value of /counter", exact: true });
   const before = Number(await counter.inputValue());
   await page.getByRole("button", { name: "Increment /counter", exact: true }).click();
   await expect(counter).toHaveValue(String(before + 1));
+  await tab("Raw JSON");
   const json = page.getByLabel("App State JSON");
   const current = JSON.parse(await json.inputValue());
   await json.fill(JSON.stringify({ ...current, uiSuite: `${device} ${Date.now()}` }, null, 2));
@@ -126,10 +128,16 @@ try {
   // Tools tab: read only disables the tools that write, then restores them.
   await tab("Tools");
   await page.getByRole("switch", { name: "Read only" }).click();
-  await expect(page.getByRole("switch", { name: "Read only" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: "Read only" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
   await expect(page.locator(".tool-row.disabled").first()).toContainText("disabled");
   await page.getByRole("switch", { name: "Read only" }).click();
-  await expect(page.getByRole("switch", { name: "Read only" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("switch", { name: "Read only" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
   await expect(page.locator(".tool-row.disabled")).toHaveCount(0);
   pass("read only toggle");
 
