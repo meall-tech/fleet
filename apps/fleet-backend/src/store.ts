@@ -1654,7 +1654,7 @@ export class Store {
     const managed = await this.managedPolicy(h, source.c.id);
     // Managed identities may contain restrictions beyond the general agent policy.
     if (managed) throw invalid("Managed agents cannot derive peers safely");
-    const model = input.model === undefined ? parent.model : this.validateModel(input.model);
+    const model = input.model === undefined ? parent.model : this.validateModel({ provider: parent.model?.provider ?? this.options.provider, modelId: input.model });
     const cwd = input.cwd === undefined ? parent.cwd : (await this.browse(resolve(parent.cwd ?? row.cwd, input.cwd))).path;
     if (input.prompt !== undefined && (!input.prompt.trim() || input.prompt.length > 100000)) throw invalid("Invalid initial prompt");
     const fingerprint = JSON.stringify(input);
