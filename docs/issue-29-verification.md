@@ -35,3 +35,19 @@ was performed. The earlier version's suspected loading-span flashing cause was
 not separately reproduced; the regression verifies stable resulting geometry
 and absence of background loading announcements instead. No deployment or pack
 installation was performed.
+
+## Final continuation verification
+
+Completed the previously timed-out full application-shell suite without a timeout:
+`CHROMIUM_PATH=/usr/bin/chromium FLEET_TEST_DOCKER=1 node tests/network-ui.mjs`
+reported `ALL NETWORK UI CHECKS PASSED`, including native operator-card
+mobile/desktop stability, responsive bounds, Docker provisioning and no browser
+runtime errors. Operator-input API responses in browser checks are synthetic;
+this is not live-pack or manual screen-reader evidence.
+
+Re-ran all remaining checks successfully: `npm run build` (including typechecks),
+`FLEET_TEST_DOCKER=1 npm test` (32 passed, zero skipped),
+`node tests/operator-input-ui.mjs`, and `npm run lint` (0 errors, 960 warnings).
+See `apps/fleet-web/tests/operator-input-verification.md` for application-shell
+and original-component negative-control evidence, which supersedes the earlier
+component-only limitation above. No deployment, pack installation or PR created.
