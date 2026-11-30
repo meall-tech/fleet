@@ -300,7 +300,6 @@ function activate(node: TreeNode) {
   if (node.type === "agent")
     return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id });
   const root = node.session.agents.find((a) => a.kind === "root") ?? node.session.agents[0];
-  toggle(node.key, true);
   if (root) select({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id });
 }
 
