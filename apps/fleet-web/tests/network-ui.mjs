@@ -542,7 +542,7 @@ try {
     delete el.dataset.delayedRun;
   }));
   await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
-  // An unavailable card expires: restoring it after the deadline must not scroll.
+  // Reconnect/render delays beyond ten seconds must still reveal the card.
   await page.evaluate(() => {
     window.__revealedRuns = [];
     document.querySelectorAll("[data-job-run]").forEach(el => {
@@ -556,8 +556,7 @@ try {
     el.dataset.jobRun = el.dataset.delayedRun;
     delete el.dataset.delayedRun;
   }));
-  await page.waitForTimeout(350);
-  expect(await page.evaluate(() => window.__revealedRuns)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
   // A newer job selection supersedes an outstanding reveal of another run.
   await page.evaluate(() => {
     window.__revealedRuns = [];
@@ -638,7 +637,10 @@ try {
   await expect(archivedJobRow).toBeVisible();
   await expect(revealRow).toBeVisible({ timeout: 15000 });
   await revealRow.locator(".job-link").click();
-  await expect(byAgent).toBeInViewport({ timeout: 15000 });
+  // The sidebar is newest-first; resolve the clicked run rather than assuming
+  // it is the first agent-started transcript card.
+  const revealedRun = await revealRow.locator(".job-link").getAttribute("data-run-id");
+  await expect(chat().locator(`[data-job-run="${revealedRun}"]`)).toBeInViewport({ timeout: 15000 });
   await expect(archivedJobRow).toHaveClass(/sel/);
   await archivedJobRow.hover();
   await archivedJobRow.getByRole("button", { name: /Unarchive agent/ }).click();
@@ -796,14 +798,37 @@ try {
   await expect(mixedOwner).not.toHaveAttribute("aria-expanded");
   await expect.poll(() => page.locator(".sidebar-job").count()).toBeGreaterThan(5);
   const mixedJobCount = await page.locator(".sidebar-job").count();
+  // Actual creation order: twelve children, their owner's job, then a new child.
+  const earlierChildren = await page.locator('.tree-row.agent').evaluateAll(rows => rows.filter(r => r.textContent.includes('long nested label')).map(r => r.dataset.key));
+  const interleavedJobKey = await page.locator('.sidebar-job').last().getAttribute('data-key');
+  await send('delegate: Chronological child after owner job');
+  await expect(chat().locator('.entry.pi-assistant').last()).toContainText('Tool finished', { timeout: 15000 });
+  const laterChild = page.locator('.tree-row.agent').filter({ hasText: 'Chronological child after owner job' });
+  await expect(laterChild).toBeVisible();
+  const laterKey = await laterChild.getAttribute('data-key');
+  const orderedKeys = await page.locator('.tree-row.agent, .sidebar-job').evaluateAll(rows => rows.map(r => r.dataset.key));
+  expect(earlierChildren).toHaveLength(12);
+  for (const key of earlierChildren) expect(orderedKeys.indexOf(key)).toBeLessThan(orderedKeys.indexOf(interleavedJobKey));
+  expect(orderedKeys.indexOf(interleavedJobKey)).toBeLessThan(orderedKeys.indexOf(laterKey));
+
   const metrics = await page.evaluate(() => {
     const agent = document.querySelector('.tree-row.agent.sel');
     const job = document.querySelector('.sidebar-job');
-    return [agent, job].map(row => ({ height: row.getBoundingClientRect().height,
-      level: row.getAttribute('aria-level') }));
+    return [agent, job].map(row => {
+      const icon = row.querySelector('svg');
+      const label = row.querySelector('.name, .job-link>span');
+      const style = getComputedStyle(label);
+      return { height: row.getBoundingClientRect().height,
+        level: row.getAttribute('aria-level'),
+        iconX: icon.getBoundingClientRect().x,
+        iconWidth: icon.getBoundingClientRect().width,
+        iconHeight: icon.getBoundingClientRect().height,
+        labelX: label.getBoundingClientRect().x,
+        fontSize: style.fontSize, fontFamily: style.fontFamily,
+        fontWeight: style.fontWeight, lineHeight: style.lineHeight };
+    });
   });
-  expect(metrics[0].height).toBe(metrics[1].height);
-  expect(metrics[0].level).toBe(metrics[1].level);
+  expect(metrics[0]).toEqual(metrics[1]);
 
   await page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).last().locator(".job-link").click();
   await expect(page.locator(".tree-row.agent.sel")).toHaveAttribute("data-key", mixedOwnerKey);

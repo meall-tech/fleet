@@ -36,11 +36,10 @@ function open(run: JobRun) {
   select(owner);
   const navigation = ++navigationGeneration;
   const epoch = ++activeReveal;
-  const deadline = Date.now() + 10000;
   const reveal = async () => {
     await nextTick();
     if (navigation !== navigationGeneration) return;
-    if (epoch !== activeReveal || Date.now() >= deadline) return;
+    if (epoch !== activeReveal) return;
     const t = owner;
     if (selected.value?.agentId !== t.agentId || selected.value?.sessionId !== t.sessionId || selected.value?.deviceId !== t.deviceId) return;
     const card = document.querySelector(`[data-job-run="${run.id}"]`);
@@ -52,13 +51,13 @@ function open(run: JobRun) {
 </script>
 <template>
   <div v-for="run in (!pollOnly && expanded ? items ?? [] : [])" :key="run.id" v-bind="$attrs" class="sidebar-job" role="treeitem" :aria-level="depth + 2" :aria-label="run.title" :style="{ paddingLeft: `${(depth + 1) * 16 + 29}px` }">
-    <button class="job-link" @click="open(run)"><Workflow :size="16"/><span>{{ run.title }}</span><span class="phase-dots"><i role="img" v-for="phase in run.phases" :key="phase.id" :class="[phase.status, { 'busy-pulse': phase.status === 'running' }]" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span></button>
+    <button class="job-link" :data-run-id="run.id" @click="open(run)"><Workflow :size="16"/><span>{{ run.title }}</span><span class="phase-dots"><i role="img" v-for="phase in run.phases" :key="phase.id" :class="[phase.status, { 'busy-pulse': phase.status === 'running' }]" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span></button>
     <button v-if="run.status === 'running' || run.status === 'waiting'" class="job-stop" @keydown.stop :aria-label="`Stop ${run.title}`" @click="attempt(() => deviceClient(target.deviceId).session(target.sessionId).abortTask(run.id))"><Square :size="12"/></button>
   </div>
 </template>
 <style scoped>
 .sidebar-job { min-height:34px; display:flex; align-items:center; gap:7px; min-width:0; padding:3px 6px; border-radius:6px; color:#e9e2e2; }
-.job-link { display:flex; align-items:center; gap:7px; min-width:0; flex:1; padding:0; font-size:15px; text-align:left; }
+.job-link { display:flex; align-items:center; gap:7px; min-width:0; flex:1; justify-content:flex-start; padding:0; font-size:15px; text-align:left; }
 .sidebar-job:hover { background:#ffffff08; }
 .sidebar-job:focus-within { box-shadow:inset 0 0 0 1px var(--line); }
 .job-link>span:first-of-type { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
