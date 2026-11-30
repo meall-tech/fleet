@@ -33,6 +33,11 @@ monitor.start();
 const mux = new StreamMux(registry, monitor);
 
 const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]);
+// Explicit reverse-proxy authorities; retain Host and same-origin CSRF checks.
+for (const authority of (process.env.FLEET_HUB_ALLOWED_HOSTS ?? "").split(",")) {
+  const value = authority.trim().toLowerCase();
+  if (value) allowedHosts.add(value);
+}
 if (host !== "127.0.0.1" && host !== "localhost") {
   allowedHosts.add(`${hostname().toLowerCase()}:${port}`);
   allowedHosts.add(
