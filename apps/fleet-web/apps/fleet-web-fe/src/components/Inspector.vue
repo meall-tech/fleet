@@ -460,7 +460,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           <p>{{ stateDirty ? "Unsaved draft" : "Saved state" }}</p>
           <JsonView v-if="stateMode === 'Visualizer'" :text="stateDraft" />
           <HighlightedEditor
-            v-show="stateMode === 'Raw JSON'"
+            v-if="stateMode === 'Raw JSON'"
             v-model="stateDraft"
             :disabled="stateSaving || !shared"
           />

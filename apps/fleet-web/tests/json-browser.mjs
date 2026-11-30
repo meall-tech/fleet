@@ -18,10 +18,8 @@ try {
   });
   await page.locator("textarea").first().fill(source);
   await page.getByRole("button", { name: "Switch", exact: true }).click();
-  await page.locator("summary").filter({ hasText: "ok" }).first().focus();
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(100);
-  assert.match(await page.locator("details[open]").first().innerText(), /true/);
+  assert.match(await page.locator(".scalar-row").filter({hasText: "ok"}).first().innerText(), /true/);
+  assert.equal(await page.locator(".scalar-row summary").count(), 0);
   assert.equal(await page.evaluate(() => window.pwned), undefined);
   await page.getByRole("button", { name: "Switch", exact: true }).click();
   assert.equal(await page.locator("textarea").first().inputValue(), source);

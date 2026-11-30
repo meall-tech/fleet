@@ -58,7 +58,7 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
       </tbody>
     </table>
     <template v-else-if="parsed && mode === 'Tree' && entries.length && (depth ?? 0) < 6"
-      ><details v-for="[key, value] in entries.slice(0, 100)" :key="key">
+      ><template v-for="[key, value] in entries.slice(0, 100)" :key="key"><div v-if="value === null || typeof value !== 'object'" class="scalar-row"><span class="key">{{ key }}</span><small>{{ value === null ? "null" : typeof value }}</small><code><span v-for="(token,i) in jsonTokens(stringify(value))" :key="i" :class="token.type">{{ token.text }}</span></code></div><details v-else>
         <summary
           @click.prevent="
             expanded.set(key, !expanded.get(key));
@@ -71,7 +71,7 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
           {{ key }} · {{ value === null ? "null" : Array.isArray(value) ? "array" : typeof value }}
         </summary>
         <JsonView v-if="expanded.get(key)" :text="stringify(value)" :depth="(depth ?? 0) + 1" />
-      </details>
+      </details></template>
       <pre v-if="entries.length > 100">{{ text }}</pre>
     </template>
     <pre
@@ -94,9 +94,7 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
   overflow-wrap: anywhere;
   margin: 0.4rem 0;
 }
-.string {
-  color: var(--accent);
-}
+.scalar-row { display: grid; grid-template-columns: minmax(5rem, 1fr) 5rem minmax(0, 2fr); gap: .5rem; padding: .3rem; overflow-wrap: anywhere; }
 .literal {
   font-weight: 700;
 }

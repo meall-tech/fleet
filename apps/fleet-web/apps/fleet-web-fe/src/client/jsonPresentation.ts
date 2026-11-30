@@ -9,9 +9,9 @@ export function parseJson(text: string): { value: unknown } | undefined {
 export function jsonTokens(text: string) {
   return text
     .split(/("(?:\\.|[^"\\])*"|\btrue\b|\bfalse\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g)
-    .map((text, i) => ({
+    .map((text, i, parts) => ({
       text,
-      type: i % 2 ? (text.startsWith('"') ? "string" : "literal") : "punctuation",
+      type: !(i % 2) ? "punctuation" : text.startsWith('"') ? (/^\s*:/.test(parts[i + 1] ?? "") ? "key" : "string") : text === "null" ? "null" : /^(true|false)$/.test(text) ? "boolean" : "number",
     }));
 }
 

@@ -10,7 +10,7 @@ import JobCard from "./JobCard.vue";
 import ArtifactCard from "./ArtifactCard.vue";
 import PackReviewCard from "./PackReviewCard.vue";
 import JsonView from "./JsonView.vue";
-import { shellTokens, parseJson } from "../client/jsonPresentation";
+import { shellTokens, parseJson, jsonTokens } from "../client/jsonPresentation";
 import ImageBlocks from "./ImageBlocks.vue";
 
 const answer = computed(() =>
@@ -161,7 +161,7 @@ const entryClass = (item: TranscriptItem) =>
               :size="18"
             />
             <Wrench v-else :size="18" /><strong>{{ b.call.name }}</strong
-            ><code>{{ json(b.call.args)?.slice(0, 90) }}</code>
+            ><code class="json-highlight"><span v-for="(token, i) in jsonTokens(json(b.call.args) ?? '').slice(0, 60)" :key="i" :class="token.type">{{ token.text }}</span></code>
             <span class="tool-status">{{ statusLabel(b.call) }}</span>
           </summary>
           <div class="tool-section-label">Input</div>
