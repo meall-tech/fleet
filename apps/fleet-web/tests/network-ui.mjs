@@ -467,7 +467,9 @@ try {
   await expect(sidebarSnapshot).toBeVisible({ timeout: 15000 });
   await expect(sidebarSnapshot.locator('[role="img"]')).toHaveCount(4);
   await expect(sidebarSnapshot.locator(".job-stop")).toHaveCount(0);
-  await sidebarSnapshot.locator(".job-link").click();
+  await expect(sidebarSnapshot).toHaveAttribute("role", "treeitem");
+  await sidebarSnapshot.locator(".job-link").focus();
+  await page.keyboard.press("Enter");
   await expect(snapshot).toBeInViewport();
   await page.getByRole("button", { name: "Run Change watch" }).click();
   const watching = chat().locator(".job-run").filter({ hasText: "Change watch" }).first();
@@ -523,6 +525,63 @@ try {
     delete el.dataset.delayedRun;
   }));
   await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  // A newer job selection supersedes an outstanding reveal of another run.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  const releaseRow = page.locator(".sidebar-job").filter({ hasText: "Release check" }).first();
+  await releaseRow.locator(".job-link").click();
+  const releaseId = await release.getAttribute("data-delayed-run");
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => window.__revealedRuns)).toEqual([releaseId]);
+  const jobLinks = page.locator('[role="tree"] .job-link');
+  await jobLinks.first().focus();
+  await page.keyboard.press("End");
+  await expect(jobLinks.last()).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(jobLinks.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(jobLinks.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(jobLinks.first()).toBeFocused();
+  // Navigate to another device/session while a reveal is pending, then
+  // immediately choose the original job. The newest owner must win.
+  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByLabel("Device", { exact: true }).selectOption("box-a");
+  await page.getByLabel("Session name").fill("Job navigation A");
+  await page.getByRole("button", { name: "Create session", exact: true }).click();
+  await expect(page.locator(".device-chip")).toHaveText("box-a");
+  await revealRow.locator(".job-link").click();
+  await expect(page.locator(".device-chip")).toHaveText("box-b");
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(1);
+  // Unmounting the sidebar must cancel an outstanding reveal, even if the
+  // same run card becomes available after the sidebar is mounted again.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.getByRole("button", { name: "Collapse network" }).click();
+  await page.getByRole("button", { name: "Expand network" }).click();
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => window.__revealedRuns)).toEqual([]);
   await page.evaluate(() => { Element.prototype.scrollIntoView = window.__originalScrollIntoView; });
   pass("durable jobs: run cards with phases and steps, stop, approval across reload, agent run, task tree, stop all");
 

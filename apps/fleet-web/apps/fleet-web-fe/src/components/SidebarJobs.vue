@@ -25,6 +25,15 @@ let navigationGeneration = 0;
 watch(selected, () => { navigationGeneration++; clearTimeout(revealTimer); }, { flush: 'sync' });
 let revealTimer: ReturnType<typeof setTimeout>;
 onBeforeUnmount(() => { navigationGeneration++; clearTimeout(revealTimer); });
+function jobKeydown(event: KeyboardEvent) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const tree = (event.target as HTMLElement).closest('[role="tree"]');
+  const buttons = Array.from(tree?.querySelectorAll<HTMLElement>(".job-link") ?? []);
+  const index = buttons.indexOf(event.currentTarget as HTMLElement);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : index + (event.key === "ArrowDown" ? 1 : -1);
+  buttons[next]?.focus();
+  event.preventDefault();
+}
 function open(run: JobRun) {
   const owner = { ...props.target };
   select(owner);
@@ -42,9 +51,9 @@ function open(run: JobRun) {
 }
 </script>
 <template>
-  <div v-for="run in runs" :key="run.id" class="sidebar-job" :style="{ paddingLeft: `${(depth + 1) * 16 + 22}px` }">
-    <button class="job-link" @click="open(run)"><Workflow :size="14"/><span>{{ run.title }}</span><span class="phase-dots"><i role="img" v-for="phase in run.phases" :key="phase.id" :class="phase.status" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span></button>
-    <button v-if="run.status === 'running' || run.status === 'waiting'" class="job-stop" :aria-label="`Stop ${run.title}`" @click="attempt(() => deviceClient(target.deviceId).session(target.sessionId).abortTask(run.id))"><Square :size="12"/></button>
+  <div v-for="run in runs" :key="run.id" class="sidebar-job" role="treeitem" :aria-level="depth + 2" :aria-label="run.title" :style="{ paddingLeft: `${(depth + 1) * 16 + 22}px` }">
+    <button class="job-link" @keydown.stop="jobKeydown" @click="open(run)"><Workflow :size="14"/><span>{{ run.title }}</span><span class="phase-dots"><i role="img" v-for="phase in run.phases" :key="phase.id" :class="phase.status" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span></button>
+    <button v-if="run.status === 'running' || run.status === 'waiting'" class="job-stop" @keydown.stop :aria-label="`Stop ${run.title}`" @click="attempt(() => deviceClient(target.deviceId).session(target.sessionId).abortTask(run.id))"><Square :size="12"/></button>
   </div>
 </template>
 <style scoped>
