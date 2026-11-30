@@ -11,9 +11,17 @@ test('groups overlapping job workers by ownership, including legacy workers', ()
  assert.deepEqual(rows.map(r=>r.key),['a1','a1/job/10','a2','a5','a6','a1/job/20','a3','a4']);
  assert.equal(rows[2].parent,'a1/job/10'); assert.equal(rows[2].depth,2);
 });
-test('omits undated unrelated agents/jobs and supports explicit worker IDs', () => {
+test('preserves undated agents, omits undated jobs and supports explicit worker IDs', () => {
  const root=agent(1,1,undefined,[agent(2),agent(3,undefined),agent(4,50)]);
  const rows=sidebarRows([root],new Set(['a1']),{a1:[job(10,10,2),job(20)]});
- assert.deepEqual(rows.map(r=>r.key),['a1','a1/job/10','a2','a4']);
+ assert.deepEqual(rows.map(r=>r.key),['a1','a3','a1/job/10','a2','a4']);
  assert.deepEqual(sidebarRows([root],new Set(),{}).map(r=>r.key),['a1']);
+});
+
+test('legacy machine/session/root remains traversable with jobs and descendants', () => {
+ const root=agent(1,undefined,undefined,[agent(2,undefined,10),agent(3)]);
+ const session={type:'session',key:'s',children:[root]} as TreeNode;
+ const device={type:'device',key:'d',children:[session]} as TreeNode;
+ const rows=sidebarRows([device],new Set(['d','s','a1']),{a1:[job(10,100)]});
+ assert.deepEqual(rows.map(r=>r.key),['d','s','a1','a3','a1/job/10','a2']);
 });

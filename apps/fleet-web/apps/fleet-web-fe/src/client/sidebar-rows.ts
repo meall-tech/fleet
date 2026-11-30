@@ -12,7 +12,7 @@ export function sidebarRows(nodes: TreeNode[], expanded: Set<string>, runs: Reco
    const jobs = (runs[node.key] ?? []).filter(job => dated(job.startedAt));
    const owner = (child: TreeNode) => child.type === "agent" ? jobs.find(job => child.agent.ownerTaskId === job.id || child.agent.id === job.childConversationId) : undefined;
    const items: SidebarRow[] = [
-    ...node.children.filter(child => !owner(child) && (child.type !== "agent" || dated(child.agent.createdAt))).map(child => ({node: child, depth: depth+1, parent: node.key, key: child.key})),
+    ...node.children.filter(child => !owner(child)).map(child => ({node: child, depth: depth+1, parent: node.key, key: child.key})),
     ...jobs.map(job => ({node, job, depth: depth+1, parent: node.key, key: `${node.key}/job/${job.id}`})),
    ];
    const time = (row: SidebarRow) => row.job?.startedAt ?? (row.node.type === "agent" ? row.node.agent.createdAt : 0) ?? 0;
