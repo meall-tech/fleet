@@ -5,6 +5,7 @@ import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import type { JobRun } from "@sdk/jobs";
 import SidebarJobs from "./SidebarJobs.vue";
+import { sidebarRows, type SidebarRow } from "../client/sidebar-rows";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import {
@@ -278,35 +279,8 @@ watch(pollingOwners, owners => {
 });
 const hasChildren = (node: TreeNode) => node.children.length > 0 || (jobCounts.value[node.key] ?? 0) > 0;
 
-interface Row {
-  node: TreeNode;
-  depth: number;
-  parent?: string;
-  job?: JobRun;
-  key: string;
-}
-
-const rows = computed(() => {
-  const out: Row[] = [];
-  const walk = (nodes: TreeNode[], depth: number, parent?: string) => {
-    for (const node of nodes) {
-      out.push({ node, depth, parent, key: node.key });
-      if (!expanded.value.has(node.key)) continue;
-      const mixed: Row[] = [
-        ...node.children.map(child => ({ node: child, depth: depth + 1, parent: node.key, key: child.key })),
-        ...(ownerRuns.value[node.key] ?? []).map(job => ({ node, job, depth: depth + 1, parent: node.key, key: `${node.key}/job/${job.id}` })),
-      ];
-      const time = (row: Row) => row.job?.startedAt ?? (row.node.type === "agent" ? row.node.agent.createdAt : undefined) ?? 0;
-      mixed.sort((a, b) => time(a) - time(b) || a.key.localeCompare(b.key));
-      for (const child of mixed) {
-        if (child.job) out.push(child);
-        else walk([child.node], depth + 1, node.key);
-      }
-    }
-  };
-  walk(displayTree.value, 0);
-  return out;
-});
+type Row = SidebarRow;
+const rows = computed(() => sidebarRows(displayTree.value, expanded.value, ownerRuns.value));
 const focusKey = ref<string>();
 const list = ref<HTMLElement>();
 
@@ -433,7 +407,8 @@ function keydown(e: KeyboardEvent) {
   else if (e.key === "ArrowDown") move(1);
   else if (e.key === "ArrowUp") move(-1);
   else if (e.key === "ArrowRight" && row) {
-    if (row.job || !hasChildren(row.node)) return;
+    if (row.job) { if (rows.value[rows.value.indexOf(row) + 1]?.parent === row.key) move(1); e.preventDefault(); return; }
+    if (!hasChildren(row.node)) return;
     if (expanded.value.has(row.node.key)) move(1);
     else toggle(row.node.key, true);
   } else if (e.key === "ArrowLeft" && row) {
