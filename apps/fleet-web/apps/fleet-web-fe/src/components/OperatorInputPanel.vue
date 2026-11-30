@@ -68,28 +68,30 @@ onBeforeUnmount(stop);
 async function answer(request: OperatorInputRequest) {
   const deviceId = props.deviceId;
   const sessionId = props.sessionId;
+  const run = generation;
   if (!deviceId || !sessionId || request.state !== "pending") return;
   const value = replies.value[request.id] ?? "";
   clearReplies();
   delete errors.value[request.id];
   try {
     await replyOperatorInput(deviceId, sessionId, request.id, value);
-    if (props.deviceId === deviceId && props.sessionId === sessionId) void refresh(deviceId, sessionId);
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId) void refresh(deviceId, sessionId);
   } catch (error) {
-    if (props.deviceId === deviceId && props.sessionId === sessionId)
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId)
       errors.value = { ...errors.value, [request.id]: error instanceof Error ? error.message : String(error) };
   }
 }
 async function cancel(request: OperatorInputRequest) {
   const deviceId = props.deviceId;
   const sessionId = props.sessionId;
+  const run = generation;
   if (!deviceId || !sessionId) return;
   delete replies.value[request.id];
   try {
     await cancelOperatorInput(deviceId, sessionId, request.id);
-    if (props.deviceId === deviceId && props.sessionId === sessionId) void refresh(deviceId, sessionId);
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId) void refresh(deviceId, sessionId);
   } catch (error) {
-    if (props.deviceId === deviceId && props.sessionId === sessionId)
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId)
       errors.value = { ...errors.value, [request.id]: error instanceof Error ? error.message : String(error) };
   }
 }

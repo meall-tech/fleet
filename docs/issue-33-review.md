@@ -1,20 +1,22 @@
-# Issue 33 review checklist
+# Issue 33 review
 
-- [x] Inspect existing branch and preserve existing work (initial worktree clean).
-- [x] Fix sidebar polling restart caused by inline target object identity.
-- [x] Clear operator replies when switching agents within a session; gate forms by device and session too.
-- [x] Show global attention pills when selected device lacks operator-input support.
-- [ ] Verify ownership across devices, sessions, subagents and archived conversations.
-- [ ] Improve polling lifecycle and scalability.
-- [ ] Eliminate stale transcript scroll races.
-- [ ] Verify accessible phase statuses and keyboard navigation.
-- [ ] Add focused regression coverage for the above fixes and complete remaining scope.
+- [x] Preserve existing branch work; no merge, deployment or new PR.
+- [x] Stable sidebar polling identity, teardown and stale-response generation checks.
+- [x] Bound sidebar document requests to four concurrent reads; queued stale rows skip network reads. Global attention scanning also uses four workers and aborts on teardown.
+- [x] Ownership includes device, session and conversation. Tree placement applies to subagents and archived tree rows; Stop addresses the owning session/task.
+- [x] Forms require matching device/session/agent; replies clear on navigation and resolution. Answer/cancel completions cannot refresh or attach errors to a newly selected conversation.
+- [x] Global pills remain visible even when the selected device lacks input support. Global attention contains only agent IDs, not request prompts or answers.
+- [x] Navigation captures owner, waits for Vue rendering, retries transcript arrival and abandons navigation after selection changes.
+- [x] SDK phase statuses mapped to accessible labels, with explicit image roles. Native buttons support keyboard activation and focus exposes Stop.
+- [x] Added regression tests for bounded polling, failure recovery, all SDK phase labels, navigation/stop boundaries and private form/mutation guards.
 
-## Validation so far
+## Final validation
 
-- Web build passed.
-- Web unit tests: 31 passed, 1 skipped, 0 failed.
-- Web lint: 0 errors, 970 warnings (includes generated assets).
-- Docker-backed network browser suite passed, including keyboard navigation, reconnect, narrow layouts and reduced motion.
+- Web build: passed (including TypeScript checks and tracked production assets).
+- Unit tests: 35 passed, 1 skipped, no failures.
+- Lint: no errors; existing warning-heavy repository/generated assets remain.
+- Full Docker-backed network browser suite: passed twice after the inherited edits, including once after the shared polling gate. Covers real job execution/approval/stop, subagents, archive/unarchive, reconnect, keyboard navigation, narrow breakpoints, reduced motion and no browser runtime errors.
 
-This is an interim checklist, not a completion report.
+## Review limits
+
+The component boundary regression assertions are source guards, not a replacement for browser behavior tests. The existing full browser suite does not exhaustively simulate simultaneous private inputs across multiple physical devices. Device/session/agent isolation and late reply/cancel handling were additionally reviewed directly in the component. Polling is concurrency-bounded, not a subscription: total reads still scale with expanded conversation rows and online sessions.

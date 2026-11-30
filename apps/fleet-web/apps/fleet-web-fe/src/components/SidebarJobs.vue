@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { Workflow, Square } from '@lucide/vue';
 import type { JobRun, JobRunsDoc } from '@sdk/jobs';
 import { JOB_RUNS_DOC } from '@sdk/jobs';
@@ -7,6 +7,7 @@ import { deviceClient } from '../client/hub';
 import { select, attempt, agentState, selected } from '../client/store';
 import type { AgentTarget } from '../client/composables';
 const props = defineProps<{ target: AgentTarget; depth: number }>();
+import { pollJob, phaseStatus } from '../client/job-poll';
 const runs = ref<JobRun[]>([]);
 let generation = 0;
 let timer: ReturnType<typeof setTimeout>;
@@ -14,8 +15,8 @@ watch(() => JSON.stringify(props.target), () => { const g = ++generation; clearT
 async function refresh(g: number) {
   try {
     const t = props.target;
-    const doc = await deviceClient(t.deviceId).agent(t.sessionId, t.agentId).doc<JobRunsDoc>(JOB_RUNS_DOC);
-    if (g === generation) runs.value = Object.values(doc.value?.items ?? {}).sort((a,b) => b.id-a.id);
+    const doc = await pollJob(async () => g === generation ? deviceClient(t.deviceId).agent(t.sessionId, t.agentId).doc<JobRunsDoc>(JOB_RUNS_DOC) : undefined);
+    if (g === generation) runs.value = Object.values(doc?.value?.items ?? {}).sort((a,b) => b.id-a.id);
   } catch { /* Offline rows retain their last known state. */ }
   finally { if (g === generation) timer = setTimeout(() => void refresh(g), 3000); }
 }
@@ -23,10 +24,12 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer); });
 let revealTimer: ReturnType<typeof setTimeout>;
 onBeforeUnmount(() => clearTimeout(revealTimer));
 function open(run: JobRun) {
-  select(props.target);
+  const owner = { ...props.target };
+  select(owner);
   let tries = 0;
-  const reveal = () => {
-    const t = props.target;
+  const reveal = async () => {
+    await nextTick();
+    const t = owner;
     if (selected.value?.agentId !== t.agentId || selected.value?.sessionId !== t.sessionId || selected.value?.deviceId !== t.deviceId) return;
     const card = document.querySelector(`[data-job-run="${run.id}"]`);
     if (card && agentState.value.docs[JOB_RUNS_DOC]) card.scrollIntoView({ block: 'center' });
@@ -37,7 +40,7 @@ function open(run: JobRun) {
 </script>
 <template>
   <div v-for="run in runs" :key="run.id" class="sidebar-job" :style="{ paddingLeft: `${(depth + 1) * 16 + 22}px` }">
-    <button class="job-link" @click="open(run)"><Workflow :size="14"/><span>{{ run.title }}</span><span class="phase-dots"><i v-for="phase in run.phases" :key="phase.id" :class="phase.status" :title="`${phase.label}: ${phase.status}`" :aria-label="`${phase.label}: ${phase.status}`" /></span></button>
+    <button class="job-link" @click="open(run)"><Workflow :size="14"/><span>{{ run.title }}</span><span class="phase-dots"><i role="img" v-for="phase in run.phases" :key="phase.id" :class="phase.status" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span></button>
     <button v-if="run.status === 'running' || run.status === 'waiting'" class="job-stop" :aria-label="`Stop ${run.title}`" @click="attempt(() => deviceClient(target.deviceId).session(target.sessionId).abortTask(run.id))"><Square :size="12"/></button>
   </div>
 </template>

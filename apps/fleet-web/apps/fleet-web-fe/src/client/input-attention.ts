@@ -12,12 +12,16 @@ export function useInputAttention() {
   const controller = new AbortController();
   async function refresh() {
     const next: Record<string, string[]> = {};
-    await Promise.all(network.devices.value.filter(d => d.status === 'online' && d.info?.capabilities?.includes('operator-input')).flatMap(d =>
-      (d.tree?.sessions ?? []).map(async s => {
+    const tasks = network.devices.value.filter(d => d.status === 'online' && d.info?.capabilities?.includes('operator-input')).flatMap(d =>
+      (d.tree?.sessions ?? []).map(s => async () => {
         const key = inputSessionKey(d.id, s.id);
         try { next[key] = [...new Set((await listOperatorInputs(d.id, s.id, controller.signal)).filter(r => r.state === 'pending').map(r => r.agentId))]; }
         catch { next[key] = inputAttention.value[key] ?? []; }
-      })));
+      }));
+    let cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(4, tasks.length) }, async () => {
+      while (!stopped && cursor < tasks.length) await tasks[cursor++]!();
+    }));
     if (!stopped) { inputAttention.value = next; timer = setTimeout(() => void refresh(), 2500); }
   }
   void refresh();
