@@ -163,11 +163,24 @@ try {
 
   // Jump to latest affordance while scrolled up.
   const jump = page.getByTestId("jump-latest");
-  await expect(jump).toBeVisible();
-  await jump.click();
-  await until(async () => (await bottomGap()) < 120, 10000, "jump to latest");
-  await expect(jump).toHaveCount(0);
-  pass("jump to latest returns to the bottom and the control hides");
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const fraction of [0.5, 0.01]) {
+      await page.getByTestId("chat").evaluate((el, fraction) =>
+        el.scrollTo({ top: (el.scrollHeight - el.clientHeight) * fraction, behavior: "instant" }), fraction);
+      await expect(jump).toBeVisible();
+      await expect(jump).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => jump.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })).toBe(true);
+      await jump.click();
+      await until(async () => (await bottomGap()) < 120, 10000, "jump to latest");
+      await expect(jump).toHaveCount(0);
+    }
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  pass("jump is fully in viewport and hit-testable at middle/top on desktop/mobile; clicking reaches bottom");
 
   // A fork conversation from the picker also lands at the bottom.
   const entries = (await call("GET", `${a}/entries?scope=active&limit=1000`)).items;

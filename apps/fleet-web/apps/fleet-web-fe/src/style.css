@@ -897,8 +897,16 @@ svg {
 .dropdown button:hover {
   background: #303638;
 }
+.chat-viewport {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
 .chat-scroll {
   flex: 1;
+  min-width: 0;
   overflow: auto;
   padding: 32px clamp(24px, 5vw, 88px) 20px;
   scrollbar-width: thin;
@@ -906,10 +914,9 @@ svg {
   scroll-behavior: smooth;
 }
 .jump-latest {
-  position: sticky;
+  position: absolute;
   bottom: 12px;
-  margin-left: auto;
-  margin-right: clamp(24px, 5vw, 88px);
+  right: clamp(12px, 5vw, 88px);
   display: flex;
   align-items: center;
   gap: 6px;

@@ -375,6 +375,7 @@ watch(
         </template>
       </div>
     </header>
+    <div class="chat-viewport">
     <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">
       <div v-if="!agentState.ready" class="chat-empty">
         <Activity :size="30" />
@@ -384,16 +385,7 @@ watch(
         <p v-else>The agent keeps working on {{ device?.id }} while this view connects.</p>
       </div>
       <template v-else>
-        <button
-          v-if="!pinned && items.length"
-          class="jump-latest"
-          data-testid="jump-latest"
-          aria-label="Jump to latest"
-          title="Jump to latest"
-          @click="jumpToLatest"
-        >
-          <ChevronDown :size="16" aria-hidden="true" /><span>Jump to latest</span>
-        </button>
+
         <div v-if="!items.length" class="chat-empty">
           <div class="agent-orb"><img src="/icons/meall-mark.svg" alt="MeAll Fleet" /><i /></div>
           <span class="eyebrow">YOUR FLEET AGENT IS READY</span>
@@ -456,6 +448,17 @@ watch(
         </p>
         <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
       </template>
+    </div>
+        <button
+          v-if="agentState.ready && !pinned && items.length"
+          class="jump-latest"
+          data-testid="jump-latest"
+          aria-label="Jump to latest"
+          title="Jump to latest"
+          @click="jumpToLatest"
+        >
+          <ChevronDown :size="16" aria-hidden="true" /><span>Jump to latest</span>
+        </button>
     </div>
     <OperatorInputPanel
       :device-id="selected?.deviceId"
