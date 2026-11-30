@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { parseJson, jsonTokens } from "../client/jsonPresentation";
+const props = defineProps<{ text: string; depth?: number }>();
+const mode = ref("Tree");
+const expanded = ref<Record<string, boolean>>({});
+const parsed = computed(() => (props.text.length <= 200000 ? parseJson(props.text) : undefined));
+const entries = computed(() =>
+  parsed.value && parsed.value.value !== null && typeof parsed.value.value === "object"
+    ? Object.entries(parsed.value.value)
+    : [],
+);
+const rows = computed(() =>
+  Array.isArray(parsed.value?.value) &&
+  parsed.value.value.length > 0 &&
+  parsed.value.value.length <= 100 &&
+  parsed.value.value.every((v) => v && typeof v === "object" && !Array.isArray(v))
+    ? (parsed.value.value as Record<string, unknown>[])
+    : [],
+);
+const columns = computed(() => [...new Set(rows.value.flatMap(Object.keys))].slice(0, 20));
+const stringify = (value: unknown) => JSON.stringify(value, null, 2);
+</script>
+<template>
+  <section class="json-view">
+    <div v-if="parsed && !depth" role="group" aria-label="JSON view">
+      <button
+        v-for="tab in rows.length ? ['Tree', 'Raw', 'Table'] : ['Tree', 'Raw']"
+        :key="tab"
+        :aria-pressed="mode === tab"
+        @click="mode = tab"
+      >
+        {{ tab }}
+      </button>
+    </div>
+    <p v-if="!parsed && text.length > 200000">
+      Large payload: raw view only (200,000 character limit).
+    </p>
+    <p v-if="mode === 'Table' && new Set(rows.flatMap(Object.keys)).size > 20">
+      Showing first 20 columns; use Tree or Raw for all fields.
+    </p>
+    <table v-if="parsed && mode === 'Table' && rows.length">
+      <thead>
+        <tr>
+          <th v-for="key in columns" :key="key" scope="col">{{ key }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="(row, i) in rows" :key="i">
+          <td v-for="key in columns" :key="key">{{ stringify(row[key]) }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <template v-else-if="parsed && mode === 'Tree' && entries.length && (depth ?? 0) < 6"
+      ><details v-for="[key, value] in entries.slice(0, 100)" :key="key">
+        <summary
+          @click.prevent="
+            expanded[key] = !expanded[key];
+            ($event.currentTarget as HTMLElement).parentElement!.toggleAttribute(
+              'open',
+              expanded[key],
+            );
+          "
+        >
+          {{ key }} · {{ value === null ? "null" : Array.isArray(value) ? "array" : typeof value }}
+        </summary>
+        <JsonView v-if="expanded[key]" :text="stringify(value)" :depth="(depth ?? 0) + 1" />
+      </details>
+      <pre v-if="entries.length > 100">{{ text }}</pre>
+    </template>
+    <pre
+      v-else
+    ><template v-if="parsed && text.length <= 20000 && (depth ?? 0) < 6"><span v-for="(token,i) in jsonTokens(text)" :key="i" :class="token.type">{{ token.text }}</span></template><template v-else>{{ text }}</template></pre>
+  </section>
+</template>
+<style scoped>
+.json-view {
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  max-height: 32rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.json-view pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.4rem 0;
+}
+.string {
+  color: var(--accent);
+}
+.literal {
+  font-weight: 700;
+}
+td,
+th {
+  text-align: left;
+  padding: 0.4rem;
+  max-width: 24rem;
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  padding: 0.25rem;
+}
+button {
+  margin-right: 0.4rem;
+}
+button[aria-pressed="true"] {
+  font-weight: bold;
+  text-decoration: underline;
+}
+</style>

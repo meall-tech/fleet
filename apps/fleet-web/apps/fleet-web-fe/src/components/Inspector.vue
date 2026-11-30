@@ -16,6 +16,9 @@ import {
 } from "@lucide/vue";
 import { THINKING_LEVELS, type ThinkingLevel } from "@sdk/api";
 import type { StateChange } from "@sdk/app-state";
+import JsonView from "./JsonView.vue";
+import HighlightedEditor from "./HighlightedEditor.vue";
+const stateMode = ref("Raw JSON");
 import StateEditor from "./StateEditor.vue";
 import TasksPanel from "./TasksPanel.vue";
 import ExtensionsPanel from "./ExtensionsPanel.vue";
@@ -55,22 +58,39 @@ const signatures = computed(
   () => new Map(detail.value?.tools.map((t) => [t.name, toolSignature(t.name, t.parameters)])),
 );
 
-watch([() => device.value?.id, () => JSON.stringify(device.value?.info?.packs ?? [])],
-  ([id]) => { if (id) void loadDevicePacks(id); }, { immediate: true });
+watch(
+  [() => device.value?.id, () => JSON.stringify(device.value?.info?.packs ?? [])],
+  ([id]) => {
+    if (id) void loadDevicePacks(id);
+  },
+  { immediate: true },
+);
 const activePacks = computed(() => {
   const selectedExtensions = new Set(detail.value?.extensions ?? []);
   return devicePacks(device.value?.id).filter((pack) => packUiAvailable(pack, selectedExtensions));
 });
-const runtimePanels = computed(() => activePacks.value.flatMap((pack) =>
-  pack.runtime?.uiEntry ? pack.components.ui
-    .filter((component) => !component.transcriptOnly)
-    .map((component) => ({ pack, component, id: `pack:${pack.id}:${component.id}` })) : [],
-));
-const visibleRuntimePanels = computed(() => runtimePanels.value.filter((panel) => panel.id === ui.tab));
+const runtimePanels = computed(() =>
+  activePacks.value.flatMap((pack) =>
+    pack.runtime?.uiEntry
+      ? pack.components.ui
+          .filter((component) => !component.transcriptOnly)
+          .map((component) => ({ pack, component, id: `pack:${pack.id}:${component.id}` }))
+      : [],
+  ),
+);
+const visibleRuntimePanels = computed(() =>
+  runtimePanels.value.filter((panel) => panel.id === ui.tab),
+);
 const uiModules = ref(new Map<string, { panels?: Record<string, string> }>());
 let panelLoadSequence = 0;
 watch(
-  () => [device.value?.id, activePacks.value.map((pack) => `${pack.id}@${pack.version}:${pack.archiveSha256 ?? ""}`).join(",")] as const,
+  () =>
+    [
+      device.value?.id,
+      activePacks.value
+        .map((pack) => `${pack.id}@${pack.version}:${pack.archiveSha256 ?? ""}`)
+        .join(","),
+    ] as const,
   async ([deviceId]) => {
     const sequence = ++panelLoadSequence;
     uiModules.value = new Map();
@@ -78,15 +98,19 @@ watch(
     const entries = activePacks.value.filter((pack) => pack.runtime?.uiEntry);
     const results = await Promise.allSettled(entries.map((pack) => loadPackUi(deviceId, pack)));
     if (sequence !== panelLoadSequence) return;
-    uiModules.value = new Map(entries.flatMap((pack, index) =>
-      results[index].status === "fulfilled" ? [[pack.id, results[index].value]] : [],
-    ));
+    uiModules.value = new Map(
+      entries.flatMap((pack, index) =>
+        results[index].status === "fulfilled" ? [[pack.id, results[index].value]] : [],
+      ),
+    );
   },
   { immediate: true },
 );
 const tabs = computed(() => [
   { id: "session", label: "Session", icon: FolderOpen },
-  ...(device.value?.info?.capabilities.includes("docs") ? [{ id: "state", label: "State", icon: Braces }] : []),
+  ...(device.value?.info?.capabilities.includes("docs")
+    ? [{ id: "state", label: "State", icon: Braces }]
+    : []),
   ...runtimePanels.value
     .filter(({ pack, component }) => panelTag(pack.id, component.id))
     .map(({ component, id }) => ({ id, label: component.title, icon: Puzzle })),
@@ -95,14 +119,26 @@ const tabs = computed(() => [
   { id: "extensions", label: "Extend", icon: Puzzle },
 ]);
 const panelTag = (packId: string, componentId: string) => {
-  const panel = runtimePanels.value.find((item) => item.pack.id === packId && item.component.id === componentId);
+  const panel = runtimePanels.value.find(
+    (item) => item.pack.id === packId && item.component.id === componentId,
+  );
   return uiModules.value.get(packId)?.panels?.[componentId] ?? panel?.component.element;
 };
-const navigatePackAgent = (event: CustomEvent<{ deviceId: string; sessionId: string; agentId: number }>) =>
-  select({ deviceId: event.detail.deviceId, sessionId: event.detail.sessionId, agentId: event.detail.agentId });
-watch(tabs, (visible) => {
-  if (!visible.some((tab) => tab.id === ui.tab)) ui.tab = "session";
-}, { immediate: true });
+const navigatePackAgent = (
+  event: CustomEvent<{ deviceId: string; sessionId: string; agentId: number }>,
+) =>
+  select({
+    deviceId: event.detail.deviceId,
+    sessionId: event.detail.sessionId,
+    agentId: event.detail.agentId,
+  });
+watch(
+  tabs,
+  (visible) => {
+    if (!visible.some((tab) => tab.id === ui.tab)) ui.tab = "session";
+  },
+  { immediate: true },
+);
 const usageRows = computed(() => [
   { label: "Input", tokens: usage.value.input, cost: usage.value.inputCost },
   { label: "Output", tokens: usage.value.output, cost: usage.value.outputCost },
@@ -114,11 +150,18 @@ const background = computed(() => tasks.value.filter((t) => t.background).length
 function navigateTabs(event: KeyboardEvent) {
   const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
   if (!keys.includes(event.key)) return;
-  const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const buttons = Array.from(
+    (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+  );
   const index = buttons.indexOf(event.target as HTMLButtonElement);
   if (index < 0) return;
   event.preventDefault();
-  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+  const next =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? buttons.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
   buttons[next]?.click();
   buttons[next]?.focus();
   buttons[next]?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -141,7 +184,10 @@ function changeTurnLimit(event: Event) {
     input.reportValidity();
     return;
   }
-  configure({ maxTurns: input.value === "" ? null : input.valueAsNumber }, "Tool-round limit updated.");
+  configure(
+    { maxTurns: input.value === "" ? null : input.valueAsNumber },
+    "Tool-round limit updated.",
+  );
 }
 
 function renameSession() {
@@ -246,7 +292,12 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
       </button>
     </div>
     <template v-else>
-      <div class="inspector-tabs" role="tablist" aria-label="Session details" @keydown="navigateTabs">
+      <div
+        class="inspector-tabs"
+        role="tablist"
+        aria-label="Session details"
+        @keydown="navigateTabs"
+      >
         <button
           v-for="t in tabs"
           :id="`inspector-tab-${t.id}`"
@@ -360,17 +411,10 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
               <div class="section-label"><span id="stats-title">STATS</span></div>
               <div class="metrics">
                 <div :title="`${usage.tokens.toLocaleString('en-US')} total tokens`">
-                  <span>{{ number(usage.tokens) }}</span
-                  ><small>total tokens</small>
+                  <span>{{ number(usage.tokens) }}</span><small>total tokens</small>
                 </div>
-                <div>
-                  <span>${{ usage.cost.toFixed(4) }}</span
-                  ><small>agent cost</small>
-                </div>
-                <div>
-                  <span>{{ detail?.tools.length ?? 0 }}</span
-                  ><small>tools</small>
-                </div>
+                <div><span>${{ usage.cost.toFixed(4) }}</span><small>agent cost</small></div>
+                <div><span>{{ detail?.tools.length ?? 0 }}</span><small>tools</small></div>
               </div>
               <table class="usage-breakdown" aria-label="Agent token and cost breakdown">
                 <thead>
@@ -401,13 +445,24 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             your agents can read, create, update or delete values and fields. Changes appear live
             and persist across closed browsers, interrupted agents and backend restarts.
           </p>
-          <textarea
+          <div role="tablist" aria-label="App State mode" @keydown="navigateTabs">
+            <button
+              role="tab"
+              v-for="mode in ['Raw JSON', 'Visualizer', 'Edit']"
+              :key="mode"
+              :aria-selected="stateMode === mode"
+              :tabindex="stateMode === mode ? 0 : -1"
+              @click="stateMode = mode"
+            >
+              {{ mode }}
+            </button>
+          </div>
+          <p>{{ stateDirty ? "Unsaved draft" : "Saved state" }}</p>
+          <JsonView v-if="stateMode === 'Visualizer'" :text="stateDraft" />
+          <HighlightedEditor
+            v-show="stateMode === 'Raw JSON'"
             v-model="stateDraft"
-            class="app-state-json"
-            aria-label="App State JSON"
-            spellcheck="false"
             :disabled="stateSaving || !shared"
-            rows="12"
           />
           <div class="state-json-actions">
             <span v-if="stateConflict" class="hint"
@@ -431,6 +486,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           </div>
           <p v-if="stateError" class="message-error" role="alert">{{ stateError }}</p>
           <StateEditor
+            v-if="stateMode === 'Edit'"
             :value="shared?.value ?? {}"
             :disabled="stateSaving || stateDirty || !shared"
             @change="editState"
@@ -454,7 +510,9 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             <h2>Tools</h2>
             <span class="tag">{{ offeredTools }} / {{ detail?.tools.length ?? 0 }}</span>
           </div>
-          <p class="hint">Every tool this agent's extensions provide. Open one to see its definition.</p>
+          <p class="hint">
+            Every tool this agent's extensions provide. Open one to see its definition.
+          </p>
           <div class="hook-card">
             <div>
               <ShieldCheck :size="18" /><strong>Read only</strong
@@ -467,7 +525,9 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
                 @click="
                   configure(
                     { readOnly: !readOnly },
-                    readOnly ? 'Read only off. Every tool is back.' : 'Read only on. Tools that write are disabled.',
+                    readOnly
+                      ? 'Read only off. Every tool is back.'
+                      : 'Read only on. Tools that write are disabled.',
                   )
                 "
               >
@@ -475,8 +535,8 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
               </button>
             </div>
             <p>
-              Offers this agent only tools that read. Tools that create, update or delete leave its next request, and
-              the choice is stored with the agent.
+              Offers this agent only tools that read. Tools that create, update or delete leave its
+              next request, and the choice is stored with the agent.
             </p>
           </div>
           <details
@@ -488,7 +548,9 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             <summary>
               <Wrench :size="18" /><strong>{{ tool.name }}</strong
               ><span v-if="!tool.offered" class="tag tool-disabled">disabled</span
-              ><span class="tag">{{ tool.replay === "safe" ? "replay safe" : "interrupt on crash" }}</span>
+              ><span class="tag">{{
+                tool.replay === "safe" ? "replay safe" : "interrupt on crash"
+              }}</span>
             </summary>
             <p>{{ tool.description }}</p>
             <pre
