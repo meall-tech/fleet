@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { parseJson, jsonTokens } from "../client/jsonPresentation";
 const props = defineProps<{ text: string; depth?: number }>();
 const mode = ref("Tree");
-const expanded = ref<Record<string, boolean>>({});
+const expanded = ref(new Map<string, boolean>());
 const parsed = computed(() => (props.text.length <= 200000 ? parseJson(props.text) : undefined));
 const entries = computed(() =>
   parsed.value && parsed.value.value !== null && typeof parsed.value.value === "object"
@@ -57,16 +57,16 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
       ><details v-for="[key, value] in entries.slice(0, 100)" :key="key">
         <summary
           @click.prevent="
-            expanded[key] = !expanded[key];
+            expanded.set(key, !expanded.get(key));
             ($event.currentTarget as HTMLElement).parentElement!.toggleAttribute(
               'open',
-              expanded[key],
+              !!expanded.get(key),
             );
           "
         >
           {{ key }} · {{ value === null ? "null" : Array.isArray(value) ? "array" : typeof value }}
         </summary>
-        <JsonView v-if="expanded[key]" :text="stringify(value)" :depth="(depth ?? 0) + 1" />
+        <JsonView v-if="expanded.get(key)" :text="stringify(value)" :depth="(depth ?? 0) + 1" />
       </details>
       <pre v-if="entries.length > 100">{{ text }}</pre>
     </template>

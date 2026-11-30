@@ -38,3 +38,17 @@ Re-ran the existing implementation without relaxing tests:
 - Service-managed restart scenario remains blocked: available Fleet verification device is a Docker container; `systemctl --user is-system-running` fails because no user bus/XDG runtime is present. No operator infrastructure restarted or modified.
 
 All presentation scope remains implemented; full real-device acceptance is explicitly NOT claimed. The remaining blockers require an isolated service-managed test device with the expected job inventory and working model steering. No PR, merge, or deployment performed, per the latest instruction.
+
+## Final hostile-key follow-up
+
+- [x] JsonView expansion uses a reactive `Map<string, boolean>` with `.get`/`.set`; hostile keys cannot collide with object prototypes or Vue tracking.
+- [x] Regression coverage: first keyboard expand/collapse for `__proto__`, `constructor`, `toString`; scalar/empty/heterogeneous/hostile text at narrow width; real deep expansion through depth fallback. No weakened assertions.
+- [x] Targeted formatting corrected; final JSON browser suite, production build and lint passed (973 warnings, zero errors); regenerated tracked dist included. `git diff --check` passed.
+- [x] Earlier checks this continuation: unit tests 33 passed / 1 environment skip; chat-scroll and operator-input passed; independent full network-ui suite ALL CHECKS PASSED.
+- [x] Fresh independent Docker JSON test passed using fleet-dev at port 14789 (initial disabled-create transient resolved without changing registry or tests).
+- [ ] Fresh browser-close attempt closed Chrome but timed out waiting 20 seconds for real-model `Browser quit verified` completion. Earlier passes do not establish current acceptance.
+- [ ] Fresh device-ui passed online/session/model/tool/configuration/state checks, then timed out on Change watch running phase; device has unrelated GitHub workflow inventory.
+- [ ] Fresh agent-features failed real-model steering assertion: counter 3, expected 5.
+- [ ] Fresh e2e-network failed provisioning prerequisite: `/opt/meall-fleet/e2e is missing on fleet-dev: deploy it with fleet-sdk`; tmux socket also absent. No deployment performed. Host user systemd bus remains unavailable.
+
+Full real-device acceptance is not claimed. Remaining requirements: isolated correctly provisioned service-managed device/job inventory and investigation of model steering/browser-close completion. Logs: `/tmp/i41-final-{json-docker,browser-close,device-ui,agent-features,e2e-network}.log`. No PR, merge or deployment.
