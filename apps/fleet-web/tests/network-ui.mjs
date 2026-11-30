@@ -888,6 +888,10 @@ try {
   await expect(chat().locator('.job-run').last()).toContainText('Completed', { timeout: 30000 });
   await expect(page.locator('.sidebar-job')).toHaveCount(mixedJobCount + 2);
   await page.screenshot({ path: '/tmp/issue33-recursive.png' });
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeHidden();
+  await page.screenshot({ path: '/tmp/issue33-recursive-collapsed.png' });
+  await laterChild.locator('button.chev').click();
   pass('recursive owner nesting, nested metrics and independent collapse');
 
   await page.evaluate(() => window.restoreRecursiveFixture());
