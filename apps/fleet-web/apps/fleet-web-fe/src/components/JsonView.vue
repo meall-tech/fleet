@@ -68,7 +68,7 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
             );
           "
         >
-          <span class="key">{{ key }}</span> <small :class="Array.isArray(value) ? 'type-array' : 'type-object'">{{ Array.isArray(value) ? "array" : "object" }}</small> <span>{{ expanded.get(key) ? "Hide" : "Expand" }}</span>
+          <span class="key">{{ key }}</span> <small :class="Array.isArray(value) ? 'type-array' : 'type-object'">{{ Array.isArray(value) ? "array" : "object" }}</small> <span class="expand-control">{{ expanded.get(key) ? "Hide" : "Expand" }} <span aria-hidden="true">{{ expanded.get(key) ? "▾" : "▸" }}</span></span>
         </summary>
         <JsonView v-if="expanded.get(key)" :text="stringify(value)" :depth="(depth ?? 0) + 1" />
       </details></template>
@@ -105,8 +105,9 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
 .scalar-value { color: var(--text-primary, #f3f4f6); }
 .column-headings { font-weight: 600; border-bottom: 1px solid var(--border); }
 summary { display: grid; grid-template-columns: minmax(5rem, 1fr) 5rem minmax(0, 2fr); gap: .5rem; }
-summary::before { content: "▸"; position: absolute; margin-left: -.8rem; }
-details[open] > summary::before { content: "▾"; }
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+.expand-control { justify-self: end; display: inline-flex; align-items: center; gap: .5rem; }
 .literal {
   font-weight: 700;
 }
