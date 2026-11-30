@@ -64,3 +64,20 @@ Full real-device acceptance is not claimed. Remaining requirements: isolated cor
 - Same environment `device-ui.mjs`: failed waiting for Change watch `.ph-running`. Fresh snapshot now shows the correct Change watch workflow but **Waiting for you**, Watch 4/5, rather than running; this is a live runtime checkpoint/approval environment blocker, not the previously reported inventory mismatch. Assertions unchanged.
 - Same environment `e2e-network.mjs`: blocked by missing `/opt/meall-fleet/e2e` on fleet-dev and absent tmux socket. Provisioning/deployment is explicitly outside authorization. Full real-device acceptance remains unclaimed.
 - Logs: `/tmp/i41-depth-{browser-close,device-ui,agent-features,e2e-network}.log`. No tests weakened, no PR/merge/deployment.
+
+## Latest continuation: fresh full checks
+
+No implementation or test assertions changed. Existing presentation scope remains complete.
+
+Fresh commands from `apps/fleet-web`:
+- `npm test`: PASS, 34 passed, 0 failed, 1 existing environment-gated skip.
+- `npm run build`, `npm run lint`: PASS.
+- `node tests/json-browser.mjs`, `node tests/network-ui.mjs`, `node tests/chat-scroll.mjs`, `node tests/operator-input-ui.mjs`: all PASS.
+- With `FLEET_URL=http://localhost:14789 FLEET_DEVICE=fleet-dev`, `node tests/json-docker.mjs` and `node tests/browser-close.mjs`: PASS.
+- Same environment, `timeout 180 node tests/device-ui.mjs`: FAIL, 20-second wait for Change watch `.job-stepper .ph-running`; live card remains Waiting in Watch. Reproduces the external runtime/checkpoint blocker.
+- Same environment, `timeout 240 node tests/agent-features.mjs`: FAIL line 80, counter 2 versus expected 4 after steering. Goal steering assertion passes, but real-model execution does not perform expected increments. This fluctuates across runs (previous full pass documented above); changing UI or weakening assertions would not fix real-model execution.
+- Same environment, `timeout 90 node tests/e2e-network.mjs`: BLOCKED, `/opt/meall-fleet/e2e is missing on fleet-dev: deploy it with fleet-sdk`. Service restart cannot be verified on this Docker-only fixture; host `systemctl --user is-system-running` also fails for absent user bus/runtime. No deployment authorized or performed.
+
+Logs: `/tmp/i41-current-{unit,build,lint,browser,network-ui,chat-scroll,operator-input-ui,json-docker,browser-close,device,agent-features,e2e}.log`.
+
+Remaining external prerequisite: isolated service-managed device provisioned for the restart scenario, plus runtime/model investigation for Change watch and steering. Full real-device acceptance is not claimed. No tests weakened, PR opened, merge or deployment performed.
