@@ -13,6 +13,7 @@ import {
   Database,
   GitFork,
   Activity,
+  Wrench,
 } from "@lucide/vue";
 import NetworkSidebar from "./components/NetworkSidebar.vue";
 import AgentView from "./components/AgentView.vue";
@@ -180,7 +181,7 @@ onBeforeUnmount(() => {
           title="Network"
           @click="ui.drawer = !ui.drawer"
         >
-          <PanelLeft class="desktop-panel-icon" :size="19" /><Menu class="mobile-panel-icon" :size="19" /></button
+          <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></button
         ><img class="brandmark" src="/icons/meall-mark.svg" alt="MeAll" /><strong
           >MeAll Fleet</strong
         >
@@ -216,7 +217,7 @@ onBeforeUnmount(() => {
           :disabled="!selected || !online"
           @click="ui.inspectorOverlay ? hideInspector() : showInspector()"
         >
-          <PanelRight class="desktop-panel-icon" :size="19" /><PanelsTopLeft class="mobile-panel-icon" :size="19" />
+          <PanelRight class="desktop-panel-icon" :size="19" /><X v-if="ui.inspectorOverlay" class="mobile-panel-icon" :size="19" /><Wrench v-else class="mobile-panel-icon" :size="19" />
         </button>
       </div>
     </header>
