@@ -414,23 +414,24 @@ function keydown(e: KeyboardEvent) {
   >
     <template v-if="layout.tree || ui.drawer">
       <header class="tree-head">
-        <span
+        <span v-if="showArchived"
+          ><Archive :size="16" aria-hidden="true" />Archive ({{ archivedCount() }} sessions)</span
+        >
+        <span v-else
           ><Network :size="16" />NETWORK
-          <span
-            class="network-device-count"
-            :title="`${network.devices.value.length} configured devices`"
+          <span class="network-device-count" :title="`${network.devices.value.length} configured devices`"
             >({{ network.devices.value.filter((d) => d.status === "online").length }} online)</span
           ></span
         >
         <button
-          class="small"
+          class="small icon-button"
           type="button"
+          :aria-label="showArchived ? 'Show active agents' : 'Show archived agents'"
           :aria-pressed="showArchived"
           :title="showArchived ? 'Show active agents' : 'Show archived agents'"
           @click="((showArchived = !showArchived), undefined)"
         >
           <ArchiveRestore v-if="showArchived" :size="14" aria-hidden="true" /><Archive v-else :size="14" aria-hidden="true" />
-          {{ showArchived ? "Active" : "Archived" }}
         </button>
         <button
           aria-label="Manage devices"

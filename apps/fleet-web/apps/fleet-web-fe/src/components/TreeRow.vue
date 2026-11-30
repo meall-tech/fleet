@@ -32,14 +32,14 @@ const device = computed(() => (props.node.type === "device" ? props.node.device 
 const session = computed(() => (props.node.type === "session" ? props.node.session : undefined));
 const agent = computed(() => (props.node.type === "agent" ? props.node.agent : undefined));
 const background = computed(() =>
-  session.value
+  showArchived.value ? 0 : session.value
     ? session.value.agents.reduce((n, a) => n + a.background, 0)
     : (agent.value?.background ?? 0),
 );
 const archivedN = computed(() =>
   session.value && props.node.type === "session" ? archivedCount(props.node.deviceId, session.value.id) : 0,
 );
-const busy = computed(() => session.value?.busy || agent.value?.busy);
+const busy = computed(() => !showArchived.value && (session.value?.busy || agent.value?.busy));
 const statusText = computed(() => {
   const d = device.value;
   if (!d) return "";
