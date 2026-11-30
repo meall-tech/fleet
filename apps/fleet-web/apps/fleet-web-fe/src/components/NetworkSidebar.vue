@@ -276,7 +276,7 @@ watch(pollingOwners, owners => {
  const keys = new Set(owners.map(owner => owner.key));
  for (const key of Object.keys(ownerRuns.value)) if (!keys.has(key)) delete ownerRuns.value[key];
 });
-const hasChildren = (node: TreeNode) => node.type !== "agent" && node.children.length > 0;
+const hasChildren = (node: TreeNode) => node.children.length > 0 || (jobCounts.value[node.key] ?? 0) > 0;
 
 interface Row {
   node: TreeNode;
@@ -292,21 +292,16 @@ const rows = computed(() => {
     for (const node of nodes) {
       out.push({ node, depth, parent, key: node.key });
       if (!expanded.value.has(node.key)) continue;
-      if (node.type === "session") {
-        const mixed: Row[] = [];
-        const collect = (children: TreeNode[]) => {
-          for (const child of children) {
-            mixed.push({ node: child, depth: depth + 1, parent: node.key, key: child.key });
-            for (const job of ownerRuns.value[child.key] ?? [])
-              mixed.push({ node: child, job, depth: depth + 1, parent: node.key, key: `${child.key}/job/${job.id}` });
-            collect(child.children);
-          }
-        };
-        collect(node.children);
-        const time = (row: Row) => row.job?.startedAt ?? (row.node.type === "agent" ? row.node.agent.createdAt : undefined) ?? 0;
-        mixed.sort((a, b) => time(a) - time(b) || a.key.localeCompare(b.key));
-        out.push(...mixed);
-      } else if (node.children.length) walk(node.children, depth + 1, node.key);
+      const mixed: Row[] = [
+        ...node.children.map(child => ({ node: child, depth: depth + 1, parent: node.key, key: child.key })),
+        ...(ownerRuns.value[node.key] ?? []).map(job => ({ node, job, depth: depth + 1, parent: node.key, key: `${node.key}/job/${job.id}` })),
+      ];
+      const time = (row: Row) => row.job?.startedAt ?? (row.node.type === "agent" ? row.node.agent.createdAt : undefined) ?? 0;
+      mixed.sort((a, b) => time(a) - time(b) || a.key.localeCompare(b.key));
+      for (const child of mixed) {
+        if (child.job) out.push(child);
+        else walk([child.node], depth + 1, node.key);
+      }
     }
   };
   walk(displayTree.value, 0);
@@ -778,7 +773,7 @@ function keydown(e: KeyboardEvent) {
         <template v-for="row in rows" :key="row.key">
         <TreeRow v-if="!row.job"
           :node="row.node"
-          :has-job-children="false"
+          :has-job-children="!!jobCounts[row.node.key]"
           :depth="row.depth"
           :open="expanded.has(row.node.key)"
           :selected="isSelected(row.node)"

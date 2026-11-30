@@ -1,18 +1,12 @@
-# Issue 33 final verification
+# Issue 33 verification
 
-- [x] Session-direct mixed chronological jobs/conversations/subagents, deterministic ties; latest user mandate supersedes the older owner-hierarchy requirement.
-- [x] Ownership retained for job navigation/stop; session/device collapse hides mixed rows.
-- [x] Browser compares actual icon x/width/height, label x, typography, row height and ARIA level. Fixed global button centering with explicit start justification (not weaker assertions).
-- [x] Browser verifies real timestamp interleave: twelve children, owner job, later child.
-- [x] Reveal waits beyond 10.4 seconds for transcript; epoch/selection/unmount cancellation retained.
-- [x] Browser coverage: owner navigation, archived owner, stop/stop-all, private input ownership/reply/cancel/reconnect, keyboard, narrow layouts, reduced motion.
-- [x] Preserved user edits: job-link data-run-id and selected archived-run viewport check.
-- [x] Independent read-only review adjudicated: owner-hierarchy finding superseded by latest explicit flattening mandate; reveal expiry finding valid and fixed.
-
-Final checks (logs /tmp/33-final-{test,build,lint,browser}.log):
-- npm test: 41 passed, 1 skipped. An initial run encountered an unrelated hub provisioning port allocation failure; full rerun passed.
-- npm run build: passed.
-- npm run lint: passed, existing generated-output warnings (no errors).
-- node tests/network-ui.mjs: full suite passed, including strengthened metrics and actual chronological interleave.
-
-No PR, merge or deployment. Commit/push recorded in git history rather than pre-claimed here.
+- Recursive direct-owner hierarchy replaces session flattening: each owner merges only its immediate agents and durable runs, ordered by creation/start time with stable key ties.
+- Owner, session and device collapse hide their descendants; job navigation preserves ownership.
+- Browser checks actual icon/label geometry, typography, row height and ARIA level, chronological interleave, keyboard navigation, archived owners, stop controls, operator input, reconnect and responsive layouts.
+- Recursive A(J1, B(J2, C), J3) browser coverage passes. C is explicitly a test-only SSE payload fixture because production task children cannot delegate; production restrictions are unchanged. Nested jobs and agent rows share indentation and B collapses independently.
+- Existing transcript reveal cancellation and delayed reveal coverage retained.
+- Full network browser suite: passed; web tests, lint and build: passed.
+- SDK checks/tests: passed (logs /tmp/33-sdk.log).
+- Backend tests: 97 passed, 3 skipped; proactive.test.ts fails because packs/proactive-ops cannot resolve @earendil-works/pi-durable. Backend type check likewise fails in external proactive pack imports/types. No claim of a green backend suite.
+- No independent reviewer was run in this continuation.
+- No PR, merge or deployment. Commit/push status is recorded by git, not assumed here.

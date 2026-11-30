@@ -795,7 +795,7 @@ try {
   const mixedOwnerKey = await mixedOwner.getAttribute("data-key");
   await send("job: workspace-snapshot");
   await expect(chat().locator(".job-run").first()).toContainText("Completed", { timeout: 30000 });
-  await expect(mixedOwner).not.toHaveAttribute("aria-expanded");
+  await expect(mixedOwner).toHaveAttribute("aria-expanded", "true");
   await expect.poll(() => page.locator(".sidebar-job").count()).toBeGreaterThan(5);
   const mixedJobCount = await page.locator(".sidebar-job").count();
   // Actual creation order: twelve children, their owner's job, then a new child.
@@ -812,8 +812,8 @@ try {
   expect(orderedKeys.indexOf(interleavedJobKey)).toBeLessThan(orderedKeys.indexOf(laterKey));
 
   const metrics = await page.evaluate(() => {
-    const agent = document.querySelector('.tree-row.agent.sel');
-    const job = document.querySelector('.sidebar-job');
+    const agent = [...document.querySelectorAll('.tree-row.agent')].find(row => row.textContent.includes('Chronological child after owner job'));
+    const job = [...document.querySelectorAll('.sidebar-job')].at(-1);
     return [agent, job].map(row => {
       const icon = row.querySelector('svg');
       const label = row.querySelector('.name, .job-link>span');
@@ -832,13 +832,66 @@ try {
 
   await page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).last().locator(".job-link").click();
   await expect(page.locator(".tree-row.agent.sel")).toHaveAttribute("data-key", mixedOwnerKey);
-  for (const ancestor of [page.locator(".tree-row.session").filter({ hasText: "Renamed B" }), page.locator('.tree-row.device[data-key="box-b"]')]) {
+  for (const ancestor of [mixedOwner, page.locator(".tree-row.session").filter({ hasText: "Renamed B" }), page.locator('.tree-row.device[data-key="box-b"]')]) {
     await ancestor.locator("button.chev").click();
-    await expect(page.locator(".sidebar-job")).toHaveCount(0);
+    await expect(page.locator(".sidebar-job")).toHaveCount(ancestor === mixedOwner ? mixedJobCount - 1 : 0);
     await ancestor.locator("button.chev").click();
     await expect(page.locator(".sidebar-job")).toHaveCount(mixedJobCount);
   }
   pass("mixed subagent/job owner collapse and job navigation");
+  // Recursive ownership: A(J1, B(J2, C), J3), never a session-flat list.
+  await laterChild.locator('.name').click();
+  await expect(laterChild).toHaveClass(/sel/);
+  await expect(chat()).toContainText('Chronological child after owner job');
+  await page.waitForTimeout(500);
+  await send('job: workspace-snapshot');
+  await expect(chat().locator('.job-run').first()).toContainText('Completed', { timeout: 30000 });
+  await expect(chat().locator('.entry.pi-assistant').filter({ hasText: 'Tool finished' }).last()).toContainText('Tool finished', { timeout: 15000 });
+  await page.waitForTimeout(500);
+  // Test-only transport fixture: task children intentionally cannot delegate.
+  // Transform network SSE snapshots, leaving production restrictions intact.
+  const nestedOwnerId = Number((await laterChild.getAttribute('data-key')).split('/').at(-1));
+  await page.evaluate((ownerId) => {
+    const parse = JSON.parse;
+    window.restoreRecursiveFixture = () => { JSON.parse = parse; };
+    JSON.parse = function (...args) {
+      const value = parse.apply(this, args);
+      const visit = (node) => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node.agents)) {
+          const owner = node.agents.find(agent => agent.id === ownerId);
+          if (owner && !node.agents.some(agent => agent.id === 999999))
+            node.agents.push({ ...owner, id: 999999, name: 'Recursive grandchild C', ownerAgentId: owner.id, parentId: undefined, createdAt: Date.now() });
+        }
+        for (const child of Object.values(node)) if (child && typeof child === 'object') visit(child);
+      };
+      visit(value);
+      return value;
+    };
+  }, nestedOwnerId);
+  await page.getByRole('button', { name: 'Rename agent', exact: true }).click();
+  await page.getByLabel('Agent name', { exact: true }).fill('Chronological child after owner job B');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  if (await laterChild.getAttribute('aria-expanded') !== 'true') await laterChild.locator('button.chev').click();
+  const grandchild = page.locator('.tree-row.agent').filter({ hasText: 'Recursive grandchild C' });
+  await expect(grandchild).toBeVisible({ timeout: 15000 });
+  expect(Number(await grandchild.getAttribute('aria-level'))).toBe(Number(await laterChild.getAttribute('aria-level')) + 1);
+  const nestedJob = page.locator('.sidebar-job').last();
+  expect(await nestedJob.getAttribute('aria-level')).toBe(await grandchild.getAttribute('aria-level'));
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeHidden();
+  await expect(page.locator('.sidebar-job')).toHaveCount(mixedJobCount);
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeVisible();
+  await mixedOwner.locator('.name').click();
+  await send('job: workspace-snapshot');
+  await expect(chat().locator('.job-run').last()).toContainText('Completed', { timeout: 30000 });
+  await expect(page.locator('.sidebar-job')).toHaveCount(mixedJobCount + 2);
+  await page.screenshot({ path: '/tmp/issue33-recursive.png' });
+  pass('recursive owner nesting, nested metrics and independent collapse');
+
+  await page.evaluate(() => window.restoreRecursiveFixture());
+
   // Agent archive: abort-then-archive a subagent, cascade counts, archived-only view, unarchive.
   const agentRowByText = (text) => page.locator(".tree-row.agent").filter({ hasText: text }).first();
   const beforeArchivedInput = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
@@ -947,7 +1000,7 @@ try {
 
   // Breadcrumb: device › workspace › agent levels.
   const crumbs = page.getByRole("navigation", { name: "Conversation lineage" });
-  await expect(crumbs.locator(".crumb-kind")).toHaveText(["device", "workspace", "agent"]);
+  await expect(crumbs.locator(".crumb-kind")).toHaveText(["device", "workspace", /^(sub)?agent$/]);
   await expect(crumbs.locator(".device-icon")).toHaveCount(1);
   pass("breadcrumb labels device, workspace and agent");
 
