@@ -5,3 +5,5 @@ import "./network.css";
 import "./jobs.css";
 import "./extensions.css";
 createApp(App).mount("#app");
+
+import "./mobile.css";

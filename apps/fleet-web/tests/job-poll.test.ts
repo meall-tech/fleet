@@ -32,7 +32,7 @@ test('private forms require device, session and agent ownership; mutations gate 
   assert.match(source, /props.deviceId === selected.value\?\.deviceId/);
   assert.match(source, /props.sessionId === selected.value\?\.sessionId/);
   assert.match(source, /r.agentId === String\(selected.value\?\.agentId\)/);
-  assert.equal((source.match(/if \(run === generation && props.deviceId === deviceId && props.sessionId === sessionId\)/g) ?? []).length, 4);
+  assert.equal((source.match(/if \(run === generation && props.deviceId === deviceId && props.sessionId === sessionId\)/g) ?? []).length, 7);
 });
 test('reveal invalidates on every selection transition, including away and back', () => {
   const source = component('SidebarJobs');

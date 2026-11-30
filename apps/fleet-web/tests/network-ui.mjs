@@ -242,6 +242,40 @@ try {
   await expect(page.locator(".tree-row.session").filter({ hasText: "UI on B" })).toBeVisible();
   pass("session created on box-b via the dir browser and selected");
 
+  // Exercise native cards inside the real application shell (only input API is mocked).
+  let inputPolls = 0;
+  await page.route('**/*operator-inputs**', async route => {
+    inputPolls++;
+    await sleep(inputPolls % 2 ? 150 : 700);
+    await route.fulfill({json: [
+      {id:'shell-text',state:'pending',agentId:1,title:'Shell request',prompt:'Long prompt '.repeat(80)},
+      {id:'shell-choice',state:'pending',agentId:1,title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
+    ]});
+  });
+  await page.locator('.operator-input-card').first().waitFor({timeout:15000});
+  const shellDraft = page.getByRole('textbox',{name:'Reply',exact:true});
+  await shellDraft.fill('ordinary shell draft');
+  for (const width of [390,1440]) {
+    await page.setViewportSize({width,height:1000});
+    await shellDraft.focus();
+    const geometry = () => page.locator('.operator-input-card, .composer').evaluateAll(nodes=>nodes.map(n=>{const b=n.getBoundingClientRect();return [b.x,b.width,b.y,b.height]}));
+    const before = await geometry();
+    expect(before.length).toBe(3);
+    expect(before[0].slice(0,2)).toEqual(before[2].slice(0,2));
+    for(let sample=0;sample<90;sample++) {
+      await sleep(100);
+      expect(await geometry()).toEqual(before);
+    }
+    expect(await shellDraft.inputValue()).toBe('ordinary shell draft');
+    expect(await shellDraft.evaluate(n=>n===document.activeElement)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+    await page.screenshot({path:`test-results/operator-input/shell-${width}.png`,fullPage:true});
+  }
+  expect(inputPolls).toBeGreaterThan(4);
+  await page.unroute('**/*operator-inputs**');
+  await page.setViewportSize({width:1600,height:1000});
+  pass('native operator cards align and remain stable in actual desktop/mobile application shell');
+
   await tab("Proactive Ops");
   await expect(page.getByRole("button", { name: "Activate automation", exact: true })).toBeVisible();
   await expect(page.getByText("No demo log entries yet.")).toBeVisible();
@@ -317,7 +351,7 @@ try {
   async function expectSendPair() {
     const [mode, send, toolbar] = await Promise.all(['.queue-mode', '.composer-toolbar .send', '.composer-toolbar'].map(s => page.locator(s).boundingBox()));
     expect(Math.abs(mode.y + mode.height / 2 - send.y - send.height / 2)).toBeLessThan(1);
-    expect(send.x - mode.x - mode.width).toBeCloseTo(6, 0);
+    expect(send.x - mode.x - mode.width).toBeCloseTo(page.viewportSize().width <= 760 ? 3 : 6, 0);
     const padding = await page.locator('.composer-toolbar').evaluate(el => parseFloat(getComputedStyle(el).paddingRight));
     expect(toolbar.x + toolbar.width - send.x - send.width).toBeCloseTo(padding, 0);
   }
@@ -1036,9 +1070,117 @@ try {
   await expect(crumbs.locator(".device-icon")).toHaveCount(1);
   pass("breadcrumb labels device, workspace and agent");
 
+  // Adversarial content exercises intrinsic sizing, not just normal transcripts.
+  await chat().evaluate(el => {
+    const probe = document.createElement('div');
+    probe.id = 'responsive-probe'; probe.className = 'markdown';
+    const prose = document.createElement('p'); prose.textContent = 'https://example.test/' + 'unbroken'.repeat(300);
+    const pre = document.createElement('pre'); pre.textContent = 'wide-code'.repeat(300);
+    const table = document.createElement('table');
+    table.innerHTML = '<tr>' + '<td>wide column content</td>'.repeat(60) + '</tr>';
+    const img = document.createElement('img'); img.width = 2400; img.height = 200;
+    img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="200"/>');
+    probe.append(prose, pre, table, img); el.append(probe);
+  });
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({width, height: 844});
+    await composer().focus();
+    expect(await composer().evaluate(el => getComputedStyle(el).fontSize)).toBe('12px');
+    expect(await page.locator('.chat-header').evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(50);
+    const modeSelect = page.getByRole('combobox', {name:'When busy'});
+    await modeSelect.selectOption('steer');
+    const steerWidth = await modeSelect.evaluate(el => el.getBoundingClientRect().width);
+    await modeSelect.selectOption('reject');
+    const rejectWidth = await modeSelect.evaluate(el => el.getBoundingClientRect().width);
+    expect(steerWidth).toBeLessThan(rejectWidth);
+    expect(rejectWidth).toBeLessThan(150);
+    await modeSelect.selectOption('followUp');
+    expect(await page.locator('.composer-toolbar .send').evaluate(el => el.getBoundingClientRect().height)).toBe(24);
+    expect(await page.locator('.send-actions select').evaluate(el => el.getBoundingClientRect().height)).toBe(24);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    for (const selector of ['pre', 'table']) {
+      expect(await page.locator('#responsive-probe ' + selector).evaluate(el => {
+        el.scrollLeft = el.scrollWidth;
+        return el.scrollLeft > 0 && el.clientWidth <= innerWidth;
+      })).toBe(true);
+    }
+    for (const [name, selector] of [['Toggle network', '.network-sidebar.open'], ['Toggle inspector', '.inspector.overlay']]) {
+      await page.getByRole('button', {name, exact:true}).click();
+      const bounds = await page.locator(selector).boundingBox();
+      const workspace = await page.locator('.net-workspace').boundingBox();
+      expect(bounds.width).toBeCloseTo(workspace.width, 0);
+      expect(bounds.height).toBeCloseTo(workspace.height, 0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', {name, exact:true})).toBeFocused();
+    }
+  }
+  await page.locator('#responsive-probe').evaluate(el => el.remove());
+  pass('phone adversarial overflow, full panels, dismissal and composer focus');
+
+  // Compare computed styles with the mobile stylesheet disabled: this tests
+  // density and desktop non-interference against the same live application.
+  for (const width of [320, 390, 430, 760, 761, 1280, 1440]) {
+    await page.setViewportSize({width, height:900});
+    const measurements = await page.evaluate(() => {
+      const read = () => Object.fromEntries(['.brand strong', '.tree-head', '.chat-scroll', '.composer-region'].map(selector => {
+        const style = getComputedStyle(document.querySelector(selector));
+        return [selector, [style.fontSize, style.paddingTop, style.paddingLeft]];
+      }));
+      const actual = read();
+      const rules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]);
+      const mobile = rules.filter(rule => /760px/.test(rule.conditionText || ''));
+      const saved = mobile.map(rule => rule.conditionText);
+      mobile.forEach(rule => rule.media.mediaText = 'not all');
+      const baseline = read();
+      mobile.forEach((rule, index) => rule.media.mediaText = saved[index]);
+      return {actual, baseline};
+    });
+    if (width > 760) {
+      expect(measurements.actual).toEqual(measurements.baseline);
+      expect(await page.locator('.desktop-panel-icon').first().evaluate(el => getComputedStyle(el).display)).not.toBe('none');
+      await expect(page.locator('.mobile-panel-icon').first()).toBeHidden();
+      if (width >= 1280) {
+        const separator = page.getByRole('separator', {name:'Resize network tree'});
+        const bounds = await separator.boundingBox();
+        const before = await page.locator('.network-sidebar').evaluate(el => el.getBoundingClientRect().width);
+        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 20);
+        await page.mouse.down();
+        await page.mouse.move(bounds.x + 30, bounds.y + 20);
+        await page.mouse.up();
+        expect(await page.locator('.network-sidebar').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(before);
+      }
+    }
+    else {
+      for (const selector of ['.brand strong', '.tree-head']) {
+        expect(parseFloat(measurements.actual[selector][0])).toBeCloseTo(parseFloat(measurements.baseline[selector][0]) / 2, 1);
+      }
+    }
+  }
+  // Explicit mobile spacing contracts cover all three workspace views, including
+  // their mobile baseline overrides (not the wider desktop baseline).
+  for (const width of [320, 390, 430, 760]) {
+    await page.setViewportSize({width, height:900});
+    await page.getByRole('button', {name:'Toggle inspector', exact:true}).click();
+    const contracts = [
+      ['.chat-scroll', 'paddingTop', 12],
+      ['.chat-scroll', 'paddingLeft', 11],
+      ['.composer-region', 'paddingTop', 4],
+      ['.tree-head', 'paddingTop', 5],
+      ['.tree-head', 'paddingLeft', 8],
+      ['.tree-list', 'paddingTop', 2],
+      ['.inspector-tabs', 'paddingLeft', 2],
+    ];
+    for (const [selector, property, expected] of contracts) {
+      expect(await page.locator(selector).first().evaluate((el, property) =>
+        parseFloat(getComputedStyle(el)[property]), property), `${width}: ${selector} ${property}`).toBe(expected);
+    }
+    await page.keyboard.press('Escape');
+  }
+  pass('computed mobile half typography, cross-view spacing and desktop stylesheet non-interference');
+
   // Breakpoints and reduced motion must preserve essential controls and page bounds.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const width of [360, 390, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
+  for (const width of [320, 360, 390, 430, 759, 760, 761, 768, 1024, 1099, 1100, 1101, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.locator(".composer")).toBeVisible();
