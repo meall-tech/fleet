@@ -54,3 +54,12 @@ test('attention has one publisher and drops disconnected sessions before publica
   assert.match(attention, /Object.entries\(next\).filter\(\(\[key\]\) => live.has\(key\)\)/);
   assert.match(attention, /controller.abort\(\); clearTimeout\(timer\)/);
 });
+
+ test('owner polling survives hiding the sidebar and is independent of expanded rows', () => {
+  const source = component('NetworkSidebar');
+  const poller = source.indexOf('v-for="owner in pollingOwners"');
+  assert.ok(poller > 0);
+  assert.ok(poller < source.indexOf('<template v-if="layout.tree || ui.drawer">'));
+  assert.match(source, /poll-only @runs=/);
+  assert.match(source, /delete ownerRuns.value\[key\]/);
+ });

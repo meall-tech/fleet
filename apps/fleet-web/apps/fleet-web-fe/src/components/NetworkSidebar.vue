@@ -443,6 +443,9 @@ function keydown(e: KeyboardEvent) {
     :class="{ open: ui.drawer, collapsed: !layout.tree && !ui.drawer }"
     aria-label="Network"
   >
+      <div style="display:none" aria-hidden="true">
+        <SidebarJobs v-for="owner in pollingOwners" :key="owner.key" :target="{ deviceId: owner.type === 'agent' ? owner.deviceId : '', sessionId: owner.type === 'agent' ? owner.sessionId : '', agentId: owner.type === 'agent' ? owner.agent.id : 0 }" :depth="0" poll-only @runs="ownerRuns[owner.key] = $event" />
+      </div>
     <template v-if="layout.tree || ui.drawer">
       <header class="tree-head">
         <span
@@ -750,9 +753,6 @@ function keydown(e: KeyboardEvent) {
           </footer>
         </dialog>
       </Teleport>
-      <div style="display:none" aria-hidden="true">
-        <SidebarJobs v-for="owner in pollingOwners" :key="owner.key" :target="{ deviceId: owner.type === 'agent' ? owner.deviceId : '', sessionId: owner.type === 'agent' ? owner.sessionId : '', agentId: owner.type === 'agent' ? owner.agent.id : 0 }" :depth="0" poll-only @runs="ownerRuns[owner.key] = $event" />
-      </div>
       <div
         ref="list"
         class="tree-list"
