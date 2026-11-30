@@ -46,3 +46,11 @@ test('submitting one request preserves other pending drafts', () => {
   assert.doesNotMatch(answer, /clearReplies\(/);
   assert.match(answer, /delete replies.value\[request.id\]/);
 });
+
+test('attention has one publisher and drops disconnected sessions before publication', () => {
+  const panel = component('OperatorInputPanel');
+  assert.doesNotMatch(panel, /inputAttention\.value\[/);
+  const attention = readFileSync(new URL('../apps/fleet-web-fe/src/client/input-attention.ts', import.meta.url), 'utf8');
+  assert.match(attention, /Object.entries\(next\).filter\(\(\[key\]\) => live.has\(key\)\)/);
+  assert.match(attention, /controller.abort\(\); clearTimeout\(timer\)/);
+});

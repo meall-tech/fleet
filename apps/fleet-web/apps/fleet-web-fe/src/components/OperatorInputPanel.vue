@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { OperatorInputRequest } from "@sdk/operator-input";
 import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "../client/operator-input";
 
-import { inputAttention, inputSessionKey } from "../client/input-attention";
+import { inputAttention } from "../client/input-attention";
 const props = defineProps<{ deviceId?: string; sessionId?: string; supported: boolean }>();
 import { selected, select } from "../client/store";
 const ownRequests = computed(() => requests.value.filter(r => props.deviceId === selected.value?.deviceId && props.sessionId === selected.value?.sessionId && r.agentId === String(selected.value?.agentId)));
@@ -44,7 +44,6 @@ async function refresh(deviceId: string, sessionId: string) {
     const nextIds = new Set(pending.map((request) => request.id));
     for (const id of Object.keys(replies.value)) if (!nextIds.has(id)) delete replies.value[id];
     requests.value = pending;
-    inputAttention.value[inputSessionKey(deviceId, sessionId)] = [...new Set(pending.map(r => r.agentId))];
   } catch (error) {
     if (!current.signal.aborted && run === generation)
       errors.value = { ...errors.value, _list: error instanceof Error ? error.message : String(error) };

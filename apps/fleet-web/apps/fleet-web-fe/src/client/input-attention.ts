@@ -22,7 +22,15 @@ export function useInputAttention() {
     await Promise.all(Array.from({ length: Math.min(4, tasks.length) }, async () => {
       while (!stopped && cursor < tasks.length) await tasks[cursor++]!();
     }));
-    if (!stopped) { inputAttention.value = next; timer = setTimeout(() => void refresh(), 2500); }
+    if (!stopped) {
+      // A device/session can disappear while its request is in flight. Never
+      // resurrect its attention from an old network snapshot after reconnect.
+      const live = new Set(network.devices.value
+        .filter(d => d.status === 'online' && d.info?.capabilities?.includes('operator-input'))
+        .flatMap(d => (d.tree?.sessions ?? []).map(s => inputSessionKey(d.id, s.id))));
+      inputAttention.value = Object.fromEntries(Object.entries(next).filter(([key]) => live.has(key)));
+      timer = setTimeout(() => void refresh(), 2500);
+    }
   }
   void refresh();
   onBeforeUnmount(() => { stopped = true; controller.abort(); clearTimeout(timer); });
