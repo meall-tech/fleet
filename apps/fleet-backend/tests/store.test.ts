@@ -701,3 +701,48 @@ test("start_agent receipts survive restart and preserve independent identities",
     assert.ok(!detail.tools.some((tool) => tool.name === "start_agent" && tool.offered));
   } finally { await store.close(); await t.cleanup(); }
 });
+
+test("start_agent tool creates a visible persistent peer and survives parent archive", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const session = await store.create({ name: "Tool peers", cwd: t.work, model: faux });
+    const main = await store.resolveAgent(session.id, "main");
+    installFaux(store.models).setResponses([
+      fauxAssistantMessage(fauxToolCall("start_agent", { name: "Independent" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("Created peer."),
+    ]);
+    const sent = await store.send(main.c, { content: "Create a persistent peer", requestId: "peer-tool" });
+    assert.equal((await store.settled(main.h, sent.id as number, 15000)).status, "done");
+    const peers = (await store.agents(main.row)).filter(a => a.id !== 1);
+    assert.equal(peers.length, 1);
+    assert.equal(peers[0].name, "Independent");
+    const messages = (await store.entries(main.c, undefined, 100)).items.flatMap(e => e.model ?? []);
+    const result = messages.find((m: { role?: string; toolName?: string }) => m.role === "toolResult" && m.toolName === "start_agent");
+    assert.ok(result);
+    assert.notEqual((result as { isError?: boolean }).isError, true);
+    await store.archiveAgent(main.row, main.c);
+    assert.equal((await store.agents(main.row)).some(a => a.id === peers[0].id), true);
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+ test("start_agent retries interrupted submission without duplicating peer", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Interrupted peers", cwd: t.work, model: faux });
+    const input = { from: 1, key: "interrupted", prompt: "hello" };
+    const send = store.send;
+    store.send = async () => { throw new Error("injected submission failure"); };
+    await assert.rejects(() => store.startPeer(store.resolveSession(session.id), input), /injected/);
+    assert.equal((await store.agents(store.resolveSession(session.id))).length, 2);
+    store.send = send;
+    await store.close();
+    store = await t.open();
+    const accepted = await store.startPeer(store.resolveSession(session.id), input);
+    assert.equal(accepted.status, "accepted");
+    assert.ok(accepted.submissionId);
+    assert.deepEqual(await store.startPeer(store.resolveSession(session.id), input), accepted);
+    assert.equal((await store.agents(store.resolveSession(session.id))).length, 2);
+  } finally { await store.close(); await t.cleanup(); }
+});
