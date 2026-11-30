@@ -193,7 +193,7 @@ function withdraw(id: number) {
           >
             <Octagon :size="24" class="stop-sign" fill="currentColor" />Abort</button>
         <div class="send-actions">
-          <div class="queue-mode">
+          <div class="queue-mode" :style="{ '--mode-width': `${mode === 'steer' ? 5 : mode === 'reject' ? 13 : 9}ch` }">
             <select
               v-model="mode"
               aria-label="When busy"
