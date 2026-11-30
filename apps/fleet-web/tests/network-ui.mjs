@@ -791,7 +791,7 @@ try {
   }
   pass("twelve real task-owned subagents with long labels");
   // A real owner with twelve subagents also owns a durable job.
-  const mixedOwner = page.locator(".tree-row.agent.sel");
+  const mixedOwner = page.locator(`.tree-row.agent[data-key="${await page.locator(".tree-row.agent.sel").getAttribute("data-key")}"]`);
   const mixedOwnerKey = await mixedOwner.getAttribute("data-key");
   await send("job: workspace-snapshot");
   await expect(chat().locator(".job-run").first()).toContainText("Completed", { timeout: 30000 });
@@ -887,6 +887,25 @@ try {
   await send('job: workspace-snapshot');
   await expect(chat().locator('.job-run').last()).toContainText('Completed', { timeout: 30000 });
   await expect(page.locator('.sidebar-job')).toHaveCount(mixedJobCount + 2);
+  const recursiveKeys = await page.locator('.tree-row.agent, .sidebar-job').evaluateAll(rows => rows.map(row => row.dataset.key));
+  const bKey = await laterChild.getAttribute('data-key');
+  const cKey = await grandchild.getAttribute('data-key');
+  const jobKeys = await page.locator('.sidebar-job').evaluateAll(rows => rows.map(row => row.dataset.key));
+  const j2Key = jobKeys[jobKeys.length - 2];
+  const j3Key = jobKeys[jobKeys.length - 1];
+  expect(recursiveKeys.indexOf(interleavedJobKey)).toBeLessThan(recursiveKeys.indexOf(bKey));
+  expect(recursiveKeys.indexOf(bKey)).toBeLessThan(recursiveKeys.indexOf(j2Key));
+  expect(recursiveKeys.indexOf(j2Key)).toBeLessThan(recursiveKeys.indexOf(cKey));
+  expect(recursiveKeys.indexOf(cKey)).toBeLessThan(recursiveKeys.indexOf(j3Key));
+  await laterChild.click();
+  await page.keyboard.press('ArrowLeft');
+  await expect(grandchild).toBeHidden();
+  await page.keyboard.press('ArrowRight');
+  await expect(grandchild).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.sidebar-job').filter({ has: page.locator(':focus') })).toHaveAttribute('data-key', j2Key);
+  await page.keyboard.press('ArrowLeft');
+  await expect(laterChild).toHaveClass(/focus/);
   await page.screenshot({ path: '/tmp/issue33-recursive.png' });
   await laterChild.locator('button.chev').click();
   await expect(grandchild).toBeHidden();
@@ -894,6 +913,15 @@ try {
   await laterChild.locator('button.chev').click();
   pass('recursive owner nesting, nested metrics and independent collapse');
 
+  await laterChild.click();
+  await send('job: change-watch');
+  const nestedWatch = page.locator(`.sidebar-job[data-key^="${bKey}/job/"]`).filter({ hasText: 'Change watch' }).last();
+  await expect(nestedWatch).toBeVisible({ timeout: 15000 });
+  expect(await nestedWatch.getAttribute('data-key')).toContain(`${bKey}/job/`);
+  await nestedWatch.locator('.job-link').click();
+  await expect(page.locator('.tree-row.agent.sel')).toHaveAttribute('data-key', bKey);
+  await nestedWatch.getByRole('button', { name: 'Stop Change watch', exact: true }).click();
+  await expect(chat().locator('.job-run').filter({ hasText: 'Change watch' }).last()).toContainText('Stopped', { timeout: 15000 });
   await page.evaluate(() => window.restoreRecursiveFixture());
 
   // Agent archive: abort-then-archive a subagent, cascade counts, archived-only view, unarchive.
