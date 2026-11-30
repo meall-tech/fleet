@@ -666,3 +666,38 @@ test("wait:true is synchronous and errors when combined with wake", async () => 
     await t.cleanup();
   }
 });
+
+test("start_agent receipts survive restart and preserve independent identities", async () => {
+  const t = await tempStore();
+  let store = await t.open();
+  try {
+    const session = await store.create({ name: "Peers", cwd: t.work, model: faux });
+    const row = store.resolveSession(session.id);
+    const input = { from: 1, key: "first", name: "same" };
+    const first = await store.startPeer(row, input);
+    assert.equal(first.status, "idle");
+    assert.deepEqual(await store.startPeer(row, input), first);
+    const second = await store.startPeer(row, { ...input, key: "second" });
+    assert.notEqual(first.agentId, second.agentId);
+    await assert.rejects(() => store.startPeer(row, { ...input, name: "changed" }), /Incompatible/);
+    await store.close();
+    store = await t.open();
+    assert.deepEqual(await store.startPeer(store.resolveSession(session.id), input), first);
+    const prompted = { from: 1, key: "prompt", prompt: "hello peer" };
+    const accepted = await store.startPeer(store.resolveSession(session.id), prompted);
+    assert.equal(accepted.status, "accepted");
+    assert.ok(accepted.submissionId);
+    assert.deepEqual(await store.startPeer(store.resolveSession(session.id), prompted), accepted);
+    await assert.rejects(() => store.startPeer(store.resolveSession(session.id), { from: 1, key: "bad", model: "not-a-model" }), /model/i);
+    const source = await store.resolveAgent(session.id, "main");
+    await source.c.commit(async (tx) => { (await tx.doc(AgentDoc, source.c.id)).tools = ["read", "start_agent"]; }, ctx);
+    const restricted = await store.startPeer(source.row, { from: 1, key: "restricted" });
+    const restrictedAgent = await store.resolveAgent(session.id, String(restricted.agentId));
+    const restrictedDetail = await store.agentDetail(source.row, restrictedAgent.c);
+    assert.ok(!restrictedDetail.tools.some((tool) => tool.name === "bash" && tool.offered));
+    await store.configure(source.row, source.c, { readOnly: true });
+    await assert.rejects(() => store.startPeer(source.row, { from: 1, key: "forbidden" }), /not permitted/);
+    const detail = await store.agentDetail(source.row, source.c);
+    assert.ok(!detail.tools.some((tool) => tool.name === "start_agent" && tool.offered));
+  } finally { await store.close(); await t.cleanup(); }
+});
