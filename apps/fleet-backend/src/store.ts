@@ -193,6 +193,11 @@ const decodeCursor = (cursor?: string) => {
   }
 };
 
+const AgentCreation = defineDoc<{ createdAt: number }>({
+  kind: "fleet.agent-creation", version: 1, scope: "conversation", history: "rewindable", fork: "initial",
+  initial: () => ({ createdAt: 0 }), checkpointWhen: () => false,
+});
+
 export class Store {
   readonly models: MutableModels;
   readonly opened = new Map<string, Opened>();
@@ -1310,6 +1315,7 @@ export class Store {
           registry,
           env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? row.cwd, shellEnv }),
           conversationCreated: async (tx, c) => {
+            (await tx.doc(AgentCreation, c.id)).createdAt = Date.now();
             await tx.doc(Workspace, c.id);
             await tx.doc(JobRuns, c.id);
             await tx.doc(Artifacts, c.id);
@@ -1492,14 +1498,15 @@ export class Store {
     const wanted =
       filter === "all" ? records : records.filter((record) => archive.hidden.has(record.id as number) === (filter === "archived"));
     const live = tasks ?? (await this.liveTasks(h));
-    return wanted.map((record) => {
+    return Promise.all(wanted.map(async (record) => {
       const own = live.filter((t) => t.conversationId === (record.id as number));
       return {
         ...this.agentRef(record, names, archive),
+        createdAt: (await h.snapshot(AgentCreation, record.id, ctx))?.createdAt || undefined,
         busy: own.some((t) => !t.background),
         background: own.filter((t) => t.background).length,
       };
-    });
+    }));
   }
 
   async liveTasks(h: Harness): Promise<TaskNode[]> {

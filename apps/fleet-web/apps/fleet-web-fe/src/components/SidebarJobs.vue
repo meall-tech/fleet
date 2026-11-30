@@ -51,7 +51,7 @@ function open(run: JobRun) {
 }
 </script>
 <template>
-  <div v-for="run in (!pollOnly && expanded ? items ?? [] : [])" :key="run.id" v-bind="$attrs" class="sidebar-job" role="treeitem" :aria-level="depth + 2" :aria-label="run.title" :style="{ paddingLeft: `${(depth + 1) * 16 + 22}px` }">
+  <div v-for="run in (!pollOnly && expanded ? items ?? [] : [])" :key="run.id" v-bind="$attrs" class="sidebar-job" role="treeitem" :aria-level="depth + 2" :aria-label="run.title" :style="{ paddingLeft: `${(depth + 1) * 16 + 29}px` }">
     <button class="job-link" @click="open(run)"><Workflow :size="16"/><span>{{ run.title }}</span><span class="phase-dots"><i role="img" v-for="phase in run.phases" :key="phase.id" :class="[phase.status, { 'busy-pulse': phase.status === 'running' }]" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span></button>
     <button v-if="run.status === 'running' || run.status === 'waiting'" class="job-stop" @keydown.stop :aria-label="`Stop ${run.title}`" @click="attempt(() => deviceClient(target.deviceId).session(target.sessionId).abortTask(run.id))"><Square :size="12"/></button>
   </div>

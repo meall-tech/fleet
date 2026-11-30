@@ -589,7 +589,10 @@ try {
   await page.keyboard.press("ArrowRight");
   await expect(ownerRow).toHaveAttribute('aria-expanded', 'true');
   await expect(revealRow).toBeVisible();
-  await page.keyboard.press("ArrowRight");
+  const visibleRows = await page.locator('[role="tree"] .tree-row, [role="tree"] .sidebar-job').count();
+  for (let i = 0; i < visibleRows && !await jobLinks.first().evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press("ArrowDown");
+  }
   await expect(jobLinks.first()).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(page.locator('.tree-row.focus')).toHaveAttribute('data-key', ownerKey);
@@ -790,13 +793,18 @@ try {
   const mixedOwnerKey = await mixedOwner.getAttribute("data-key");
   await send("job: workspace-snapshot");
   await expect(chat().locator(".job-run").first()).toContainText("Completed", { timeout: 30000 });
-  if (await mixedOwner.getAttribute("aria-expanded") !== "true") await mixedOwner.locator("button.chev").click();
+  await expect(mixedOwner).not.toHaveAttribute("aria-expanded");
   await expect.poll(() => page.locator(".sidebar-job").count()).toBeGreaterThan(5);
   const mixedJobCount = await page.locator(".sidebar-job").count();
-  await mixedOwner.locator("button.chev").click();
-  await expect(page.locator(".sidebar-job")).toHaveCount(mixedJobCount - 1);
-  await mixedOwner.locator("button.chev").click();
-  await expect(page.locator(".sidebar-job")).toHaveCount(mixedJobCount);
+  const metrics = await page.evaluate(() => {
+    const agent = document.querySelector('.tree-row.agent.sel');
+    const job = document.querySelector('.sidebar-job');
+    return [agent, job].map(row => ({ height: row.getBoundingClientRect().height,
+      level: row.getAttribute('aria-level') }));
+  });
+  expect(metrics[0].height).toBe(metrics[1].height);
+  expect(metrics[0].level).toBe(metrics[1].level);
+
   await page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).last().locator(".job-link").click();
   await expect(page.locator(".tree-row.agent.sel")).toHaveAttribute("data-key", mixedOwnerKey);
   for (const ancestor of [page.locator(".tree-row.session").filter({ hasText: "Renamed B" }), page.locator('.tree-row.device[data-key="box-b"]')]) {

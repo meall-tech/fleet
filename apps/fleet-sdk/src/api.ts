@@ -94,6 +94,8 @@ export type AgentKind = "root" | "fork" | "subagent";
 
 /** An agent is a pi-durable conversation; `id` is the conversation id. */
 export interface AgentRef {
+  /** Creation wall-clock time; absent for legacy conversations. */
+  createdAt?: number;
   id: number;
   name: string;
   /** True when `name` was set by a person rather than derived from the id. */
