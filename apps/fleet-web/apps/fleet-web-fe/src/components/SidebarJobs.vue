@@ -1,3 +1,7 @@
+<script lang="ts">
+// All sidebar instances share one navigation epoch.
+let activeReveal = 0;
+</script>
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { Workflow, Square } from '@lucide/vue';
@@ -6,8 +10,8 @@ import { JOB_RUNS_DOC } from '@sdk/jobs';
 import { deviceClient } from '../client/hub';
 import { select, attempt, agentState, selected } from '../client/store';
 import type { AgentTarget } from '../client/composables';
-const props = defineProps<{ target: AgentTarget; depth: number }>();
 import { pollJob, phaseStatus } from '../client/job-poll';
+const props = defineProps<{ target: AgentTarget; depth: number }>();
 const runs = ref<JobRun[]>([]);
 let generation = 0;
 let timer: ReturnType<typeof setTimeout>;
@@ -38,9 +42,12 @@ function open(run: JobRun) {
   const owner = { ...props.target };
   select(owner);
   const navigation = ++navigationGeneration;
+  const epoch = ++activeReveal;
+  const deadline = Date.now() + 10000;
   const reveal = async () => {
     await nextTick();
     if (navigation !== navigationGeneration) return;
+    if (epoch !== activeReveal || Date.now() >= deadline) return;
     const t = owner;
     if (selected.value?.agentId !== t.agentId || selected.value?.sessionId !== t.sessionId || selected.value?.deviceId !== t.deviceId) return;
     const card = document.querySelector(`[data-job-run="${run.id}"]`);

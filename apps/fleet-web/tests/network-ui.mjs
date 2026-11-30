@@ -525,6 +525,22 @@ try {
     delete el.dataset.delayedRun;
   }));
   await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  // An unavailable card expires: restoring it after the deadline must not scroll.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.waitForTimeout(10400);
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => window.__revealedRuns)).toEqual([]);
   // A newer job selection supersedes an outstanding reveal of another run.
   await page.evaluate(() => {
     window.__revealedRuns = [];
