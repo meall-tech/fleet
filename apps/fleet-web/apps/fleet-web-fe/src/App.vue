@@ -197,11 +197,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="top-actions">
-        <span class="connection"
-          ><i :class="{ online: streamState === 'live' }" />{{
-            streamState === "live" ? "Connected" : "Reconnecting"
-          }}</span
-        ><button
+        <button
           class="icon-button"
           title="How this works"
           aria-label="How this works"
