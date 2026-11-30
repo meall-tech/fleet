@@ -46,6 +46,12 @@ try {
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  }
  assert.ok(polls>=6);
+ assert.equal(await page.locator('.operator-input-announcement').textContent(),'5 new operator input requests.');
+ cards.push({id:'new',state:'pending',title:'Added request',prompt:'New ordinary request',agentId:1,choices:['Continue']});
+ await page.waitForTimeout(3300);
+ assert.equal(await page.locator('.operator-input-announcement').textContent(),'1 new operator input request.');
+ await page.waitForTimeout(3300);
+ assert.equal(await page.locator('.operator-input-announcement').textContent(),'1 new operator input request.');
  assert.equal(await page.getByText('Loading operator requests…').count(),0);
  listFail=true; await page.waitForTimeout(3300); assert.ok(await page.getByRole('alert').count());
  listFail=false; await page.waitForTimeout(3300); assert.equal(await page.getByRole('alert').count(),0);
@@ -63,10 +69,22 @@ try {
  assert.ok(operations.includes('b/cancel'));
  const secret = page.getByRole('textbox',{name:'Secret reply'});
  assert.equal(await secret.getAttribute('type'),'password');
+ fail=true;
  await secret.fill('synthetic-test-value');
  await secret.locator('..').getByRole('button',{name:'Send reply'}).click();
  await page.waitForTimeout(500);
  assert.ok(operations.includes('d/reply'));
+ assert.equal(await secret.inputValue(),'');
+ assert.ok(await page.getByText('Operation failed. Enter the secret again to retry.').count());
+ fail=false;
+ await secret.fill('synthetic-retry');
+ await secret.locator('..').getByRole('button',{name:'Send reply'}).click();
+ await page.getByRole('button',{name:'Other',exact:true}).click();
+ assert.equal(await page.locator('fieldset[disabled]').count(),2);
+ await page.evaluate(()=>window.session.value='pending-switch');
+ await page.waitForTimeout(1000);
+ assert.equal(await page.locator('fieldset[disabled]').count(),0);
+ assert.equal(await page.getByRole('textbox',{name:'Secret reply'}).inputValue(),'');
  await page.evaluate(()=>window.session.value='two');
  await page.waitForTimeout(900); assert.equal(await page.getByRole('textbox',{name:'Reply',exact:true}).inputValue(),'');
  await page.keyboard.press('Tab');

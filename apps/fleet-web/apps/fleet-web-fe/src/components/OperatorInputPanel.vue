@@ -9,6 +9,7 @@ const replies = ref<Record<string, string>>({});
 const errors = ref<Record<string, string>>({});
 const loading = ref(false);
 const busy = ref<Record<string, boolean>>({});
+const changeNotice = ref("");
 let initialized = false;
 const completed = new Set<string>();
 let controller: AbortController | undefined;
@@ -24,6 +25,7 @@ function stop() {
   controller = undefined;
   if (timer) clearInterval(timer);
   timer = undefined;
+  changeNotice.value = "";
   clearReplies();
   busy.value = {};
   initialized = false;
@@ -42,6 +44,10 @@ async function refresh(deviceId: string, sessionId: string) {
     const pending = result.filter((request) => request.state === "pending" && !completed.has(request.id));
     const nextIds = new Set(pending.map((request) => request.id));
     for (const id of Object.keys(replies.value)) if (!nextIds.has(id)) delete replies.value[id];
+    const previous = new Set(requests.value.map(request => request.id));
+    const added = pending.filter(request => !previous.has(request.id)).length;
+    if (added) changeNotice.value = `${added} new operator input request${added === 1 ? "" : "s"}.`;
+    else if (pending.length !== requests.value.length) changeNotice.value = "Operator input requests updated.";
     requests.value = pending;
   } catch (error) {
     if (!current.signal.aborted && run === generation)
@@ -99,6 +105,7 @@ async function cancel(request: OperatorInputRequest) {
 </script>
 
 <template>
+  <span class="operator-input-announcement" role="status" aria-live="polite" aria-atomic="true">{{ changeNotice }}</span>
   <p v-if="deviceId && sessionId && !supported" class="operator-input-unavailable" role="status">
     This core does not advertise operator input support. Update the core to use operator prompts.
   </p>
@@ -140,6 +147,7 @@ async function cancel(request: OperatorInputRequest) {
 </template>
 
 <style scoped>
+.operator-input-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .operator-input-unavailable { margin: 10px 20px; color: var(--muted); font-size: 13px; }
 .operator-inputs { display: grid; gap: 10px; padding-block: 12px; border-top: 1px solid var(--line); }
 .operator-input-card { min-width: 0; overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
