@@ -14,3 +14,5 @@
 Distribution is tracked and regenerated with the normal frontend build.
 
 Chromium network UI suite passes, including synthetic unbroken URL, wide code/table, oversized image, local horizontal scrolling, full panel bounds, Escape focus restoration and 16px composer focus at 320/390/430. Boundary matrix covers 760/761 and desktop 1280/1440. Existing suite also verifies conversation selection and keyboard panel navigation. Native iOS keyboard/zoom and physical-device rendering were not tested. Full tests pass (one skipped); lint has no errors and generated-bundle warnings.
+
+Follow-up verification: explicit computed spacing contracts now cover conversation scroll/composer padding, network heading/list padding and inspector tabs at 320/390/430/760, alongside half-typography assertions. Build (frontend and hub type checks), npm test (31 pass, one existing skip), lint (955 warnings, zero errors), and the complete Docker-backed Chromium network UI suite passed again. Build left tracked distribution unchanged. No PR opened per the current operator instruction.

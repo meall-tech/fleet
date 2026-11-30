@@ -760,7 +760,27 @@ try {
       }
     }
   }
-  pass('computed mobile half typography and desktop stylesheet non-interference');
+  // Explicit mobile spacing contracts cover all three workspace views, including
+  // their mobile baseline overrides (not the wider desktop baseline).
+  for (const width of [320, 390, 430, 760]) {
+    await page.setViewportSize({width, height:900});
+    await page.getByRole('button', {name:'Toggle inspector', exact:true}).click();
+    const contracts = [
+      ['.chat-scroll', 'paddingTop', 12],
+      ['.chat-scroll', 'paddingLeft', 11],
+      ['.composer-region', 'paddingTop', 6],
+      ['.tree-head', 'paddingTop', 5],
+      ['.tree-head', 'paddingLeft', 8],
+      ['.tree-list', 'paddingTop', 2],
+      ['.inspector-tabs', 'paddingLeft', 2],
+    ];
+    for (const [selector, property, expected] of contracts) {
+      expect(await page.locator(selector).first().evaluate((el, property) =>
+        parseFloat(getComputedStyle(el)[property]), property), `${width}: ${selector} ${property}`).toBe(expected);
+    }
+    await page.keyboard.press('Escape');
+  }
+  pass('computed mobile half typography, cross-view spacing and desktop stylesheet non-interference');
 
   // Breakpoints and reduced motion must preserve essential controls and page bounds.
   await page.emulateMedia({ reducedMotion: "reduce" });
