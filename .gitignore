@@ -35,3 +35,6 @@ Thumbs.db
 /.venv-docs/
 /site/
 **/__pycache__/
+
+# Local dependency installs
+node_modules
