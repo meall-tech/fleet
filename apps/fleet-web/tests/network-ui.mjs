@@ -958,7 +958,10 @@ try {
       if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
       await expect(laterChild).toHaveAttribute('aria-expanded', expanded);
     }
+    const selectedBeforeChevron = await page.locator('.tree-row.sel').getAttribute('data-key');
     await laterChild.locator('.chev').click();
+    await expect(page.locator('.tree-row.sel')).toHaveAttribute('data-key', selectedBeforeChevron);
+    await expect(grandchild.locator('button.chev')).toHaveCount(0);
     await grandchild.locator('.name').click();
     if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
     await expect(grandchild).toHaveClass(/sel/);
