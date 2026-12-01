@@ -8,7 +8,9 @@ import * as Vue from 'vue';
 const require = createRequire(import.meta.url);
 // A Vue host renderer, not a browser or a copied implementation of the components.
 let focusedHost: any = null;
-function node(type = '', text = ''): any { return { type, text, children: [], props: {}, style: {}, parent: null, focus() { focusedHost = this; } }; }
+// DOM nodes are not reactive Vue targets. Keep custom host nodes raw too: a
+// template ref must retain the renderer's node identity, including `this` in focus.
+function node(type = '', text = ''): any { return Vue.markRaw({ type, text, children: [], props: {}, style: {}, parent: null, focus() { focusedHost = this; } }); }
 const renderer = Vue.createRenderer<any, any>({
  createElement: node, createText: text => node('#text', text), createComment: text => node('#comment', text),
  setText: (n,t) => { n.text=t; }, setElementText: (n,t) => { n.text=t; n.children=[]; },

@@ -61,3 +61,19 @@ merge reported already up to date; `git merge-base --is-ancestor origin/main HEA
 - No suites executed during this continuation, as requested. Previous build/typecheck
   evidence remains applicable: no production sources or dependency lockfiles changed.
   No browser validation required or performed.
+
+## Host identity repair
+- Root cause: the custom renderer creates plain objects. Vue deep refs proxy those
+  objects (unlike native DOM nodes), so `focus()` recorded a proxy rather than the
+  attached renderer node. Host creation now uses Vue.markRaw, preserving native-like
+  ref identity without changing production navigation or weakening any assertions.
+- Targeted Node diagnostic reproduced the plain-object proxy mismatch and confirmed
+  markRaw preserves strict focus receiver identity. Passed; this is not suite evidence.
+- All repeated-navigation attachment, replacement and strict focus assertions remain.
+- Test SHA256: `20878c92251617ae0fed9bee5f8b36c2c61929ce675bfa83c3371f715fcccdf5`.
+  Dedicated verification must execute the focused activity-components.test.ts runner;
+  earlier failing focus execution is superseded only after that execution passes.
+- Fetched main `5687b4b17b1b97e7a72ebf9a25dfa4611599c680`; merge already
+  current; ancestor exit 0. Locked npm ci --ignore-scripts passed (zero vulnerabilities).
+  git diff --check passed. Production sources unchanged; existing build evidence reused.
+- No suites or browsers executed. No cleanup performed.
