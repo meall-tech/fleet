@@ -6,7 +6,6 @@ import {
   Info,
   PanelLeft,
   Menu,
-  PanelsTopLeft,
   PanelRight,
   Plus,
   X,
@@ -190,6 +189,7 @@ onBeforeUnmount(() => {
         <button
           class="icon-button tree-toggle"
           aria-label="Toggle network"
+          :aria-expanded="ui.drawer"
           title="Network"
           @click="ui.drawer = !ui.drawer"
         >
@@ -217,6 +217,7 @@ onBeforeUnmount(() => {
         <button
           class="icon-button inspector-toggle"
           aria-label="Toggle inspector"
+          :aria-expanded="ui.inspectorOverlay"
           title="Inspector"
           :disabled="!selected || !online"
           @click="ui.inspectorOverlay ? hideInspector() : showInspector()"
