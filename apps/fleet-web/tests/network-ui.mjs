@@ -489,7 +489,7 @@ try {
 
   // App State: live controls and the JSON editor with its revision guard.
   await tab("State");
-  await tab("Edit");
+  await tab("Editor");
   await page.getByRole("button", { name: "Increment /counter", exact: true }).click();
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
@@ -498,9 +498,10 @@ try {
   const json = page.getByLabel("App State JSON");
   const current = JSON.parse(await json.inputValue());
   await json.fill(JSON.stringify({ ...current, goal: "From the JSON editor" }, null, 2));
+  await tab("Editor");
   await page.getByRole("button", { name: "Save JSON" }).click();
   await expect(page.locator(".toast")).toContainText("Shared App State saved.");
-  await tab("Edit");
+  await tab("Editor");
   await expect(page.getByLabel("Value of /goal")).toHaveValue("From the JSON editor");
   await tab("Raw JSON");
   await json.fill(JSON.stringify({ ...current, goal: "stale edit" }, null, 2));
@@ -511,7 +512,7 @@ try {
   });
   await expect(page.getByText("State changed elsewhere")).toBeVisible();
   await page.getByRole("button", { name: "Load latest" }).click();
-  await tab("Edit");
+  await tab("Editor");
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
   ).toHaveValue("2");
