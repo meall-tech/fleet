@@ -98,3 +98,22 @@ Runner SHA256 667be015aa2f3b248fe702488b41d85a5d9e2d95834aa97c311e7feeef5950f9.
 This invalidates prior full browser evidence; dependency reinstall invalidates
 installed-environment evidence, not unchanged unit source fingerprints.
 No browser success claimed. Generated output and dependencies retained.
+
+Final continuation: remaining four opt-in Docker gates executed, not skipped.
+All commands held the prescribed resource lock. Backend targeted command:
+FLEET_TEST_PACK_RUNTIME_IMAGE=fleet-pack-validator:local node --import tsx --test
+--test-name-pattern="Docker orchestrator|malicious candidate" tests/pack-workflow.test.ts
+passed 3/3, zero skips. Web targeted command: FLEET_TEST_DOCKER=1 node
+--import tsx --test --test-name-pattern="real Docker:" tests/hub.test.ts
+passed 1/1, zero skips, using disposable hub/device (issue5-e2e-93778).
+Focused unread-replies and completed-reply regressions passed 1/1 and 3/3,
+zero skips. No full suites rerun. Latest origin/main remains 8e9d647;
+fetch/merge reports already up to date; required 72a5012 remains ancestor.
+Audited per-device/session/agent identity, baseline, hidden/view clearing,
+backend completion suppression and accessible TreeRow check. No code change
+needed. Reuse supplied verifier desktop/mobile disposable-browser and build
+results at unchanged source HEAD 96f72e6; runner SHA256 remains
+667be015aa2f3b248fe702488b41d85a5d9e2d95834aa97c311e7feeef5950f9.
+Existing generated dist changes retained unstaged, not included in commit.
+Checkout and dependencies retained. Ready for parent verification; no merge,
+deploy or parent cleanup performed.
