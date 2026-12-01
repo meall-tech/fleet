@@ -300,9 +300,9 @@ function activate(node: TreeNode) {
   focusKey.value = node.key;
   if (node.type === "device") return openDevice(node.device.id);
   if (node.type === "agent")
-    return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id });
+    return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id }, false);
   const root = node.session.agents.find((a) => a.kind === "root") ?? node.session.agents[0];
-  if (root) select({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id });
+  if (root) select({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id }, false);
 }
 
 async function action(node: TreeNode, name: string) {

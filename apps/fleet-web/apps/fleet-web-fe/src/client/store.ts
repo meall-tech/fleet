@@ -50,11 +50,11 @@ export const sessionHandle = computed(() =>
   selected.value && client.value ? client.value.session(selected.value.sessionId) : undefined,
 );
 
-export function select(target: AgentTarget | undefined) {
+export function select(target: AgentTarget | undefined, revealSelection = true) {
   overviewDeviceId.value = undefined;
   selected.value = target;
   ui.drawer = false;
-  pendingReveal = !!target;
+  pendingReveal = !!target && revealSelection;
   reveal();
 }
 

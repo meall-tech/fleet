@@ -242,6 +242,34 @@ try {
   await expect(page.locator(".tree-row.session").filter({ hasText: "UI on B" })).toBeVisible();
   pass("session created on box-b via the dir browser and selected");
 
+  // Selection must not mutate expansion, on desktop or narrow mobile layouts.
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const sessionRow = page.locator('.tree-row.session').filter({ hasText: 'UI on B' });
+    if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+    for (const expanded of ['false', 'true']) {
+      if (await sessionRow.getAttribute('aria-expanded') !== expanded)
+        await sessionRow.locator('.chev').click();
+      await sessionRow.click();
+      await expect(sessionRow).toHaveAttribute('aria-expanded', expanded);
+      if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+      await page.getByRole('tree', { name: 'Devices, sessions and agents' }).focus();
+      await page.keyboard.press('Enter');
+      if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+      await expect(sessionRow).toHaveAttribute('aria-expanded', expanded);
+    }
+    await page.getByRole('tree', { name: 'Devices, sessions and agents' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(sessionRow).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('ArrowRight');
+    await expect(sessionRow).toHaveAttribute('aria-expanded', 'true');
+  }
+  await page.getByLabel('Toggle network', { exact: true }).click();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
+  await page.locator('.tree-row.session').filter({ hasText: 'UI on B' }).click();
+  await page.keyboard.press('Escape');
+  pass("session selection and explicit keyboard expansion on desktop/mobile");
   // Exercise native cards inside the real application shell (only input API is mocked).
   let inputPolls = 0;
   await page.route('**/*operator-inputs**', async route => {
@@ -358,6 +386,7 @@ try {
   await expectSendPair();
   await label.evaluate((el, text) => { el.textContent = text; }, originalLabel);
   await composer().fill('');
+  await page.getByLabel('Toggle network', { exact: true }).click();
   await page.setViewportSize({ width: 1600, height: 1000 });
   pass('360x460 active toolbar: all five controls fully visible and actionable with long label');
   await page.locator("body").press("Escape");
@@ -1302,6 +1331,7 @@ try {
   pass("narrow viewport: drawer tree, no horizontal overflow");
 
   // Archive the session from the tree.
+  await page.getByLabel('Toggle network', { exact: true }).click();
   await page.setViewportSize({ width: 1600, height: 1000 });
   const session = page.locator(".tree-row.session").filter({ hasText: "Renamed B" });
   await session.hover();
