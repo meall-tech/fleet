@@ -59,3 +59,12 @@ for (const failSetup of [false,true]) test(`preparation ${failSetup?'failure ski
  await c.tasks[0].phases.run({id:1,conversationId:1,input:{input:{issue:35,repository:'meall-tech/fleet'}},state:{checkpoint:{isolatedSetup:true}}},runtime,{});
  assert.equal(workers,failSetup?0:1);assert.equal(run.phases[0].status,failSetup?'failed':'done');assert.equal(run.phases[1].status,failSetup?'skipped':'failed');
 });
+test('new runs opt into evidence workflow without changing legacy checkpoints',async()=>{
+ const f=await fixture(true);
+ assert.equal(f.definition.initial().evidenceWorkflow,true);
+ assert.equal(f.task.state.checkpoint.evidenceWorkflow,undefined);
+ assert.match(source,/evidenceHistory\.push\(review\)/);
+ assert.match(source,/Prior durable evidence/);
+ assert.match(source,/Write regression tests at the END/);
+ assert.match(source,/reuse passing evidence unless relevant changes or scope\/environment invalidate it/);
+});

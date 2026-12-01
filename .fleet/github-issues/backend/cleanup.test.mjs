@@ -55,3 +55,17 @@ test('dependency deletion requires an ignored untracked real directory', async (
     } finally { await rm(root,{recursive:true,force:true}); }
   }
 });
+test('generated ignored logs, pack archives and browser results are removed, unknown files retained',async()=>{
+ const {removeGeneratedArtifacts}=await import('./cleanup.mjs');
+ const {lstat}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'generated-cleanup-'));
+ try {
+ await git(root,undefined,'init');
+ await writeFile(join(root,'.gitignore'),'*.zip\n*.log\ntest-results/\nprivate.txt\n');
+ await mkdir(join(root,'test-results'));
+ for(const name of ['pack.zip','run.log','test-results/screen.png','private.txt','source.txt']) await writeFile(join(root,name),'keep');
+ await removeGeneratedArtifacts(root);
+ for(const name of ['pack.zip','run.log','test-results']) await assert.rejects(lstat(join(root,name)),{code:'ENOENT'});
+ for(const name of ['private.txt','source.txt']) assert.ok(await lstat(join(root,name)));
+ } finally {await rm(root,{recursive:true,force:true});}
+});
