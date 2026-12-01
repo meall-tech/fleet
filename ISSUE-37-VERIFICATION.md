@@ -29,3 +29,11 @@ New SHA256 fingerprints (invalidate browser evidence only):
 - device-ui.mjs: f5541b322b1ae0ca39fed9afc66578e3723e30a2a71a88791968b5823e21773c
 - network-ui.mjs: 1090261221795e057b1a694e2f9ea79ba8fe452941dbac7987d34f1bd56bdb9b
 Production source, source-contract tests and lockfile unchanged; prior source-only evidence retained. No generated artifacts created.
+
+## Operator-card fixture correction and generated cleanup
+Fetched/merged origin/main: 31c7234d5e7ebcb696178e592cd5c2d2046412c9 (already up to date); ancestry exit 0. No merge conflicts.
+Diagnosed network-ui:258-259 timeout: OperatorInputPanel filters requests using strict equality against String(selected.agentId); early shell fixtures incorrectly supplied numeric agentId, unlike the later private-input fixtures and SDK contract. Corrected both to string IDs; retained every card visibility, geometry, focus and draft assertion (no skips). Production code unchanged.
+Locked `cd apps/fleet-web && npm ci`: exit 0, 149 audited, zero vulnerabilities.
+Locked `node --check apps/fleet-web/tests/network-ui.mjs`: exit 0. `git diff --check`: exit 0.
+network-ui SHA256 now f25e943b41d6685a1f1b26327c6c9de50864b20341abc9de4477909d076bbd9c; invalidates network browser evidence only. Prior source-contract and build evidence retained. Dedicated verification must execute network-ui and device-ui; no suite executed in this continuation as instructed. Rendered readiness remains unconfirmed, not a passing claim.
+Preserved verification-generated dist in /tmp/issue-37-generated-preservation/dist-before-cleanup.tgz before returning tracked generated files to HEAD contents and removing only archived untracked generated assets. No source work discarded.

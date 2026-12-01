@@ -255,8 +255,8 @@ try {
     inputPolls++;
     await sleep(inputPolls % 2 ? 150 : 700);
     await route.fulfill({json: [
-      {id:'shell-text',state:'pending',agentId:1,title:'Shell request',prompt:'Long prompt '.repeat(80)},
-      {id:'shell-choice',state:'pending',agentId:1,title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
+      {id:'shell-text',state:'pending',agentId:'1',title:'Shell request',prompt:'Long prompt '.repeat(80)},
+      {id:'shell-choice',state:'pending',agentId:'1',title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
     ]});
   });
   await page.locator('.operator-input-card').first().waitFor({timeout:15000});
