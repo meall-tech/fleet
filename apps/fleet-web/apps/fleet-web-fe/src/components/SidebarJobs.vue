@@ -4,7 +4,7 @@ let activeReveal = 0;
 </script>
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { Workflow, Square, ChevronDown, ChevronRight, Archive } from '@lucide/vue';
+import { Workflow, Square, ChevronDown, ChevronRight, Archive, ArchiveRestore } from '@lucide/vue';
 import { JOB_RUNS_DOC, type JobRun } from '@sdk/jobs';
 import { deviceClient } from '../client/hub';
 import { select, attempt, agentState, selected } from '../client/store';
@@ -14,15 +14,15 @@ import { phaseStatus } from '../client/job-poll';
 // Presentational run rows that share the ordinary TreeRow contract: same depth/indentation
 // variable, same 34px row height, same 15px label, same mobile density rules from network.css.
 // Data arrives from the shared run coordinator; this component polls nothing.
-const props = defineProps<{ target: AgentTarget; depth: number; item: JobRun; open: boolean; workers: boolean; online: boolean; focused: boolean; rowKey: string }>();
-const emit = defineEmits<{ toggle: []; archive: [] }>();
+const props = defineProps<{ target: AgentTarget; depth: number; item: JobRun; open: boolean; workers: boolean; online: boolean; archived?: boolean; focused: boolean; rowKey: string }>();
+const emit = defineEmits<{ toggle: []; archive: []; restore: [] }>();
 
 let navigationGeneration = 0;
 watch(selected, () => { navigationGeneration++; clearTimeout(revealTimer); }, { flush: 'sync' });
 let revealTimer: ReturnType<typeof setTimeout>;
 
 function navigate(run: JobRun) {
-  if (!props.online) return; // No navigation against an unavailable core.
+  if (!props.online || props.archived) return; // No navigation against an unavailable core, and archived runs open in place.
   const owner = { ...props.target };
   select(owner);
   const navigation = ++navigationGeneration;
@@ -71,8 +71,9 @@ const stop = (run: JobRun) => attempt(() => deviceClient(props.target.deviceId).
     <span class="name">{{ item.title }}</span>
     <span class="phase-dots"><i role="img" v-for="phase in item.phases" :key="phase.id" :class="[phase.status, { 'busy-pulse': phase.status === 'running' && online }]" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span>
     <span class="acts" @click.stop>
-      <button v-if="running(item)" class="icon-button" :disabled="!online" :aria-label="`Stop ${item.title}`" title="Stop this run" @click="stop(item)"><Square :size="14" /></button>
-      <button class="icon-button" :disabled="!online" aria-label="Archive this run (stops its work and hides it; nothing is deleted)" title="Archive run" @click="emit('archive')"><Archive :size="14" /></button>
+      <button v-if="!archived && running(item)" class="icon-button" :disabled="!online" :aria-label="`Stop ${item.title}`" title="Stop this run" @click="stop(item)"><Square :size="14" /></button>
+      <button v-if="!archived" class="icon-button" :disabled="!online" aria-label="Archive this run (stops its work and hides it; nothing is deleted)" title="Archive run" @click="emit('archive')"><Archive :size="14" /></button>
+      <button v-else class="icon-button" :disabled="!online" aria-label="Restore this run (its history and worker become visible again)" title="Restore run" @click="emit('restore')"><ArchiveRestore :size="14" /></button>
     </span>
   </div>
 </template>

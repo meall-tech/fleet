@@ -26,7 +26,7 @@ test('job navigation waits for render and stop uses owning session', () => {
   assert.match(source, /const owner = \{ \.\.\.props.target \}/);
   assert.match(source, /selected.value\?\.sessionId !== t.sessionId/);
   assert.match(source, /session\(props.target.sessionId\).abortTask\(run.id\)/);
-  assert.match(source, /if \(!props.online\) return/, 'navigation is gated on device reachability');
+  assert.match(source, /if \(!props\.online \|\| props\.archived\) return/, 'navigation is gated on device reachability and archived rows open in place');
 });
 test('private forms require device, session and agent ownership; mutations gate stale results', () => {
   const source = component('OperatorInputPanel');

@@ -2,10 +2,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
-import type { TreeNode } from "@sdk/models";
+import { sessionKey, type TreeNode } from "@sdk/models";
 import type { JobRun } from "@sdk/jobs";
 import SidebarJobs from "./SidebarJobs.vue";
-import { sidebarRows, type SidebarRow } from "../client/sidebar-rows";
+import { sidebarRows, runKey, type SidebarRow } from "../client/sidebar-rows";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import { watchOwnerRuns, reconcileOwnerRuns } from "../client/run-coordinator";
@@ -271,12 +271,33 @@ async function resumeProvisionStatus() {
 
 const ownerRuns = ref<Record<string, JobRun[]>>({});
 const jobCounts = computed(() => Object.fromEntries(Object.entries(ownerRuns.value).map(([key, runs]) => [key, runs.length])));
+// Subscriptions always target the live owner agents (the run catalog lives on them), in both the
+// live and the archived view; the per-subscription `archived` flag selects which filter to read.
 const pollingOwners = computed(() => {
- if (showArchived.value) return [];
  const owners: TreeNode[] = [];
  const walk = (nodes: TreeNode[]) => { for (const node of nodes) { if (node.type === "agent") owners.push(node); walk(node.children); } };
- walk(displayTree.value); return owners;
+ walk(network.tree.value); return owners;
 });
+// Archived runs are keyed by their owner agent, but in the archive view they render under the
+// owning session (the live agent rows are not part of the archived tree).
+const archivedRunRows = computed(() => {
+  const bySession: Record<string, JobRun[]> = {};
+  for (const [agentNodeKey, runs] of Object.entries(ownerRuns.value)) {
+    const [deviceId, , sessionId, , agentId] = agentNodeKey.split("/");
+    if (!runs.length) continue;
+    (bySession[sessionKey(deviceId, sessionId)] ??= []).push(...runs);
+    // Remember which live owner agent each archived run belongs to, so the restore action
+    // can target the right agent even though the row renders under the session node.
+    for (const run of runs)
+      runOwners.value[runKey(sessionKey(deviceId, sessionId), run.id)] = {
+        deviceId,
+        sessionId,
+        agentId: Number(agentId),
+      };
+  }
+  return bySession;
+});
+const runOwners = ref<Record<string, { deviceId: string; sessionId: string; agentId: number }>>({});
 
 // One shared coordinator owns every run fetch: deduped, adaptive, cancellable. Components never
 // run their own timers, so terminal runs and collapsed trees generate no recurring requests.
@@ -298,7 +319,7 @@ function subscribeOwner(nodeKey: string, owner: TreeNode) {
 }
 watch(pollingOwners, owners => {
  const keys = new Set(owners.map(owner => owner.key));
- for (const key of Object.keys(ownerRuns.value)) if (!keys.has(key)) delete ownerRuns.value[key];
+ for (const key of Object.keys(ownerRuns.value)) if (!keys.has(key)) { delete ownerRuns.value[key]; ownerSubscriptions.get(key)?.(); ownerSubscriptions.delete(key); }
  for (const owner of owners) subscribeOwner(owner.key, owner);
 });
 onMounted(() => { for (const owner of pollingOwners.value) subscribeOwner(owner.key, owner); });
@@ -311,7 +332,13 @@ const runWorkers = (node: TreeNode, run: JobRun) =>
  node.type === "agent" && node.children.some(c => c.type === "agent" && (c.agent.ownerTaskId === run.id || c.agent.id === run.childConversationId));
 
 type Row = SidebarRow;
-const rows = computed(() => sidebarRows(displayTree.value, expanded.value, showArchived.value ? {} : ownerRuns.value));
+/** Which agent's run catalog does this run row belong to? Live rows use their node; archive-view
+ * rows render under the session and resolve through the owner map built from the coordinator. */
+const rowTarget = (row: Row) =>
+  row.node.type === "agent"
+    ? { deviceId: row.node.deviceId, sessionId: row.node.sessionId, agentId: row.node.agent.id }
+    : runOwners.value[row.key];
+const rows = computed(() => sidebarRows(displayTree.value, expanded.value, showArchived.value ? archivedRunRows.value : ownerRuns.value));
 const focusKey = ref<string>();
 const list = ref<HTMLElement>();
 
@@ -413,12 +440,17 @@ async function action(node: TreeNode, name: string) {
 }
 
 /** Archive one durable run: stops its worker and hides the run; nothing is deleted. */
-async function archiveRun(node: TreeNode, run: JobRun) {
-  if (node.type !== "agent") return;
-  await attempt(() =>
-    deviceClient(node.deviceId).agent(node.sessionId, node.agent.id).archiveRun(run.id),
-  );
+async function archiveRun(target: { deviceId: string; sessionId: string; agentId: number }, run: JobRun) {
+  await attempt(() => deviceClient(target.deviceId).agent(target.sessionId, target.agentId).archiveRun(run.id));
   notify("Run archived: its worker was stopped and the run is hidden. Nothing was deleted.");
+  reconcileOwnerRuns();
+}
+
+/** Restore one archived run from the archive view; its history and worker come back. */
+async function restoreRun(target: { deviceId: string; sessionId: string; agentId: number }, run: JobRun) {
+  await attempt(() => deviceClient(target.deviceId).agent(target.sessionId, target.agentId).unarchiveRun(run.id));
+  notify("Run restored; its history and worker are visible again.");
+  reconcileOwnerRuns();
 }
 
 function move(delta: number) {
@@ -811,7 +843,7 @@ function keydown(e: KeyboardEvent) {
           @activate="activate(row.node)"
           @action="action(row.node, $event)"
         />
-        <SidebarJobs v-if="row.job && row.node.type === 'agent'" :target="{ deviceId: row.node.deviceId, sessionId: row.node.sessionId, agentId: row.node.agent.id }" :depth="row.depth" :item="row.job" :open="expanded.has(row.key)" :workers="runWorkers(row.node, row.job)" :online="isOnline(row.node)" :focused="focusKey === row.key" :row-key="row.key" @toggle="toggle(row.key)" @archive="archiveRun(row.node, row.job)" />
+        <SidebarJobs v-if="row.job" :target="rowTarget(row)" :depth="row.depth" :item="row.job" :open="expanded.has(row.key)" :workers="runWorkers(row.node, row.job)" :online="isOnline(row.node)" :archived="showArchived" :focused="focusKey === row.key" :row-key="row.key" @toggle="toggle(row.key)" @archive="archiveRun(rowTarget(row), row.job)" @restore="restoreRun(rowTarget(row), row.job)" />
         </template>
         <p v-if="!rows.length" class="hint tree-empty">
           No devices yet. Declare them in <code>fleet-network.yaml</code> (start from

@@ -14,10 +14,16 @@ test('archive toggle is icon-only, accessible and adjacent to management', () =>
  assert.match(source, /sessions\)/);
  assert.match(source, /v-else[\s\S]*NETWORK/);
 });
-test('archive suppresses job polling, job rows and activity without changing live data', () => {
+test('archive suppresses activity but surfaces archived run rows with a restore action', () => {
  const sidebar = component('NetworkSidebar');
- assert.match(sidebar, /if \(showArchived.value\) return \[\]/);
- assert.match(sidebar, /showArchived.value \? \{\} : ownerRuns.value/);
+ // Archived runs are still read through the shared coordinator (filter switches per view),
+ // and they render in the archive view instead of being blanked out.
+ assert.match(sidebar, /archived: \(\) => showArchived.value/, 'the coordinator switches the run filter with the archive view');
+ assert.match(sidebar, /showArchived.value \? archivedRunRows.value : ownerRuns.value/);
+ assert.match(sidebar, /runOwners.value\[row.key\]/, 'archive-view run rows resolve their owner agent for restore');
+ const jobs = component('SidebarJobs');
+ assert.match(jobs, /emit\('restore'\)/, 'archived runs expose a restore action in the archive view');
+ assert.match(jobs, /v-if="!archived && running\(item\)"/, 'archived runs offer no Stop action');
  const row = component('TreeRow');
  assert.match(row, /if \(showArchived.value\) return false/);
  assert.match(row, /!showArchived.value && \(session.value\?\.busy/);
