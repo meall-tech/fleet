@@ -46,3 +46,16 @@ test('actual phase admits proxied coordinator document and reaches preparation',
  await c.tasks[0].phases.run({id:1,conversationId:1,input:{input:{issue:35,repository:'meall-tech/fleet'}},state:{checkpoint:{}}},runtime,{});
  assert.equal(admitted,true);assert.match(run.error,/PREPARATION_REACHED/);
 });
+for (const failSetup of [false,true]) test(`preparation ${failSetup?'failure skips worker':'success precedes worker launch'}`,async()=>{
+ const run={phases:[{status:'pending'},{status:'pending'},{status:'pending'}]};let workers=0;
+ const sandbox={manifest:{components:{jobs:[{id:'github-issue-implement',phases:[{id:'prepare'},{id:'implement'},{id:'report'}]}]}},defineDoc:x=>x,defineTask:x=>x,JobRuns:{},SyntaxError,
+ admitSlot:()=>{},resourceLock:async()=>'',lockedRunner:()=>{},promisify:()=>{},execFile:()=>{},
+ setupDependencies:async()=>{assert.equal(run.phase,'prepare');assert.equal(run.phases[1].status,'pending');if(failSetup)throw Error('INSTALL_FAILED');return 2;},
+ lockInstructions:()=>'',syncPrompt:()=>'',startSubagent:async()=>{workers++;assert.equal(run.phases[0].status,'done');assert.match(run.phases[0].summary,/Preparation succeeded/);throw Error('WORKER_LAUNCH_REACHED');}};
+ vm.createContext(sandbox);vm.runInContext(transformSync(source,{loader:'ts',format:'cjs'}).code+'\nglobalThis.register=register;',sandbox);
+ const pack=await sandbox.register({durable:{open:async()=>({commit:async fn=>fn({doc:async()=>({owners:{}})})})}});const c=await pack.session({id:'s'});
+ const saved={cwd:'/fixture',target:{branch:'fleet/issue-35'},worktree:'/fixture/tree','early-pr':{number:45}};
+ const runtime={signal:new AbortController().signal,now:()=>1,memo:async(k,...args)=>args.length===2?(saved[k]=args[0]):saved[k],commit:async fn=>fn({doc:async()=>({items:{1:run}})})};
+ await c.tasks[0].phases.run({id:1,conversationId:1,input:{input:{issue:35,repository:'meall-tech/fleet'}},state:{checkpoint:{isolatedSetup:true}}},runtime,{});
+ assert.equal(workers,failSetup?0:1);assert.equal(run.phases[0].status,failSetup?'failed':'done');assert.equal(run.phases[1].status,failSetup?'skipped':'failed');
+});
