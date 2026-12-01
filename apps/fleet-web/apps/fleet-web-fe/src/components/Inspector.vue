@@ -478,7 +478,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
               {{ stateConflict ? "Load latest" : "Reset" }}
             </button>
             <button
-              v-if="stateMode === 'Editor'"
+              v-if="stateMode === 'Raw JSON'"
               class="primary small"
               :disabled="!stateDirty || stateSaving || stateConflict"
               @click="saveStateJson"
