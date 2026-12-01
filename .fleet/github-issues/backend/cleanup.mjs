@@ -1,4 +1,4 @@
-import { realpath, rm, readFile, writeFile, rename, lstat } from 'node:fs/promises';
+import { realpath, rm, readFile, writeFile, rename, lstat }  from 'node:fs/promises';
 import { dirname, basename, join } from 'node:path';
 import { discoverPackages, dependencyCache } from './setup.mjs';
 import { git } from './implement.mjs';
@@ -26,6 +26,7 @@ export async function cleanupPreservedWorktree(cwd, worktree, branch, signal, ta
   if (remote.split(/\s+/)[0] !== head) throw Error('Cleanup refused: remote preservation is unconfirmed');
   if (await git(worktree, signal, 'status', '--porcelain', '--untracked-files=all')) throw Error('Cleanup refused: uncommitted files remain');
   await removePrivateDependencies(worktree, signal);
+  await removeGeneratedArtifacts(worktree, signal);
   if (await git(worktree, signal, 'status', '--porcelain', '--untracked-files=all', '--ignored=matching')) throw Error('Cleanup refused: uncommitted or ignored files remain');
   await writeFile(receipt + '.tmp', JSON.stringify({worktree:expected, branch, taskId, issue, head}), {mode:0o600});
   await rename(receipt + '.tmp', receipt);
@@ -45,5 +46,29 @@ export async function removePrivateDependencies(worktree, signal) {
     if (await git(worktree, signal, 'ls-files', '--', relative)) throw Error('Dependency cleanup refused: tracked dependencies');
     if (await git(worktree, signal, 'check-ignore', '--', relative) !== relative) throw Error('Dependency cleanup refused: dependencies are not ignored');
     await rm(path, {recursive:true, force:false});
+  }
+}
+
+// Only ignored, untracked generated files are disposable. Unknown ignored data
+// still blocks cleanup; never follow symlinks or delete tracked files.
+export async function removeGeneratedArtifacts(worktree, signal) {
+  const files = await git(worktree, signal, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z');
+  const parents = new Set();
+  for (const relative of files.split('\0').filter(Boolean)) {
+    if (!/\.(?:log|zip)$/.test(relative) && !relative.split('/').includes('test-results')) continue;
+    const parts = relative.split('/');
+    if (parts.some(p => !p || p === '.' || p === '..')) throw Error('Invalid generated artifact path');
+    for (let i = 1; i <= parts.length; i++) {
+      const stat = await lstat(join(worktree, ...parts.slice(0, i)));
+      if (stat.isSymbolicLink()) throw Error('Artifact cleanup refused: symlink');
+      if (i === parts.length && !stat.isFile()) throw Error('Artifact cleanup refused: not a regular file');
+    }
+    if (await git(worktree, signal, 'ls-files', '--', relative)) throw Error('Artifact cleanup refused: tracked file');
+    await rm(join(worktree, relative));
+    for (let i=1;i<parts.length;i++) parents.add(join(worktree,...parts.slice(0,i)));
+  }
+  const { rmdir } = await import('node:fs/promises');
+  for (const path of [...parents].sort((a,b)=>b.length-a.length)) {
+    try { await rmdir(path); } catch (e) { if (!['ENOTEMPTY','EEXIST','ENOENT'].includes(e.code)) throw e; }
   }
 }

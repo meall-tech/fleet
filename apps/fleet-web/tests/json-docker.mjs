@@ -4,7 +4,8 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   const page = await browser.newPage();
   await page.goto(process.env.FLEET_URL ?? "http://127.0.0.1:4789");
-  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await page.locator(".creation-menu button").filter({ hasText: "New Session" }).click();
   await page
     .getByLabel("Device", { exact: true })
     .selectOption(process.env.FLEET_DEVICE ?? "issue41-verify");

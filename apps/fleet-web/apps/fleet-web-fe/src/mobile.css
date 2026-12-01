@@ -568,13 +568,17 @@ img[src$="openai.png"] {padding:1.5px}
 }
 
 @media (max-width: 760px) {
-  /* Keep the agent picker and actions on one compact phone header row. */
+  /* Keep lineage and actions on one compact row; desktop's wrapped action
+     group otherwise reserves a second full-width row on phones. */
   .chat-header { flex-wrap: nowrap; }
-  .chat-header-actions { flex-wrap: nowrap; flex-shrink: 0; }
-  .chat-header .lineage-picker { flex: 1; overflow: hidden; }
+  .chat-header .lineage-picker { flex: 1 1 0; min-width: 0; }
+  .chat-header-actions { width: auto; flex: 0 0 auto; flex-wrap: nowrap; }
 }
+
 @media (max-width: 760px) {
-  .chat-header .lineage-toolbar > .icon-button { min-height:24px; height:24px; }
-  .chat-header .crumb { padding:3px 5px; }
-  .chat-header .crumbs { padding:0; }
+  /* Forks add a provenance line below the toolbar. Compact its controls too,
+     not only the separate action group, while retaining the source text. */
+  .chat-header .lineage-toolbar .icon-button { min-height: 24px; height: 24px; min-width: 24px; }
+  .chat-header .lineage-source { font-size: 8px; line-height: 12px; margin: 2px 4px 0; }
+
 }

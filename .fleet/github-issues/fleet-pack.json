@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "fleet-project-github-issues",
-  "version": "1.4.8",
+  "version": "1.4.10",
   "title": "Fleet project GitHub issues",
   "description": "Check for overlap, investigate the workspace, and file a GitHub issue.",
   "activation": "core",
