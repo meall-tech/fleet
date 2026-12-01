@@ -213,7 +213,35 @@ try {
   ).toHaveCount(0, { timeout: 15000 });
   pass("slash commands /compact and /reset");
 
-  await page.getByRole("button", { name: "New agent", exact: true }).click();
+  const previousAgent = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
+  // Hold the real creation response so the in-progress state is deterministic.
+  let releaseCreation;
+  let creationStarted;
+  const started = new Promise(resolve => { creationStarted = resolve; });
+  const held = new Promise(resolve => { releaseCreation = resolve; });
+  const holdCreation = async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    creationStarted();
+    await held;
+    await route.continue();
+  };
+  await page.route("**/sessions/*/agents", holdCreation);
+  const trigger = page.getByRole("button", { name: "Create new session or agent", exact: true });
+  const agentAction = page.locator(".creation-menu button").filter({ hasText: "New Agent" });
+  await trigger.click();
+  await expect(agentAction).toBeEnabled();
+  await agentAction.click();
+  try {
+    await started;
+    await trigger.click();
+    await expect(agentAction).toBeDisabled();
+    await expect(page.locator(".creation-menu button").filter({ hasText: "New Session" })).toBeEnabled();
+    await page.keyboard.press("Escape");
+  } finally {
+    releaseCreation();
+  }
+  await expect(page.locator(".tree-row.agent.sel")).not.toHaveAttribute("data-key", previousAgent);
+  await page.unroute("**/sessions/*/agents", holdCreation);
   await expect(page.getByText("A conversation with continuity.")).toBeVisible({ timeout: 15000 });
   pass("new agent");
 

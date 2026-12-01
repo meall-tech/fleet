@@ -20,3 +20,12 @@ Generated build output was restored to its pre-verification tracked contents; no
 Re-fetched main (same SHA); merge reported already up to date; ancestry exit 0.
 Reinstalled lockfile dependencies under shared flock with `cd apps/fleet-web && npm ci`: exit 0, 0 vulnerabilities.
 Updated existing real-device browser suites to open the disclosure before New Session (old exact-name selectors no longer matched explanatory button text). Added desktop/320/375px rendered bounds, keyboard activation/Tab/Escape focus restoration and outside dismissal coverage to device-ui.mjs. Its existing session creation and agent creation checks remain intact. Dedicated verification must execute these real-device suites; no suite was rerun here. Production source and lockfile fingerprints remain unchanged, so prior source-contract evidence remains valid. Browser test changes invalidate previous browser-suite evidence only.
+
+## Coverage completion continuation
+Main fetched again: 31c7234d5e7ebcb696178e592cd5c2d2046412c9; merge already up to date; ancestry exit 0. Locked npm ci passed (149 audited, zero vulnerabilities).
+At batch end, updated rendered regressions: device-ui now creates through header New Agent, holds its POST deterministically to assert loading-disabled/New Session-enabled state, then verifies selected tree key changes after completion. network-ui checks no-session and real offline disabled states, retaining New Session availability. Existing desktop/320/375px bounds and keyboard tests preserved. Other production entry points unchanged.
+Locked `node --check apps/fleet-web/tests/device-ui.mjs && node --check apps/fleet-web/tests/network-ui.mjs`: exit 0. `git diff --check`: exit 0. No suites executed; dedicated execution worker must run both browser suites. No passing rendered evidence claimed.
+New SHA256 fingerprints (invalidate browser evidence only):
+- device-ui.mjs: f5541b322b1ae0ca39fed9afc66578e3723e30a2a71a88791968b5823e21773c
+- network-ui.mjs: 1090261221795e057b1a694e2f9ea79ba8fe452941dbac7987d34f1bd56bdb9b
+Production source, source-contract tests and lockfile unchanged; prior source-only evidence retained. No generated artifacts created.

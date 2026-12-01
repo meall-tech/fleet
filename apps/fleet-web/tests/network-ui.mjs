@@ -205,6 +205,12 @@ try {
   await expect(row("box-a").locator(".dot.on")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(".tree-head .network-device-count")).toContainText("(1 online)");
   pass("config device from fleet-network.yaml is online in the tree");
+  // Fresh isolated network has no selected session.
+  await expect(page.locator(".tree-row.session.sel")).toHaveCount(0);
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Agent" })).toBeDisabled();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Session" })).toBeEnabled();
+  await page.keyboard.press("Escape");
 
   // No device configuration in the UI: box-b is declared in the YAML with a wrong token.
   await expect(page.getByRole("button", { name: "Add device" })).toHaveCount(0);
@@ -1027,6 +1033,10 @@ try {
   await stop(b);
   await expect(row("box-b").locator(".dot.off")).toBeVisible({ timeout: 20000 });
   await expect(page.locator(".offline-panel")).toContainText("box-b is offline");
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Agent" })).toBeDisabled();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Session" })).toBeEnabled();
+  await page.keyboard.press("Escape");
   await expect(page.locator(`.tree-row[data-key="${agentKey}"]`)).toHaveClass(/stale/);
   b = await backend("box-b", portB, tokenB);
   await expect(row("box-b").locator(".dot.on")).toBeVisible({ timeout: 40000 });
