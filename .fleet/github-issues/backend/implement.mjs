@@ -46,9 +46,20 @@ export async function prepareWorktree(cwd, signal, target, taskId) {
   const root = await git(cwd,signal,'rev-parse','--show-toplevel');
   const path = join(dirname(root), '.fleet-worktrees', `${root.split('/').at(-1)}-issue-${target.number}-${taskId}`);
   const entries = await git(root,signal,'worktree','list','--porcelain');
-  if (entries.split('\n').includes(`worktree ${path}`)) {
-    if (await git(path,signal,'branch','--show-current') !== target.branch) throw new Error('The existing job worktree has a different branch.');
-    return path;
+  const registered = entries.split('\n').includes(`worktree ${path}`);
+  // Only replay this task-owned directory; never adopt another task's checkout.
+  const records = entries.split(/\n\n/).map(block => Object.fromEntries(block.split('\n').map(line => {
+    const i = line.indexOf(' '); return i < 0 ? [line, true] : [line.slice(0,i), line.slice(i+1)];
+  })));
+  const branchRef = `refs/heads/${target.branch}`;
+  const existing = records.find(record => record.branch === branchRef && record.worktree);
+  if (existing && existing.worktree !== path) throw new Error(`Issue branch is owned by another task worktree; preserve and resolve it explicitly: ${existing.worktree}`);
+  if (registered) {
+    const reuse = registered ? path : existing.worktree;
+    if (await git(reuse,signal,'branch','--show-current') !== target.branch) throw new Error('The existing job worktree has a different branch.');
+    const dirty = await git(reuse,signal,'status','--porcelain');
+    if (dirty) throw new Error(`Existing issue worktree has uncommitted changes; refusing to overwrite them: ${reuse}`);
+    return reuse;
   }
   await mkdir(dirname(path),{recursive:true});
   // Fetch remote branch heads without touching the main worktree. Reuse an existing local branch without resetting it.
