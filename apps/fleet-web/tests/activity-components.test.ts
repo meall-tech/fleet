@@ -64,7 +64,7 @@ test('Extend replaces collapsibles with focused same-view navigation', async () 
  '../client/store': {agentHandle:Vue.ref(null),agentState:Vue.ref({agent:{}}),device,online:Vue.ref(false),refreshDetail:()=>{}},
  '../client/hub': {message:String},
  './ExtensionRow.vue': Vue.defineComponent({render:()=>null}),
- './PackReviewsPanel.vue': Vue.defineComponent({render:()=>Vue.h('p','Reviews inbox')}),
+ './PackReviewsPanel.vue': Vue.defineComponent({setup:(_, {slots})=>()=>Vue.h('div',[slots.navigation?.(), Vue.h('p','Reviews inbox')])}),
  });
  const {root,app}=mount(C);
  assert.match(text(root),/Core Packs/); assert.match(text(root),/Optional packs/);
@@ -93,4 +93,13 @@ test('Extend replaces collapsibles with focused same-view navigation', async () 
  }
  app.unmount();
  focusedHost = null;
+});
+
+test('review controls follow title and subtitle with equal bounded columns', () => {
+ const source=readFileSync(new URL('../apps/fleet-web-fe/src/components/PackReviewsPanel.vue',import.meta.url),'utf8');
+ assert.ok(source.indexOf('<h3>Pack reviews') < source.indexOf('Device-wide operator inbox'));
+ assert.ok(source.indexOf('Device-wide operator inbox') < source.indexOf('<slot name="navigation"'));
+ assert.match(source,/grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+ assert.match(source,/min-width: 0/);
+ assert.match(source,/:disabled="!online \|\| loading"/);
 });

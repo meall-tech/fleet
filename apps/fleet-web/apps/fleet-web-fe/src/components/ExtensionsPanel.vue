@@ -215,9 +215,10 @@ async function setCorePack(id: string, active: boolean) {
     <button ref="navigationTarget" class="secondary" @click="navigateReviews(true)">Pack Reviews</button>
     </template>
     <section v-else aria-label="Pack reviews">
-      <button ref="navigationTarget" class="secondary" @click="navigateReviews(false)">Back to packs</button>
-      <PackReviewsPanel v-if="device" :device-id="device.id" :online="online" />
-      <p v-else class="hint" role="status">Select a device to review pack proposals.</p>
+      <PackReviewsPanel :device-id="device?.id ?? ''" :online="!!device && online">
+        <template #navigation><button ref="navigationTarget" class="secondary" @click="navigateReviews(false)">Back to packs</button></template>
+      </PackReviewsPanel>
+      <p v-if="!device" class="hint" role="status">Select a device to review pack proposals.</p>
     </section>
   </div>
 </template>

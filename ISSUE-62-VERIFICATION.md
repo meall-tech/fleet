@@ -77,3 +77,13 @@ merge reported already up to date; `git merge-base --is-ancestor origin/main HEA
   current; ancestor exit 0. Locked npm ci --ignore-scripts passed (zero vulnerabilities).
   git diff --check passed. Production sources unchanged; existing build evidence reused.
 - No suites or browsers executed. No cleanup performed.
+
+## Review control row follow-up
+- Moved Back into a navigation slot owned by PackReviewsPanel, after its title and subtitle beside Refresh. Two minmax(0, 1fr) grid tracks share full width; wrapping prevents narrow-width overflow. No activity or pack-card changes.
+- Native controls and refresh loading/offline guards retained; same-view focus return exercised with production ExtensionsPanel in the non-browser Vue host renderer. Review action implementation unchanged.
+- Environment: Node v24.22.3. Locked `npm ci --ignore-scripts`: passed, zero vulnerabilities.
+- `cd apps/fleet-web && npx tsx --test tests/activity-components.test.ts`: 4 passed, 0 failed. Includes navigation slot focus lifecycle and source-reviewed equal-width/ordering contract.
+- `cd apps/fleet-web && npm run build`: passed frontend/hub typechecks and Vite build; existing mixed dynamic/static hub import warning remains.
+- SHA256 ExtensionsPanel: b759e6d05fab487366beb638ac22588848957bbdc50da2962377dec53ed2001b; PackReviewsPanel: 48836bef7c009608440610f144c5e4702d786f98bd090ffc299796ca5050e7c0; activity-components test: 0b7f4448540b115cb3cb5ae4abd602740bc8bb531a99ec59e5470ed008669211.
+- Main fetched: 5687b4b17b1b97e7a72ebf9a25dfa4611599c680. Merge already current; merge-base ancestor exit 0.
+- Browser execution intentionally excluded. CSS source review establishes layout intent, not rendered geometry. Generated frontend assets included. Ready; no deployment or cleanup.
