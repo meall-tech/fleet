@@ -11,9 +11,11 @@ import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import { streamState } from "../client/store";
 import {
   attempt,
+  hideInspector,
   expanded,
   layout,
   network,
+  narrow,
   notify,
   select,
   selected,
@@ -297,13 +299,20 @@ const isSelected = (node: TreeNode) =>
     selected.value.sessionId === node.sessionId &&
     selected.value.agentId === node.agent.id);
 
+function navigate(target: { deviceId: string; sessionId: string; agentId: number }) {
+  const current = selected.value;
+  if (narrow.value && (current?.deviceId !== target.deviceId ||
+    current?.sessionId !== target.sessionId || current?.agentId !== target.agentId)) hideInspector();
+  select(target, false);
+}
+
 function activate(node: TreeNode) {
   focusKey.value = node.key;
   if (node.type === "device") return openDevice(node.device.id);
   if (node.type === "agent")
-    return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id }, false);
+    return navigate({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id });
   const root = node.session.agents.find((a) => a.kind === "root") ?? node.session.agents[0];
-  if (root) select({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id }, false);
+  if (root) navigate({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id });
 }
 
 async function action(node: TreeNode, name: string) {
