@@ -566,3 +566,11 @@ img[src$="openai.png"] {padding:1.5px}
   }
   .queue-mode > svg { width: 12px; height: 12px; right: 3px; }
 }
+
+@media (max-width: 760px) {
+  /* Keep lineage and actions on one compact row; desktop's wrapped action
+     group otherwise reserves a second full-width row on phones. */
+  .chat-header { flex-wrap: nowrap; }
+  .chat-header .lineage-picker { flex: 1 1 0; min-width: 0; }
+  .chat-header-actions { width: auto; flex: 0 0 auto; flex-wrap: nowrap; }
+}

@@ -15,3 +15,8 @@ test('header creation actions retain handlers, availability and accessible discl
 test('narrow dropdown is bounded to viewport gutters', () => {
   assert.match(css, /max-width: 480px[^}]+position: fixed; top: 60px; left: 12px; right: 12px; width: auto/s);
 });
+test('mobile conversation header does not reserve a second action row', () => {
+  const mobile = readFileSync(new URL('../apps/fleet-web-fe/src/mobile.css', import.meta.url), 'utf8');
+  assert.match(mobile, /\.chat-header \{ flex-wrap: nowrap; \}/);
+  assert.match(mobile, /\.chat-header-actions \{ width: auto; flex: 0 0 auto; flex-wrap: nowrap; \}/);
+});
