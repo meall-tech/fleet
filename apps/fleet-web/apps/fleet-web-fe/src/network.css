@@ -343,9 +343,7 @@
 .tree-row > .dot.work + .bg-count {
   margin-left: 6px;
 }
-.tree-row:hover > .dot.work,
 .tree-row:hover > .bg-count,
-.tree-row.focus > .dot.work,
 .tree-row.focus > .bg-count {
   display: none;
 }

@@ -20,3 +20,18 @@ The mobile lifecycle closes the network drawer before returning to desktop. The 
 Fetched main remains 1a032e088019e7a20e543a0656cd56f8009764ec; merge reported already up to date; ancestry exit 0. Verifier-generated dist preserved in stash `issue51-preserve-verifier-dist`. Resource-locked web/backend npm ci --ignore-scripts both passed (zero vulnerabilities). node --check runner and git diff --check passed. No browser/full suite execution in implementation phase.
 
 New runner SHA256 ad938ca768f18c6a2513402fcfa0ad4672d18646bbca2e5882006243aaf0116c invalidates previous browser evidence. Dedicated verifier must run the full documented fixture command and require working-dot visibility AND unread exclusion, plus all existing desktop/mobile lifecycle checks. Unit helper/test sources unchanged; prior focused evidence retained. Checkout/dependencies retained; no cleanup.
+
+## Hover/focus working-indicator correction
+Root cause of repeated browser failure: network.css explicitly hid `.dot.work` on
+hover or keyboard focus, even though the row and busy state were correct. Keep
+working dots visible while action controls are exposed; background-count behavior
+is unchanged. Browser regression now explicitly hovers the busy row before the
+existing visibility and unread-exclusion assertions. No assertions removed.
+
+Main fetched/merged: 1a032e088019e7a20e543a0656cd56f8009764ec (already up to date).
+Ancestry check exit 0; no unresolved entries. Web/backend npm ci --ignore-scripts
+completed under resource lock. Runner node --check and git diff --check passed.
+Dedicated verifier must run FLEET_DEVICE_FIXTURE=1 node apps/fleet-web/tests/network-ui.mjs
+under the shared resource lock. CSS and runner changes invalidate previous browser
+evidence; unchanged completion/unread unit sources retain their prior evidence.
+No suites executed in this implementation batch. Generated dist retained untouched.

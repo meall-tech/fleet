@@ -380,6 +380,8 @@ try {
   const interrupt = page.getByRole("button", { name: "Abort", exact: true });
   await expect(interrupt).toBeEnabled({ timeout: 10000 });
   const workingRow = page.locator(".tree-row.agent.sel");
+  // Working remains visible even when row actions are exposed by hover/focus.
+  await workingRow.hover();
   await expect(workingRow.locator('[title="Working"]')).toBeVisible();
   await expect(workingRow.getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
   await send("queued one");
