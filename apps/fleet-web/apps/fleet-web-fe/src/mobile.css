@@ -566,3 +566,15 @@ img[src$="openai.png"] {padding:1.5px}
   }
   .queue-mode > svg { width: 12px; height: 12px; right: 3px; }
 }
+
+@media (max-width: 760px) {
+  /* Keep the agent picker and actions on one compact phone header row. */
+  .chat-header { flex-wrap: nowrap; }
+  .chat-header-actions { flex-wrap: nowrap; flex-shrink: 0; }
+  .chat-header .lineage-picker { flex: 1; overflow: hidden; }
+}
+@media (max-width: 760px) {
+  .chat-header .lineage-toolbar > .icon-button { min-height:24px; height:24px; }
+  .chat-header .crumb { padding:3px 5px; }
+  .chat-header .crumbs { padding:0; }
+}

@@ -276,8 +276,8 @@ try {
     inputPolls++;
     await sleep(inputPolls % 2 ? 150 : 700);
     await route.fulfill({json: [
-      {id:'shell-text',state:'pending',agentId:1,title:'Shell request',prompt:'Long prompt '.repeat(80)},
-      {id:'shell-choice',state:'pending',agentId:1,title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
+      {id:'shell-text',state:'pending',agentId:'1',title:'Shell request',prompt:'Long prompt '.repeat(80)},
+      {id:'shell-choice',state:'pending',agentId:'1',title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
     ]});
   });
   await page.locator('.operator-input-card').first().waitFor({timeout:15000});
@@ -300,7 +300,7 @@ try {
     await page.screenshot({path:`test-results/operator-input/shell-${width}.png`,fullPage:true});
   }
   expect(inputPolls).toBeGreaterThan(4);
-  await page.unroute('**/*operator-inputs**');
+  await page.unrouteAll({ behavior: 'wait' });
   await page.setViewportSize({width:1600,height:1000});
   pass('native operator cards align and remain stable in actual desktop/mobile application shell');
 
@@ -502,7 +502,7 @@ try {
 
   // App State: live controls and the JSON editor with its revision guard.
   await tab("State");
-  await tab("Edit");
+  await tab("Editor");
   await page.getByRole("button", { name: "Increment /counter", exact: true }).click();
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
@@ -513,7 +513,7 @@ try {
   await json.fill(JSON.stringify({ ...current, goal: "From the JSON editor" }, null, 2));
   await page.getByRole("button", { name: "Save JSON" }).click();
   await expect(page.locator(".toast")).toContainText("Shared App State saved.");
-  await tab("Edit");
+  await tab("Editor");
   await expect(page.getByLabel("Value of /goal")).toHaveValue("From the JSON editor");
   await tab("Raw JSON");
   await json.fill(JSON.stringify({ ...current, goal: "stale edit" }, null, 2));
@@ -524,7 +524,7 @@ try {
   });
   await expect(page.getByText("State changed elsewhere")).toBeVisible();
   await page.getByRole("button", { name: "Load latest" }).click();
-  await tab("Edit");
+  await tab("Editor");
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
   ).toHaveValue("2");
@@ -944,6 +944,28 @@ try {
   const grandchild = page.locator('.tree-row.agent').filter({ hasText: 'Recursive grandchild C' });
   await expect(grandchild).toBeVisible({ timeout: 15000 });
   expect(Number(await grandchild.getAttribute('aria-level'))).toBe(Number(await laterChild.getAttribute('aria-level')) + 1);
+  // Selecting branch and leaf agents never changes disclosure state.
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({width, height:1000});
+    if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+    for (const expanded of ['true', 'false']) {
+      if (await laterChild.getAttribute('aria-expanded') !== expanded) await laterChild.locator('.chev').click();
+      await laterChild.locator('.name').click();
+      if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+      await expect(laterChild).toHaveAttribute('aria-expanded', expanded);
+      await page.getByRole('tree', {name:'Devices, sessions and agents'}).focus();
+      await page.keyboard.press('Space');
+      if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+      await expect(laterChild).toHaveAttribute('aria-expanded', expanded);
+    }
+    await laterChild.locator('.chev').click();
+    await grandchild.locator('.name').click();
+    if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+    await expect(grandchild).toHaveClass(/sel/);
+    await expect(laterChild).toHaveAttribute('aria-expanded', 'true');
+  }
+  await page.getByLabel('Toggle network', {exact:true}).click();
+  await page.setViewportSize({width:1600,height:1000});
   const nestedJob = page.locator('.sidebar-job').last();
   expect(await nestedJob.getAttribute('aria-level')).toBe(await grandchild.getAttribute('aria-level'));
   await laterChild.locator('button.chev').click();
