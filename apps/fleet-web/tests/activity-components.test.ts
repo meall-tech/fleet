@@ -7,7 +7,7 @@ import ts from 'typescript';
 import * as Vue from 'vue';
 const require = createRequire(import.meta.url);
 // A Vue host renderer, not a browser or a copied implementation of the components.
-function node(type = '', text = ''): any { return { type, text, children: [], props: {}, style: {}, parent: null }; }
+function node(type = '', text = ''): any { return { type, text, children: [], props: {}, style: {}, parent: null, focus() {} }; }
 const renderer = Vue.createRenderer<any, any>({
  createElement: node, createText: text => node('#text', text), createComment: text => node('#comment', text),
  setText: (n,t) => { n.text=t; }, setElementText: (n,t) => { n.text=t; n.children=[]; },
@@ -19,32 +19,16 @@ const renderer = Vue.createRenderer<any, any>({
 function load(name: string, mocks: Record<string, unknown> = {}) {
  const source = readFileSync(new URL(`../apps/fleet-web-fe/src/components/${name}.vue`, import.meta.url),'utf8');
  const { descriptor } = parse(source);
- const compiled = compileScript(descriptor,{ id:'test', inlineTemplate:true });
+ const compiled = compileScript(descriptor,{ id:'test', inlineTemplate:true, templateOptions:{compilerOptions:{hoistStatic:false}} });
  const code = ts.transpileModule(compiled.content,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const exports: any = {};
- new Function('require','exports',code)((id:string) => id in mocks ? mocks[id] : id==='../client/section-choice' ? require('../apps/fleet-web-fe/src/client/section-choice.ts') : require(id),exports);
+ new Function('require','exports',code)((id:string) => id in mocks ? mocks[id] : require(id),exports);
  return exports.default;
 }
 function mount(component:any, props:any={}) { const root=node('root'); const app=renderer.createApp(component,props); app.mount(root); return {root,app}; }
 function all(n:any):any[] { return [n,...n.children.flatMap(all)]; }
 function find(n:any, predicate:(n:any)=>boolean) { const result=all(n).find(predicate); assert.ok(result); return result; }
 const text=(n:any):string => n.text+n.children.map(text).join('');
-test('collapsible defaults, accessible toggle, visibility and explicit remount persistence', async () => {
- const C=load('CollapsibleSection');
- for(const defaultOpen of [true,false]) {
-  const props={id:`component-${defaultOpen}`,title:'Packs',defaultOpen};
-  const {root,app}=mount(C,props);
-  const button=find(root,n=>n.type==='button'); const content=find(root,n=>n.props.id===`${props.id}-content`);
-  assert.equal(button.props['aria-expanded'],defaultOpen);
-  assert.equal(button.props['aria-controls'],content.props.id);
-  assert.equal(content.style.display==='none',!defaultOpen);
-  button.props.onClick(); await Vue.nextTick();
-  assert.equal(button.props['aria-expanded'],!defaultOpen);
-  assert.equal(content.style.display==='none',defaultOpen);
-  app.unmount();
-  const reopened=mount(C,props); assert.equal(find(reopened.root,n=>n.type==='button').props['aria-expanded'],!defaultOpen); reopened.app.unmount();
- }
-});
 test('activity reactive lifecycle, navigation, stable viewport and stop recovery', async () => {
  const tasks=Vue.ref<any[]>([]); const agentHandle=Vue.ref<any>(null); const opened:number[]=[];
  const C=load('AgentActivity',{'../client/store':{tasks,agentHandle},'../client/jobs':{jobDef:()=>undefined,openAgent:(id:number)=>opened.push(id)},'../client/hub':{message:(e:Error)=>e.message}});
@@ -68,4 +52,22 @@ test('activity viewport retains fixed internal scrolling layout contract', () =>
  assert.match(source,/height: 18rem/); assert.match(source,/min-height: 18rem/);
  assert.match(source,/flex: 0 0 18rem/); assert.match(source,/overflow: auto/);
  assert.match(source,/overflow-anchor: none/);
+});
+
+test('Extend replaces collapsibles with focused same-view navigation', async () => {
+ const device=Vue.ref<any>(null);
+ const C=load('ExtensionsPanel', {
+ '../client/packRuntime': {devicePackError:()=>'',devicePacks:()=>[],devicePacksLoaded:()=>true,loadDevicePacks:()=>{},packActivationBlocked:()=>false},
+ '../client/store': {agentHandle:Vue.ref(null),agentState:Vue.ref({agent:{}}),device,online:Vue.ref(false),refreshDetail:()=>{}},
+ '../client/hub': {message:String},
+ './ExtensionRow.vue': Vue.defineComponent({render:()=>null}),
+ './PackReviewsPanel.vue': Vue.defineComponent({render:()=>Vue.h('p','Reviews inbox')}),
+ });
+ const {root,app}=mount(C);
+ assert.match(text(root),/Core Packs/); assert.match(text(root),/Optional packs/);
+ find(root,n=>n.type==='button'&&text(n)==='Pack Reviews').props.onClick(); await Vue.nextTick();
+ assert.doesNotMatch(text(root),/Optional packs/); assert.match(text(root),/Select a device/);
+ device.value={id:'test'}; await Vue.nextTick(); assert.match(text(root),/Reviews inbox/);
+ find(root,n=>n.type==='button'&&text(n)==='Back to packs').props.onClick(); await Vue.nextTick();
+ assert.match(text(root),/Core Packs/); assert.doesNotMatch(text(root),/Reviews inbox/); app.unmount();
 });

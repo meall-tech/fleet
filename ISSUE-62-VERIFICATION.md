@@ -21,3 +21,26 @@ Source review establishes placement, native keyboard behavior, defaults, collaps
 - Existing acceptance source review and prior build/helper evidence above remain applicable: no production files or dependency lockfiles changed. The new test file is the only executable-code fingerprint invalidating prior coverage evidence.
 - Dedicated verification must execute under the resource lock: `cd apps/fleet-web && npx tsx --test tests/activity-components.test.ts tests/section-choice.test.ts`. No suites executed in this implementation continuation, as requested. Browser verification intentionally excluded. New tests require dedicated verification before claiming a pass.
 - Grouping, review refresh containment, Session placement and unrelated Tasks retention remain satisfied by existing source review. No production changes were necessary for those already implemented requirements.
+
+## PR revision: direct pack navigation
+Removed Extend collapsibles and unused persistence helper/tests. Added introductory copy,
+Core Packs heading, optional-section spacing and same-view Pack Reviews/Back navigation.
+Native buttons provide keyboard activation; navigation restores focus after Vue updates.
+Reviews retain their existing refresh, actions and loading/error/offline/empty handling.
+Session activity implementation is unchanged. Generated frontend assets refreshed.
+
+Validation (Node v24.22.3, Linux; no browser execution):
+- `npm ci --ignore-scripts` in web workspace: passed.
+- `npx tsx --test tests/activity-components.test.ts`: 3 passed. Production Vue components
+  exercised with non-browser renderer: navigation both ways, missing/selected device,
+  activity empty/running transitions, stop failure/retry, and stable viewport identity.
+- `npm run build`: passed frontend/hub typechecks and Vite build; existing dynamic-import warning.
+- Presentation spacing and native keyboard semantics source-reviewed, not visually verified.
+- Reviews lifecycle/actions remain delegated unchanged to PackReviewsPanel.
+
+Source SHA256: ExtensionsPanel.vue
+`0cadd70c9e1747fa5deb89343434453af5c2ed47995d97744555acb65630ff49`;
+activity-components.test.ts
+`ead7ded0c948b3f4292cac359c6b4e7cda56f879b6a1ef32b78d6ba421e0f035`.
+Fetched main: `5687b4b17b1b97e7a72ebf9a25dfa4611599c680`;
+merge reported already up to date; `git merge-base --is-ancestor origin/main HEAD` exited 0.
