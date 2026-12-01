@@ -282,7 +282,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS pack_session_starts(packId TEXT NOT NULL,key TEXT NOT NULL,spec TEXT NOT NULL,sessionId TEXT,submissionId INTEGER,PRIMARY KEY(packId,key));
       CREATE TABLE IF NOT EXISTS session_compaction(sessionId TEXT PRIMARY KEY,settings TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS proactive_agents(sessionId TEXT NOT NULL,role TEXT NOT NULL,agentId INTEGER NOT NULL,PRIMARY KEY(sessionId,role));
-      CREATE TABLE IF NOT EXISTS agent_archive(sessionId TEXT NOT NULL,agentId INTEGER NOT NULL,archivedAt INTEGER NOT NULL,PRIMARY KEY(sessionId,agentId));`);
+      CREATE TABLE IF NOT EXISTS agent_archive(sessionId TEXT NOT NULL,agentId INTEGER NOT NULL,archivedAt INTEGER NOT NULL,PRIMARY KEY(sessionId,agentId));
+      CREATE TABLE IF NOT EXISTS run_archive(sessionId TEXT NOT NULL,conversationId INTEGER NOT NULL,runId INTEGER NOT NULL,archivedAt INTEGER NOT NULL,PRIMARY KEY(sessionId,conversationId,runId));`);
     const spawnColumns = this.catalog.prepare("PRAGMA table_info(session_spawns)").all() as { name: string }[];
     if (!spawnColumns.some(({ name }) => name === "namespace")) {
       this.catalog.exec(`BEGIN;
@@ -1259,6 +1260,100 @@ export class Store {
     this.catalog.prepare("DELETE FROM agent_archive WHERE sessionId=? AND agentId=?").run(row.id, c.id as number);
     this.notify();
     return { unarchived: c.id as number };
+  }
+
+  // ------------------------------------------------------- durable run archive
+
+  /** Explicitly archived durable runs of one owner conversation. */
+  private archivedRunIds(sessionId: string, conversationId: number) {
+    return new Set(
+      (
+        this.catalog
+          .prepare("SELECT runId FROM run_archive WHERE sessionId=? AND conversationId=?")
+          .all(sessionId, conversationId) as { runId: number }[]
+      ).map((r) => r.runId),
+    );
+  }
+
+  private runDoc(row: SessionRow, c: Conversation) {
+    return this.harness(row).snapshot(JobRuns, c.id as ConversationId, ctx);
+  }
+
+  /**
+   * Durable run list for one owner. `active` (the default) hides archived runs and runs whose
+   * worker is archived (transitively); `archived` returns only those; `all` returns everything.
+   * Nothing is deleted: history, receipts and results stay readable in `all` and archive views.
+   */
+  async runs(row: SessionRow, c: Conversation, filter: "active" | "archived" | "all" = "active") {
+    const doc = await this.runDoc(row, c);
+    const items = Object.values(doc?.items ?? {});
+    if (filter === "all") return items.sort((a, b) => b.id - a.id);
+    const archived = this.archivedRunIds(row.id, c.id as number);
+    const archive = this.archiveState(await this.scanAll(this.harness(row)), row.id);
+    const hidden = items.filter((run) =>
+      archived.has(run.id) || (run.childConversationId !== undefined && archive.hidden.has(run.childConversationId)),
+    ).map((run) => run.id);
+    return items.filter((run) => hidden.includes(run.id) === (filter === "archived")).sort((a, b) => b.id - a.id);
+  }
+
+  /** Archived runs (and archived-worker runs) cannot be approved, aborted or restored through mutation APIs. */
+  async assertRunActive(row: SessionRow, c: Conversation, runId: number) {
+    if (this.archivedRunIds(row.id, c.id as number).has(runId))
+      throw new ApiFault("archived", `Run ${runId} is archived; unarchive it first`);
+  }
+
+  /**
+   * Archive one durable run: stop its worker (and everything the worker owns) and hide the run
+   * from normal listings. Nothing is deleted; restore brings the run and its worker back unless
+   * a descendant was archived independently. Idempotent: archiving twice keeps one archive row.
+   */
+  async archiveRun(row: SessionRow, c: Conversation, runId: number) {
+    const run = (await this.runDoc(row, c))?.items[String(runId)];
+    if (!run) throw notFound(`Run ${runId} was not found in this conversation`);
+    if (this.archivedRunIds(row.id, c.id as number).has(runId))
+      return { archived: runId, idempotent: true };
+    const h = this.harness(row);
+    if (run.childConversationId !== undefined) {
+      const worker = await h.conversation(run.childConversationId as ConversationId, ctx);
+      if (worker) {
+        await worker.abort(ctx, { background: true }).catch(() => {});
+        // Reuse agent archive semantics: the worker and every conversation it owns (transitively)
+        // stop and become hidden; explicit descendant archive rows survive a later restore.
+        await this.archiveAgent(row, worker);
+      }
+    }
+    this.catalog
+      .prepare("INSERT INTO run_archive(sessionId,conversationId,runId,archivedAt) VALUES(?,?,?,?) ON CONFLICT(sessionId,conversationId,runId) DO NOTHING")
+      .run(row.id, c.id as number, runId, Date.now());
+    this.notify();
+    return { archived: runId };
+  }
+
+  /** Restore one durable run. Its worker returns too, unless it was archived independently. */
+  async unarchiveRun(row: SessionRow, c: Conversation, runId: number) {
+    const run = (await this.runDoc(row, c))?.items[String(runId)];
+    const archived = this.archivedRunIds(row.id, c.id as number);
+    if (!run || !archived.has(runId)) return { unarchived: runId, idempotent: true };
+    this.catalog
+      .prepare("DELETE FROM run_archive WHERE sessionId=? AND conversationId=? AND runId=?")
+      .run(row.id, c.id as number, runId);
+    // Restore the worker only when no other archived run still owns it; independently archived
+    // descendants (explicit agent_archive rows) stay archived by design.
+    if (run.childConversationId !== undefined) {
+      const records = await this.scanAll(this.harness(row));
+      const otherRuns = Object.values((await this.runDoc(row, c))?.items ?? {}).some(
+        (other) => other.id !== runId && other.childConversationId === run.childConversationId &&
+          archived.has(other.id),
+      );
+      const archive = this.archiveState(records, row.id);
+      const worker = records.find((record) => record.id === run.childConversationId);
+      if (!otherRuns && worker && archive.archived.has(run.childConversationId)) {
+        const conversation = await this.harness(row).conversation(run.childConversationId as ConversationId, ctx);
+        if (conversation) await this.unarchiveAgent(row, conversation);
+      }
+    }
+    this.notify();
+    return { unarchived: runId };
   }
 
   /** Agents archived explicitly or hidden by cascade cannot start new work until unarchived. */

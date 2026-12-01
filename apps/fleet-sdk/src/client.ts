@@ -1,5 +1,5 @@
 import { isArtifactId, type ArtifactMetadata, type OpenArtifactOptions } from "./artifacts.js";
-import type { JobDef, JobInputValue } from "./jobs.js";
+import type { JobDef, JobInputValue, JobRun } from "./jobs.js";
 import type { PackDecisionInput, PackProposal, PackProposalInput, PackValidation } from "./pack-workflow.js";
 import type {
   AgentConfig,
@@ -460,6 +460,18 @@ export class AgentHandle {
   }
   doc<T = unknown>(kind: string) {
     return this.client.request<{ kind: string; value: T }>("GET", `${this.base}/docs/${enc(kind)}`);
+  }
+  /** Durable runs of this agent, filtered: active (default), archived or all. */
+  runs(filter: "active" | "archived" | "all" = "active") {
+    return this.client.request<JobRun[]>("GET", `${this.base}/runs?filter=${filter}`);
+  }
+  /** Archive one durable run: stops its worker and hides the run. Nothing is deleted. */
+  archiveRun(runId: number) {
+    return this.client.request<{ archived: number }>("POST", `${this.base}/runs/${runId}/archive`, {});
+  }
+  /** Restore one durable run and its worker; independently archived descendants stay archived. */
+  unarchiveRun(runId: number) {
+    return this.client.request<{ unarchived: number }>("POST", `${this.base}/runs/${runId}/unarchive`, {});
   }
   extensions() {
     return this.client.request<AgentExtensions>("GET", `${this.base}/extensions`);
