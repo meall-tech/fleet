@@ -31,6 +31,27 @@ test('isolates new branches, reuses a replayed worktree, and starts existing PR 
   } finally { await rm(area,{recursive:true,force:true}); }
 });
 
+test('rejects cross-task worktree reuse and preserves its branch', async () => {
+  const area = await mkdtemp(join(tmpdir(),'fleet-implement-recover-'));
+  try {
+    const root = join(area,'checkout');
+    await mkdir(root);
+    const g = (...args) => git(root,undefined,...args);
+    await g('init','-b','main');
+    await g('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','--allow-empty','-m','base');
+    await g('init','--bare',join(area,'remote.git'));
+    await g('remote','add','origin',join(area,'remote.git'));
+    await g('push','-u','origin','main');
+    await g('branch','fleet/issue-40');
+    await g('push','origin','fleet/issue-40');
+    const target = {number:40,branch:'fleet/issue-40',base:'main',pr:'https://github.test/pr/1'};
+    const prior = await prepareWorktree(root,undefined,target,24);
+    await assert.rejects(prepareWorktree(root,undefined,target,49), /owned by another task/);
+    assert.equal(await git(prior,undefined,'branch','--show-current'),target.branch);
+    assert.equal(await prepareWorktree(root,undefined,target,24), prior);
+  } finally { await rm(area,{recursive:true,force:true}); }
+});
+
 test('adds a closing reference without replacing an existing PR description', () => {
   assert.equal(linkIssue('## Notes',6,'acme/fleet',true),'Closes #6\n\n## Notes');
   assert.equal(linkIssue('Fixes acme/fleet#6\n\nNotes',6,'acme/fleet',true),'Fixes acme/fleet#6\n\nNotes');
