@@ -1,3 +1,4 @@
+import { observeReply, replyKey } from "./unread-replies.js";
 // App-wide state: one hub stream, the network, the selected agent and its session/device feeds,
 // plus the command helpers every component shares.
 import { computed, reactive, ref, shallowRef, watch } from "vue";
@@ -50,11 +51,11 @@ export const sessionHandle = computed(() =>
   selected.value && client.value ? client.value.session(selected.value.sessionId) : undefined,
 );
 
-export function select(target: AgentTarget | undefined) {
+export function select(target: AgentTarget | undefined, revealSelection = true) {
   overviewDeviceId.value = undefined;
   selected.value = target;
   ui.drawer = false;
-  pendingReveal = !!target;
+  pendingReveal = !!target && revealSelection;
   reveal();
 }
 
@@ -462,3 +463,28 @@ export function panelHotkey(e: KeyboardEvent): "tree" | "inspector" | undefined 
   if (e.code === "KeyN") return "tree";
   if (e.code === "KeyT") return "inspector";
 }
+
+// Baseline existing replies on connection; only newly observed completions are unread.
+export const unreadReplies = ref(new Set<string>());
+const replyVersions = new Map<string, number | undefined>();
+export { replyKey };
+watch([network.devices, selected], () => {
+  const unread = new Set(unreadReplies.value);
+  for (const d of network.devices.value) for (const s of d.tree?.sessions ?? []) for (const a of s.agents) {
+    const key = replyKey(d.id, s.id, a.id);
+    observeReply(replyVersions, unread, key, a.completedReplyId);
+    const t = selected.value;
+    if (t && t.deviceId === d.id && t.sessionId === s.id && t.agentId === a.id && !document.hidden) unread.delete(key);
+  }
+  unreadReplies.value = unread;
+});
+
+// Returning to a visible tab is viewing its selected conversation, even without a network update.
+document.addEventListener("visibilitychange", () => {
+  const t = selected.value;
+  if (!document.hidden && t) {
+    const unread = new Set(unreadReplies.value);
+    unread.delete(replyKey(t.deviceId, t.sessionId, t.agentId));
+    unreadReplies.value = unread;
+  }
+});

@@ -8,6 +8,7 @@ import SidebarJobs from "./SidebarJobs.vue";
 import { sidebarRows, type SidebarRow } from "../client/sidebar-rows";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
+import { streamState } from "../client/store";
 import {
   attempt,
   hideInspector,
@@ -304,10 +305,9 @@ function activate(node: TreeNode) {
   if (narrow.value && node.type !== "device") hideInspector();
   if (node.type === "device") return openDevice(node.device.id);
   if (node.type === "agent")
-    return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id });
+    return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id }, false);
   const root = node.session.agents.find((a) => a.kind === "root") ?? node.session.agents[0];
-  toggle(node.key, true);
-  if (root) select({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id });
+  if (root) select({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id }, false);
 }
 
 async function action(node: TreeNode, name: string) {
@@ -769,6 +769,9 @@ function keydown(e: KeyboardEvent) {
           <code>fleet-network.example.yaml</code>), then run
           <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
         </p>
+      </div>
+      <div class="sidebar-connection" role="status">
+        <i :class="{ online: streamState === 'live' }" />{{ streamState === "live" ? "Connected" : "Reconnecting" }}
       </div>
     </template>
     <div v-else class="panel-rail" aria-label="Network (collapsed)">

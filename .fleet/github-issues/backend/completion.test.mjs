@@ -6,3 +6,7 @@ test('fail closed on partial, malformed, failed checks or unsupported blockers',
  assert.equal(d(JSON.stringify({status:'complete',scope:[{requirement:'UI',done:true}],checks:[{command:'test',passed:true,evidence:'10 passed'}]})).status,'complete');
  assert.equal(d(JSON.stringify({status:'blocked',blocker:{evidence:'Denied after retry',needs:'Grant access'}})).status,'blocked');
 });
+test('setup blockers stop; null verification never completes',()=>{
+ assert.equal(d('null').status,'continue');
+ assert.equal(d(JSON.stringify({status:'blocked',blocker:{evidence:'npm ci: registry unavailable',needs:'Restore registry access and reinstall in worktree'}})).status,'blocked');
+});
