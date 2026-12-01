@@ -76,7 +76,7 @@ async function stopAll() {
 </script>
 <template>
     <section class="task-section" aria-label="Agent activity">
-      <p v-if="error" class="message-error" role="alert">{{ error }}</p>
+      
       <div class="panel-heading">
         <h3>Agent activity</h3>
         <Activity :size="18" />
@@ -86,6 +86,7 @@ async function stopAll() {
         them live here; after a restart each one resumes or reports how it ended.
       </p>
       <div class="activity-viewport" tabindex="0" aria-label="Live agent tasks">
+      <p v-if="error" class="message-error" role="alert">{{ error }}</p>
       <p v-if="!rows.length" class="task-empty">Nothing running. Send a message or run a job.</p>
       <ul v-else class="task-tree">
         <li
@@ -110,12 +111,15 @@ async function stopAll() {
       </ul>
       </div>
       <p class="hint">Interrupt or Esc stops foreground work and what it owns. Stop all also stops background runs.</p>
-      <button class="secondary danger" :disabled="!tasks.length || stopping" @click="stopAll">
+      <button class="secondary danger" :disabled="!agentHandle || !tasks.length || stopping" @click="stopAll">
         <Octagon :size="18" />Stop all
       </button>
     </section>
 
 </template>
 <style scoped>
-.activity-viewport { height: 18rem; overflow: auto; scrollbar-gutter: stable; contain: layout; overflow-anchor: none; }
+.activity-viewport { height: 18rem; min-height: 18rem; flex: 0 0 18rem; overflow: auto; scrollbar-gutter: stable; contain: layout; overflow-anchor: none; }
+.task-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .5rem; padding-inline-start: calc(.5rem + min(var(--depth), 8) * .65rem); overflow-wrap: anywhere; }
+.task-tree { list-style: none; margin: 0; padding: 0; }
+.task-row small { width: 100%; color: var(--secondary); }
 </style>

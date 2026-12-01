@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { readSectionChoice, saveSectionChoice } from "../client/section-choice";
 const props = defineProps<{ id: string; title: string; defaultOpen: boolean }>();
-const choice = ref<boolean>();
-try {
-  const saved = localStorage.getItem(`fleet.section.${props.id}`);
-  if (saved === "true" || saved === "false") choice.value = saved === "true";
-} catch { /* Storage may be disabled. */ }
+const choice = ref(readSectionChoice(props.id));
 const open = computed(() => choice.value ?? props.defaultOpen);
 function toggle() {
   choice.value = !open.value;
-  try { localStorage.setItem(`fleet.section.${props.id}`, String(choice.value)); } catch { /* Keep in-memory choice. */ }
+  saveSectionChoice(props.id, choice.value);
 }
 </script>
 <template>
