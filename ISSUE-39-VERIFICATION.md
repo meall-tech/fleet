@@ -4,7 +4,7 @@ Merged latest origin/main (30f00a62469bcd28db6e83a4d1402b9e006fbbfe) into fleet/
 
 Changed AgentView.vue to omit ownership context when owner is missing. Added full-width, non-shrinking wrapping ownership row and keyboard-focus styling in style.css. Existing CornerDownRight sidebar icon and choose(ownerAgentId) navigation retained. Added tests/ownership-bar.test.ts (three source regression assertions).
 
-Checks in Linux, Node v22 environment: npm ci --ignore-scripts in apps/fleet-web passed (0 vulnerabilities); node_modules/.bin/tsx --test tests/ownership-bar.test.ts passed 3/3; git diff --check passed. Checks were resource-locked. Updated main and new source/styles invalidate prior checks. No broad suites invoked.
+Checks in Linux, Node v24.22.3 environment: npm ci --ignore-scripts in apps/fleet-web passed (0 vulnerabilities); node_modules/.bin/tsx --test tests/ownership-bar.test.ts passed 3/3; git diff --check passed. Checks were resource-locked. Updated main and new source/styles invalidate prior checks. No broad suites invoked.
 
 Source SHA256:
 - AgentView.vue: 10107cd890b044b69286d2bb3c977f2f8e597a32b981cdb056402db6ddae5691
