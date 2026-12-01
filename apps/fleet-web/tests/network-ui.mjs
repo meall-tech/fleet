@@ -823,16 +823,23 @@ try {
   await expect(page.getByRole("tab", { name: "Storage" })).toHaveCount(0);
   pass("usage table, no storage tab");
 
-  // New agent in the same session.
-  await page.getByRole("button", { name: "New agent", exact: true }).click();
-  await expect(page.getByText("A conversation with continuity.")).toBeVisible();
+  // Every creation must finish and select a distinct agent before the next click.
+  const createHeaderAgent = async () => {
+    const selected = page.locator(".tree-row.agent.sel");
+    const previous = await selected.getAttribute("data-key");
+    await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+    const action = page.locator(".creation-menu button").filter({ hasText: "New Agent" });
+    await expect(action).toBeEnabled();
+    await action.click();
+    await expect(page.locator(".creation-menu")).toHaveCount(0);
+    await expect(selected).not.toHaveAttribute("data-key", previous);
+    await expect(page.getByText("A conversation with continuity.")).toBeVisible();
+  };
+  await createHeaderAgent();
   pass("new agent in the session");
 
   // Real API-created siblings stress the tree rather than synthetic DOM clones.
-  for (let i = 0; i < 20; i++) {
-    await page.getByRole("button", { name: "New agent", exact: true }).click();
-    await expect(page.getByText("A conversation with continuity.")).toBeVisible();
-  }
+  for (let i = 0; i < 20; i++) await createHeaderAgent();
   expect(await page.locator(".tree-row.agent").count()).toBeGreaterThanOrEqual(20);
   pass("twenty real sibling agents preserve selection and tree rendering");
 
