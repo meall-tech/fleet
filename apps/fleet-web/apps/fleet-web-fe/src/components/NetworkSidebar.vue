@@ -415,7 +415,7 @@ function keydown(e: KeyboardEvent) {
     <template v-if="layout.tree || ui.drawer">
       <header class="tree-head">
         <span v-if="showArchived"
-          ><Archive :size="16" aria-hidden="true" />Archive ({{ archivedCount() }} sessions)</span
+          ><Archive :size="16" aria-hidden="true" />Archive ({{ network.devices.value.reduce((total, device) => total + (device.tree?.sessions.length ?? 0), 0) }} sessions)</span
         >
         <span v-else
           ><Network :size="16" />NETWORK
