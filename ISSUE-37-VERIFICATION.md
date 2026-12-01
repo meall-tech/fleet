@@ -113,3 +113,11 @@ e74c8995507feb841f45dee712f59a294622b343033d755d31fa247fa4810295  apps/fleet-web
 63556b39eb1397a6cb6245e5eade8d9333458205ef6e46562ddc360c69398188  apps/fleet-web/tests/device-ui.mjs
 4db090eee616274c9ae1e4daa321407f6e00cb7191824b7fefeedfe11e6a448f  apps/fleet-web/tests/disposable-processes.mjs
 df6f50f9ab5ae42b1eefacef567fe64034a8921d555089b9c78bc02bbbc4f743  apps/fleet-web/tests/header-creation.test.ts
+
+## Final archive hover repair
+Final-gate failure reproduced evidence showed the archive action hidden after row-center hover. Changed only the hover target to the stable Child 0 name; retained unique row matching, normal actionable click, modal, archive/unarchive and all subsequent assertions. No force clicks, skips or weakened assertions. Both complete browser suites now passed against current-source builds under the required exclusive flock:
+- `cd apps/fleet-web && CHROMIUM_PATH=/usr/bin/chromium node tests/network-ui.mjs` exit 0; /tmp/issue37-repair-network.log ends ALL NETWORK UI CHECKS PASSED.
+- `cd apps/fleet-web && FLEET_DEVICE_FIXTURE=1 CHROMIUM_PATH=/usr/bin/chromium node tests/network-ui.mjs` exit 0; /tmp/issue37-repair-device.log ends ALL DEVICE UI CHECKS PASSED on box-a.
+- `npx tsx --test tests/header-creation.test.ts` 4 passed; `node --test tests/disposable-processes.test.mjs` 2 passed; zero skips. No full unit suite run.
+Network script SHA256: 4be4592b7c5ed41efb3efd7663db08124c75f291c11058ec697ab34640447f99. Other source fingerprints unchanged from preceding batch. Both scripts rebuild/typecheck current sources before browser execution. No live operator hub used.
+Fetched origin/main; fast-forward merge already up to date; ancestry passed. Inspected both detached predecessors: their source/generated changes remain untouched. Archived current generated outputs at /tmp/issue37-35057-evidence/generated-dist-repair.tgz before restoring only this worktree's generated dist. No unrelated primary pack edits included. No merge or deployment performed.

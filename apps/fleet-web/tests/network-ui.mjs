@@ -992,7 +992,9 @@ try {
   });
   const beforeArchivedInput = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
   await expect(agentRowByText("Child 0")).toHaveCount(1);
-  await agentRowByText("Child 0").hover();
+  // Hover the stable label, not the row center: revealing actions can move
+  // the center into a different row when the sidebar is scrolled/reflowed.
+  await agentRowByText("Child 0").locator('.name').hover();
   await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
   await expect(agentRowByText("Child 0")).toHaveCount(0, { timeout: 10000 });
