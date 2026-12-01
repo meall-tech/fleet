@@ -773,6 +773,11 @@ try {
   const archivedJobRow = page.locator(`.tree-row[data-key="${archivedJobKey}"]`);
   await expect(archivedJobRow).toBeVisible();
   await expect(revealRow).toBeVisible({ timeout: 15000 });
+  // Reload removes the cached transcript so archived navigation also covers
+  // the fresh-snapshot initial-scroll versus historical-card reveal race.
+  await page.reload();
+  await expect(archivedJobRow).toBeVisible();
+  await expect(revealRow).toBeVisible({ timeout: 15000 });
   await revealRow.locator(".job-link").click();
   // The sidebar is newest-first; resolve the clicked run rather than assuming
   // it is the first agent-started transcript card.

@@ -43,8 +43,14 @@ function open(run: JobRun) {
     const t = owner;
     if (selected.value?.agentId !== t.agentId || selected.value?.sessionId !== t.sessionId || selected.value?.deviceId !== t.deviceId) return;
     const card = document.querySelector(`[data-job-run="${run.id}"]`);
-    if (card && agentState.value.docs[JOB_RUNS_DOC]) card.scrollIntoView({ block: 'center' });
-    else revealTimer = setTimeout(reveal, 100);
+    // A cached document can precede the fresh conversation snapshot. Let the
+    // snapshot's initial bottom-scroll finish before revealing historical work.
+    if (card && agentState.value.ready && agentState.value.docs[JOB_RUNS_DOC]) {
+      requestAnimationFrame(() => {
+        if (navigation !== navigationGeneration || epoch !== activeReveal) return;
+        card.scrollIntoView({ block: 'center' });
+      });
+    } else revealTimer = setTimeout(reveal, 100);
   };
   clearTimeout(revealTimer); reveal();
 }

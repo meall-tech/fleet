@@ -47,3 +47,20 @@ Runner hash 0f004ef1a830827fafe5b72f2f494f34c115292974c18e5997d7ce345734a6f1.
 Dedicated verifier must execute the full FLEET_DEVICE_FIXTURE=1 browser invocation;
 prior lifecycle evidence remains historical, not proof for this runner/dependency tree.
 No suite run in implementation continuation. Checkout/dependencies retained.
+
+Latest continuation: fetched main 8e9d647074ab6fc641fec0ba7d354ce7a6e73dff;
+merge already up to date; ancestry exit 0. No pending merge or unresolved files.
+Fixed archived job navigation race: cached job documents could trigger reveal before
+the conversation snapshot forced its initial bottom scroll. Reveal now requires a
+ready snapshot and runs on the next animation frame, retaining navigation/unmount
+cancellation. Archived regression reloads before navigation to cover cold snapshots;
+viewport assertion remains unchanged. Existing unread desktop/mobile and busy checks
+remain intact. npm ci --ignore-scripts passed for both web/backend under resource lock.
+Locked runner syntax and frontend vue-tsc passed; git diff --check passed.
+No suites executed (dedicated verifier owns execution). Required next verification:
+FLEET_DEVICE_FIXTURE=1 node apps/fleet-web/tests/network-ui.mjs under resource lock.
+New SidebarJobs SHA256 86883cc58640c60663e4a4fbf58590badfe8489f1bf5e1e426698afc55f7fcf9;
+runner e793abfdf38e44df86d38814b300c1b0d704d37c7ac0d204351ecbd7adde0fdc.
+These changes invalidate full browser evidence; prior unread unit source fingerprints
+are unchanged, but dependency reinstalls change installed-environment evidence.
+Generated output, checkout, and dependencies preserved. No cleanup performed.
