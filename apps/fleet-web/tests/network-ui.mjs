@@ -286,7 +286,9 @@ try {
     await page.screenshot({path:`test-results/operator-input/shell-${width}.png`,fullPage:true});
   }
   expect(inputPolls).toBeGreaterThan(4);
-  await page.unroute('**/*operator-inputs**');
+  // Drain delayed polling handlers before removing their interception; otherwise
+  // Playwright falls through the request while its fixture still calls fulfill.
+  await page.unrouteAll({ behavior: 'wait' });
   await page.setViewportSize({width:1600,height:1000});
   pass('native operator cards align and remain stable in actual desktop/mobile application shell');
 
@@ -750,7 +752,7 @@ try {
   await expect(cards.getByLabel("Secret reply", { exact: true })).toHaveValue("second draft");
   await cards.getByRole("button", { name: "Cancel request" }).click();
   await expect(cards).toHaveCount(0);
-  await page.unroute("**/operator-inputs**");
+  await page.unrouteAll({ behavior: "wait" });
   pass("operator input: private ownership, attention pill, independent secret draft, reply and cancel resolution (network fixtures)");
 
   // Context bar: the auto-compaction marker moves with the keyboard and the session keeps it.
@@ -999,7 +1001,7 @@ try {
   await page.locator(".input-pill").filter({ hasText: `#${archivedAgent} needs input` }).click();
   await expect(page.locator(".operator-input-card")).toContainText("Archived owner prompt", { timeout: 15000 });
   await expect(archivedRow).toHaveClass(/sel/);
-  await page.unroute("**/operator-inputs**");
+  await page.unrouteAll({ behavior: "wait" });
   pass("archived input owner: attention navigates to archived owner without unarchiving");
   await archivedRow.hover();
   await archivedRow.getByRole("button", { name: /Unarchive agent/ }).click();
