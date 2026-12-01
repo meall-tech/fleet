@@ -8,6 +8,7 @@ import SidebarJobs from "./SidebarJobs.vue";
 import { sidebarRows, type SidebarRow } from "../client/sidebar-rows";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
+import { streamState } from "../client/store";
 import {
   attempt,
   expanded,
@@ -765,6 +766,9 @@ function keydown(e: KeyboardEvent) {
           <code>fleet-network.example.yaml</code>), then run
           <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
         </p>
+      </div>
+      <div class="sidebar-connection" role="status">
+        <i :class="{ online: streamState === 'live' }" />{{ streamState === "live" ? "Connected" : "Reconnecting" }}
       </div>
     </template>
     <div v-else class="panel-rail" aria-label="Network (collapsed)">

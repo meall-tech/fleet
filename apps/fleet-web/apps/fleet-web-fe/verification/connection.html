@@ -1,0 +1,16 @@
+<div id="app"></div>
+<script type="module">
+  import { createApp, h } from "vue";
+  import NetworkSidebar from "../src/components/NetworkSidebar.vue";
+  import { streamState, layout } from "../src/client/store";
+  import "../src/style.css";
+  import "../src/network.css";
+  layout.tree = true;
+  window.setLive = (live) => (streamState.value = live ? "live" : "connecting");
+  createApp({
+    render: () =>
+      h("div", { class: "net-workspace", style: "height:100dvh" }, [
+        h(NetworkSidebar, { class: "open" }),
+      ]),
+  }).mount("#app");
+</script>
