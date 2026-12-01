@@ -39,7 +39,33 @@ try {
   });
   pass("device online in the tree");
 
-  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  // Exercise the real rendered disclosure at desktop and narrow mobile widths.
+  for (const width of [1600, 320, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    const trigger = page.getByRole("button", { name: "Create new session or agent", exact: true });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const menu = page.locator(".creation-menu");
+    await expect(menu).toBeVisible();
+    const bounds = await menu.boundingBox();
+    const anchor = await trigger.boundingBox();
+    if (!bounds || !anchor || bounds.x < 0 || bounds.x + bounds.width > width || bounds.y < anchor.y + anchor.height)
+      throw new Error(`Creation dropdown outside viewport or covering trigger at ${width}`);
+    await page.keyboard.press("Tab");
+    await expect(menu.locator("button").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.locator(".connection").click();
+    await expect(menu).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
+
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await page.locator(".creation-menu button").filter({ hasText: "New Session" }).click();
   await page.getByLabel("Device", { exact: true }).selectOption(device);
   await page.getByLabel("Session name").fill(name);
   await expect(page.getByLabel("Working directory", { exact: true })).not.toHaveValue("", {

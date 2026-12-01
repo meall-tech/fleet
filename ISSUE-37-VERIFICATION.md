@@ -15,3 +15,8 @@ SHA256 source fingerprints:
 - network.css: aa81c1b1f11f20c7e5981b9bddf5d9d4a93a4cafd078667622cedddafe05af26
 
 Generated build output was restored to its pre-verification tracked contents; no generated assets included. Desktop/mobile browser execution remains required from the dedicated verification worker; no claim of end-to-end readiness is made.
+
+## Continuation
+Re-fetched main (same SHA); merge reported already up to date; ancestry exit 0.
+Reinstalled lockfile dependencies under shared flock with `cd apps/fleet-web && npm ci`: exit 0, 0 vulnerabilities.
+Updated existing real-device browser suites to open the disclosure before New Session (old exact-name selectors no longer matched explanatory button text). Added desktop/320/375px rendered bounds, keyboard activation/Tab/Escape focus restoration and outside dismissal coverage to device-ui.mjs. Its existing session creation and agent creation checks remain intact. Dedicated verification must execute these real-device suites; no suite was rerun here. Production source and lockfile fingerprints remain unchanged, so prior source-contract evidence remains valid. Browser test changes invalidate previous browser-suite evidence only.

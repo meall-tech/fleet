@@ -231,7 +231,8 @@ try {
   pass("real provisioning provider failure and fresh-operation retry feedback");
 
   // New session on box-b through the directory browser.
-  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await page.locator(".creation-menu button").filter({ hasText: "New Session" }).click();
   await page.getByLabel("Device", { exact: true }).selectOption("box-b");
   await page.getByLabel("Session name").fill("UI on B");
   await page.getByRole("option", { name: "project-alpha" }).click();
@@ -636,7 +637,8 @@ try {
   await expect(page.locator('.tree-row.focus')).toHaveAttribute('data-key', ownerKey);
   // Navigate to another device/session while a reveal is pending, then
   // immediately choose the original job. The newest owner must win.
-  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await page.locator(".creation-menu button").filter({ hasText: "New Session" }).click();
   await page.getByLabel("Device", { exact: true }).selectOption("box-a");
   await page.getByLabel("Session name").fill("Job navigation A");
   await page.getByRole("button", { name: "Create session", exact: true }).click();
