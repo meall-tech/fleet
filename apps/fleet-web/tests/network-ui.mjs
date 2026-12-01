@@ -797,6 +797,11 @@ try {
   await restoredOwner.getByRole("button", { name: /Unarchive agent/ }).click();
   await page.getByRole("button", { name: "Show active agents", exact: true }).click();
   await expect(restoredOwner).toBeVisible();
+  // Archiving clears the selected owner. Unarchiving restores the row, not
+  // selection: explicitly restore it before the private-input fixture reload.
+  await restoredOwner.click();
+  await expect(restoredOwner).toHaveClass(/\bsel\b/);
+  await expect(page.locator(".device-chip")).toHaveText("box-b");
   pass("archive presentation: accessible toggle, session count, hidden live details, desktop/narrow switching");
 
   // Controlled network fixtures exercise actual private form rendering and draft isolation.

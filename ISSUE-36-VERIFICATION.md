@@ -21,3 +21,21 @@ Pending final gate: independent review and disposable-fixture browser checks: ac
 ## Browser regression repair
 Updated stale text-toggle selectors to accessible action names. Replaced obsolete archived job-row navigation expectations (jobs deliberately hidden now) with rendered archive heading/count, icon-only adjacency, title/pressed-state, hidden live details and desktop/narrow switching assertions. Preserved unarchive and archived input-owner navigation coverage.
 Validation: node --check tests/network-ui.mjs and git diff --check passed. Existing build/unit evidence remains valid: no production changes. Browser suite is pending-final; iteration policy prohibits running the monolithic runner during this repair. Final gate must rerun network-ui.mjs because its assertions changed; no need to repeat unchanged unit/build evidence separately.
+
+## PR46 final-gate continuation
+
+Latest origin/main is already merged (fetch + merge reported up to date).
+The archive round trip cleared selection; restoring the row did not restore its
+selected owner. The browser test now explicitly selects the restored owner and
+asserts selected styling and box-b before reloading the private-input fixture.
+No production behavior was changed in this continuation.
+
+Validation: node --check and git diff --check passed. The changed browser
+sequence invalidated the earlier failing final-gate result; the complete
+`node tests/network-ui.mjs` then passed under the required resource lock,
+including archive desktop/narrow presentation, operator inputs, restored
+selection, responsive behavior and zero browser runtime errors. Disposable faux
+backends/hub were used. Log: /tmp/issue36-browser-reselection.log.
+Prior unit evidence remains applicable (no production/dependency changes).
+Unrelated opt-in Docker lifecycle checks are excluded. No merge/deploy or
+checkout/dependency cleanup performed.
