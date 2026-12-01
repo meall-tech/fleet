@@ -1,3 +1,4 @@
+import { completedReplyId } from "./completed-reply.js";
 import { SubagentTitle } from "../../fleet-sdk/src/node/agent-runtime.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { SharedState } from "./shared-state.js";
@@ -105,6 +106,7 @@ export const WRITE_TOOLS = new Set([
   "run_durable_job",
   "subagent",
   "start_session",
+  "start_agent",
   "publish_artifact",
   "validate_pack",
   "request_pack_install",
@@ -165,6 +167,10 @@ const CODE_DIR = resolve(import.meta.dirname, "../../..");
 const AGENT_DOCS = { [JOB_RUNS_DOC]: JobRuns, "demo.workspace": Workspace, "fleet.artifacts": Artifacts } as const;
 export const AGENT_DOC_KINDS = Object.keys(AGENT_DOCS);
 export const DEVICE_DOC_KINDS = ["app.shared-state"];
+const PeerReceipts = defineDoc<{ items: Record<string, { input: string; id: number }> }>({
+  kind: "fleet.peer-receipts", version: 1, scope: "conversation", history: "latest", fork: "initial",
+  initial: () => ({ items: {} }), checkpointWhen: () => false,
+});
 const PackSelections = defineDoc<{ receipts: Record<string, boolean> }>({
   kind: "fleet.pack-selections", version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ receipts: {} }), checkpointWhen: () => false,
 });
@@ -192,6 +198,11 @@ const decodeCursor = (cursor?: string) => {
     throw invalid("Invalid cursor");
   }
 };
+
+const AgentCreation = defineDoc<{ createdAt: number }>({
+  kind: "fleet.agent-creation", version: 1, scope: "conversation", history: "rewindable", fork: "initial",
+  initial: () => ({ createdAt: 0 }), checkpointWhen: () => false,
+});
 
 export class Store {
   readonly models: MutableModels;
@@ -1288,7 +1299,7 @@ export class Store {
           },
         ),
         ...createPackAuthoringTools(this.packWorkflow, row.id),
-      ]);
+      ], (input) => this.startPeer(row, input));
       registry.install(coreTools);
       // Optional add-ons are installed but not selected by default.
       const addons = createAddons({
@@ -1310,6 +1321,7 @@ export class Store {
           registry,
           env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? row.cwd, shellEnv }),
           conversationCreated: async (tx, c) => {
+            (await tx.doc(AgentCreation, c.id)).createdAt = Date.now();
             await tx.doc(Workspace, c.id);
             await tx.doc(JobRuns, c.id);
             await tx.doc(Artifacts, c.id);
@@ -1492,14 +1504,18 @@ export class Store {
     const wanted =
       filter === "all" ? records : records.filter((record) => archive.hidden.has(record.id as number) === (filter === "archived"));
     const live = tasks ?? (await this.liveTasks(h));
-    return wanted.map((record) => {
+    return Promise.all(wanted.map(async (record) => {
       const own = live.filter((t) => t.conversationId === (record.id as number));
+      const conversation = await h.conversation(record.id, ctx);
+      const entries = conversation ? (await conversation.context(ctx)).entries : [];
       return {
+        completedReplyId: completedReplyId(entries, own.some(t => !t.background)),
         ...this.agentRef(record, names, archive),
+        createdAt: (await h.snapshot(AgentCreation, record.id, ctx))?.createdAt || undefined,
         busy: own.some((t) => !t.background),
         background: own.filter((t) => t.background).length,
       };
-    });
+    }));
   }
 
   async liveTasks(h: Harness): Promise<TaskNode[]> {
@@ -1640,6 +1656,46 @@ export class Store {
       )
       .run(row.id, agentId, clean);
     this.notify();
+  }
+
+  async startPeer(row: SessionRow, input: { key: string; from: number; name?: string; model?: string; cwd?: string; prompt?: string }) {
+    const h = this.harness(row);
+    const source = await this.resolveAgent(row.id, String(input.from));
+    const parent = await source.c.agent(ctx);
+    const managed = await this.managedPolicy(h, source.c.id);
+    // Managed identities may contain restrictions beyond the general agent policy.
+    if (managed) throw invalid("Managed agents cannot derive peers safely");
+    const model = input.model === undefined ? parent.model : this.validateModel({ provider: parent.model?.provider ?? this.options.provider, modelId: input.model });
+    const cwd = input.cwd === undefined ? parent.cwd : (await this.browse(resolve(parent.cwd ?? row.cwd, input.cwd))).path;
+    if (input.prompt !== undefined && (!input.prompt.trim() || input.prompt.length > 100000)) throw invalid("Invalid initial prompt");
+    const fingerprint = JSON.stringify(input);
+    const id = await h.commit(async (tx) => {
+      const receipts = await tx.doc(PeerReceipts, source.c.id);
+      const previous = receipts.items[input.key];
+      if (previous) {
+        if (previous.input !== fingerprint) throw invalid("Incompatible peer receipt reuse");
+        return previous.id as ConversationId;
+      }
+      const policy = await tx.doc(AgentPolicy, source.c.id);
+      const original = await tx.doc(AgentDoc, source.c.id);
+      if (policy.readOnly || (Array.isArray(original.tools) ? !original.tools.includes("start_agent") : original.tools?.remove.includes("start_agent"))) throw invalid("Peer creation is not permitted");
+      const peer = await tx.createConversation({ ownership: { kind: "ownerless" } });
+      await configureAgent(tx, peer.id, { model, cwd, thinkingLevel: parent.thinkingLevel, extensions: [CodingTools] });
+      const state = await tx.doc(AgentDoc, peer.id);
+      state.tools = original.tools === undefined ? undefined : JSON.parse(JSON.stringify(original.tools));
+      const targetPolicy = await tx.doc(AgentPolicy, peer.id);
+      targetPolicy.readOnly = policy.readOnly;
+      await reconcileAgentTools(tx, peer.id, this.writerNames(this.opened.get(row.id)!.packs));
+      receipts.items[input.key] = { input: fingerprint, id: Number(peer.id) };
+      return peer.id;
+    }, ctx);
+    const c = await h.conversation(id, ctx);
+    if (!c) throw invalid("Persistent peer is missing");
+    this.conversationHomes.set(c, h);
+    if (input.name) this.setAgentName(row, Number(id), input.name);
+    this.notify();
+    const submission = input.prompt === undefined ? undefined : await this.send(c, { content: input.prompt, requestId: `peer:${input.from}:${input.key}` });
+    return { agentId: Number(id), status: submission ? "accepted" : "idle", submissionId: submission?.id };
   }
 
   async createAgent(row: SessionRow, body: { from?: unknown; name?: unknown }) {

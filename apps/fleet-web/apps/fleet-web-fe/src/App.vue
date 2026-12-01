@@ -53,6 +53,15 @@ const onlineCount = computed(
   () => network.devices.value.filter((d) => d.status === "online").length,
 );
 const creatingAgent = ref(false);
+const creationMenu = ref(false);
+const creationTrigger = ref<HTMLButtonElement>();
+function closeCreationMenu() {
+  creationMenu.value = false;
+  creationTrigger.value?.focus();
+}
+function dismissCreationMenu(e: PointerEvent) {
+  if (!(e.target instanceof Element) || !e.target.closest(".creation-menu-wrap")) creationMenu.value = false;
+}
 
 async function newAgent() {
   const handle = sessionHandle.value;
@@ -113,6 +122,7 @@ function keydown(e: KeyboardEvent) {
     e.preventDefault();
     return panel === "tree" ? toggleTree() : toggleInspector();
   }
+  if (e.key === "Escape" && creationMenu.value) { e.preventDefault(); closeCreationMenu(); return; }
   if (e.key !== "Escape") return;
   if (ui.dialog) {
     ui.dialog = undefined;
@@ -162,11 +172,13 @@ function resizeInspector(e: PointerEvent) {
 
 onMounted(() => {
   document.addEventListener("keydown", keydown);
+  document.addEventListener("pointerdown", dismissCreationMenu);
   void boot();
 });
 onBeforeUnmount(() => {
   stream.stop();
   document.removeEventListener("keydown", keydown);
+  document.removeEventListener("pointerdown", dismissCreationMenu);
 });
 </script>
 
@@ -184,24 +196,16 @@ onBeforeUnmount(() => {
         ><img class="brandmark" src="/icons/meall-mark.svg" alt="MeAll" /><strong
           >MeAll Fleet</strong
         >
-        <button
-          class="secondary small new-agent-button"
-          :disabled="!selected || !online || creatingAgent"
-          title="Start a fresh agent in this session"
-          @click="newAgent"
-        >
-          <Plus :size="18" />New agent
-        </button>
-        <button class="primary small" @click="openNewSession">
-          <Plus :size="18" />New session
-        </button>
+        <div class="creation-menu-wrap">
+          <button ref="creationTrigger" class="icon-button creation-trigger" aria-controls="header-creation-actions" aria-label="Create new session or agent" :aria-expanded="creationMenu" @click="creationMenu = !creationMenu"><Plus :size="20" /></button>
+          <div v-if="creationMenu" id="header-creation-actions" class="creation-menu" role="group" aria-label="Create">
+            <button @click="closeCreationMenu(); openNewSession()"><strong>New Session</strong><small>Start a separate conversation space.</small></button>
+            <button :disabled="!selected || !online || creatingAgent" @click="closeCreationMenu(); newAgent()"><strong>New Agent</strong><small>Create an agent in the selected session.</small></button>
+          </div>
+        </div>
       </div>
       <div class="top-actions">
-        <span class="connection"
-          ><i :class="{ online: streamState === 'live' }" />{{
-            streamState === "live" ? "Connected" : "Reconnecting"
-          }}</span
-        ><button
+        <button
           class="icon-button"
           title="How this works"
           aria-label="How this works"

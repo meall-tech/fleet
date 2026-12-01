@@ -2838,3 +2838,12 @@ textarea::placeholder {
 .model-dialog::backdrop { background:#000b; backdrop-filter:blur(7px); }
 
 .send-actions { display:flex; align-items:center; flex:none; gap:6px; margin-inline-start:auto; }
+
+/* Shared JSON palette, including collapsed transcript previews. */
+.key { color: light-dark(#704000, #ffd08a); }
+.string { color: light-dark(#176437, #8ee0ad); }
+.number { color: light-dark(#155ca0, #9dcaff); }
+.boolean { color: light-dark(#7834a0, #dfb0ff); }
+.null { color: light-dark(#994339, #ffb4a8); font-style: italic; }
+[aria-label="App State mode"] { display:flex; gap:.3rem; border-bottom:2px solid var(--border); padding:.4rem; }
+[aria-label="App State mode"] [aria-selected="true"] { background:var(--accent); color:var(--bg); font-weight:bold; }
