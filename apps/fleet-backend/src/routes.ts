@@ -277,7 +277,26 @@ export function v1(store: Store) {
   );
   r.post(
     `${a}/jobs/:taskId/approval`,
-    route(async (req, res) => res.json(await store.approveJob(L(res).c, int(req.params.taskId, "taskId"), req.body?.approved))),
+    route(async (req, res) => {
+      const taskId = int(req.params.taskId, "taskId");
+      await store.assertRunActive(L(res).row, L(res).c, taskId);
+      return res.json(await store.approveJob(L(res).c, taskId, req.body?.approved));
+    }),
+  );
+  // Durable run archive: filtered listings plus idempotent archive/restore. The raw
+  // demo.job-runs document stays available for history, receipts and results.
+  r.get(`${a}/runs`, route(async (req, res) => {
+    const filter = String(req.query.filter ?? "active");
+    if (!"active,archived,all".split(",").includes(filter)) throw invalid("filter must be active, archived or all");
+    return res.json(await store.runs(L(res).row, L(res).c, filter as "active" | "archived" | "all"));
+  }));
+  r.post(
+    `${a}/runs/:runId/archive`,
+    route(async (req, res) => res.json(await store.archiveRun(L(res).row, L(res).c, int(req.params.runId, "runId")))),
+  );
+  r.post(
+    `${a}/runs/:runId/unarchive`,
+    route(async (req, res) => res.json(await store.unarchiveRun(L(res).row, L(res).c, int(req.params.runId, "runId")))),
   );
   mountArtifactRoutes(r, {
     resolve(_req, res) {

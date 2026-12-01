@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
@@ -8,6 +8,7 @@ import SidebarJobs from "./SidebarJobs.vue";
 import { sidebarRows, type SidebarRow } from "../client/sidebar-rows";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
+import { watchOwnerRuns, reconcileOwnerRuns } from "../client/run-coordinator";
 import { streamState } from "../client/store";
 import {
   attempt,
@@ -276,11 +277,38 @@ const pollingOwners = computed(() => {
  const walk = (nodes: TreeNode[]) => { for (const node of nodes) { if (node.type === "agent") owners.push(node); walk(node.children); } };
  walk(displayTree.value); return owners;
 });
+
+// One shared coordinator owns every run fetch: deduped, adaptive, cancellable. Components never
+// run their own timers, so terminal runs and collapsed trees generate no recurring requests.
+const ownerSubscriptions = new Map<string, () => void>();
+function subscribeOwner(nodeKey: string, owner: TreeNode) {
+ if (owner.type !== "agent" || ownerSubscriptions.has(nodeKey)) return;
+ ownerSubscriptions.set(
+  nodeKey,
+  watchOwnerRuns(
+   { deviceId: owner.deviceId, sessionId: owner.sessionId, agentId: owner.agent.id },
+   {
+    onRuns: runs => { ownerRuns.value[nodeKey] = runs; },
+    visible: () => layout.tree || ui.drawer,
+    online: () => isOnline(owner),
+    archived: () => showArchived.value,
+   },
+  ),
+ );
+}
 watch(pollingOwners, owners => {
  const keys = new Set(owners.map(owner => owner.key));
  for (const key of Object.keys(ownerRuns.value)) if (!keys.has(key)) delete ownerRuns.value[key];
+ for (const owner of owners) subscribeOwner(owner.key, owner);
 });
+onMounted(() => { for (const owner of pollingOwners.value) subscribeOwner(owner.key, owner); });
+onUnmounted(() => { for (const stop of ownerSubscriptions.values()) stop(); ownerSubscriptions.clear(); });
+// Network refreshes, reconnects and tab visibility all reconcile through the coordinator.
+watch([network.devices, streamState, showArchived], () => reconcileOwnerRuns());
 const hasChildren = (node: TreeNode) => node.children.length > 0 || (!showArchived.value && (jobCounts.value[node.key] ?? 0) > 0);
+/** Does this run own worker conversations in the tree (so it is a parent row)? */
+const runWorkers = (node: TreeNode, run: JobRun) =>
+ node.type === "agent" && node.children.some(c => c.type === "agent" && (c.agent.ownerTaskId === run.id || c.agent.id === run.childConversationId));
 
 type Row = SidebarRow;
 const rows = computed(() => sidebarRows(displayTree.value, expanded.value, showArchived.value ? {} : ownerRuns.value));
@@ -384,6 +412,15 @@ async function action(node: TreeNode, name: string) {
   }
 }
 
+/** Archive one durable run: stops its worker and hides the run; nothing is deleted. */
+async function archiveRun(node: TreeNode, run: JobRun) {
+  if (node.type !== "agent") return;
+  await attempt(() =>
+    deviceClient(node.deviceId).agent(node.sessionId, node.agent.id).archiveRun(run.id),
+  );
+  notify("Run archived: its worker was stopped and the run is hidden. Nothing was deleted.");
+}
+
 function move(delta: number) {
   const i = rows.value.findIndex((r) => r.key === focusKey.value);
   const next = rows.value[Math.max(0, Math.min(rows.value.length - 1, (i < 0 ? 0 : i) + delta))];
@@ -400,7 +437,7 @@ watch(focusKey, () => { void nextTick(() => {
  const row = rows.value.find(r => r.key === focusKey.value);
  if (!row) return;
  const element = list.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(row.key)}"]`);
- if (row.job) element?.querySelector<HTMLElement>('.job-link')?.focus();
+ if (row.job) element?.focus({ preventScroll: true });
  else list.value?.focus();
  element?.scrollIntoView({ block: 'nearest' });
 }); });
@@ -416,14 +453,23 @@ function keydown(e: KeyboardEvent) {
   else if (e.key === "ArrowDown") move(1);
   else if (e.key === "ArrowUp") move(-1);
   else if (e.key === "ArrowRight" && row) {
-    if (row.job) { if (rows.value[rows.value.indexOf(row) + 1]?.parent === row.key) move(1); e.preventDefault(); return; }
-    if (!hasChildren(row.node)) return;
-    if (expanded.value.has(row.node.key)) move(1);
-    else toggle(row.node.key, true);
+   if (row.job) {
+    // Runs are parents like every other node: ArrowRight expands, then walks into children.
+    if (runWorkers(row.node, row.job)) { if (expanded.value.has(row.key)) move(1); else toggle(row.key, true); }
+    e.preventDefault(); return;
+   }
+   if (!hasChildren(row.node)) return;
+   if (expanded.value.has(row.node.key)) move(1);
+   else toggle(row.node.key, true);
   } else if (e.key === "ArrowLeft" && row) {
-    if (!row.job && hasChildren(row.node) && expanded.value.has(row.node.key)) toggle(row.node.key, false);
-    else if (row.parent) focusKey.value = row.parent;
-  } else if ((e.key === "Enter" || e.key === " ") && row) { if (row.job) list.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(row.key)}"] .job-link`)?.click(); else activate(row.node); }
+   const rowOpen = row.job ? expanded.value.has(row.key) : expanded.value.has(row.node.key);
+   if (row.job && runWorkers(row.node, row.job) && rowOpen) toggle(row.key, false);
+   else if (!row.job && hasChildren(row.node) && rowOpen) toggle(row.node.key, false);
+   else if (row.parent) focusKey.value = row.parent;
+  } else if ((e.key === "Enter" || e.key === " ") && row) {
+   if (row.job) list.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(row.key)}"]`)?.click();
+   else activate(row.node);
+  }
   else return;
   e.preventDefault();
 }
@@ -435,9 +481,6 @@ function keydown(e: KeyboardEvent) {
     :class="{ open: ui.drawer, collapsed: !layout.tree && !ui.drawer }"
     aria-label="Network"
   >
-      <div style="display:none" aria-hidden="true">
-        <SidebarJobs v-for="owner in pollingOwners" :key="owner.key" :target="{ deviceId: owner.type === 'agent' ? owner.deviceId : '', sessionId: owner.type === 'agent' ? owner.sessionId : '', agentId: owner.type === 'agent' ? owner.agent.id : 0 }" :depth="0" poll-only @runs="ownerRuns[owner.key] = $event" />
-      </div>
     <template v-if="layout.tree || ui.drawer">
       <header class="tree-head">
         <span v-if="showArchived"
@@ -768,7 +811,7 @@ function keydown(e: KeyboardEvent) {
           @activate="activate(row.node)"
           @action="action(row.node, $event)"
         />
-        <SidebarJobs v-if="row.job && row.node.type === 'agent'" :data-key="row.key" :target="{ deviceId: row.node.deviceId, sessionId: row.node.sessionId, agentId: row.node.agent.id }" :depth="row.depth - 1" :expanded="true" :items="[row.job]" @focusin="focusKey = row.key" />
+        <SidebarJobs v-if="row.job && row.node.type === 'agent'" :target="{ deviceId: row.node.deviceId, sessionId: row.node.sessionId, agentId: row.node.agent.id }" :depth="row.depth" :item="row.job" :open="expanded.has(row.key)" :workers="runWorkers(row.node, row.job)" :online="isOnline(row.node)" :focused="focusKey === row.key" :row-key="row.key" @toggle="toggle(row.key)" @archive="archiveRun(row.node, row.job)" />
         </template>
         <p v-if="!rows.length" class="hint tree-empty">
           No devices yet. Declare them in <code>fleet-network.yaml</code> (start from
