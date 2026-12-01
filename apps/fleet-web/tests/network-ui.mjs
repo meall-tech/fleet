@@ -1102,6 +1102,10 @@ try {
   await expect(agentRowByText("Child 0")).toHaveCount(1);
   // Hover the stable label, not the row center: revealing actions can move
   // the center into a different row when the sidebar is scrolled/reflowed.
+  // Selection gives the row persistent keyboard focus styling. Unlike hover,
+  // it survives the action strip reflow and subsequent SSE tree refreshes.
+  await agentRowByText("Child 0").locator('.name').click();
+  await expect(agentRowByText("Child 0")).toHaveClass(/focus/);
   await agentRowByText("Child 0").locator('.name').hover();
   await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();

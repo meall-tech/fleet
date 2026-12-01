@@ -35,3 +35,15 @@ Dedicated verifier must run FLEET_DEVICE_FIXTURE=1 node apps/fleet-web/tests/net
 under the shared resource lock. CSS and runner changes invalidate previous browser
 evidence; unchanged completion/unread unit sources retain their prior evidence.
 No suites executed in this implementation batch. Generated dist retained untouched.
+
+Continuation: synchronized origin/main 8e9d647074ab6fc641fec0ba7d354ce7a6e73dff (ancestry exit 0).
+Preserved generated output in stash and untracked assets; resolved stash application
+against main's generated entrypoint, keeping main assets referenced. npm ci
+--ignore-scripts passed for web/backend under host lock (zero vulnerabilities).
+Archive regression now selects Child 0 and asserts persistent focus before hover,
+so action-strip reflow cannot remove hover and hide the archive button. All archive
+and unread assertions retained. Runner syntax and git diff --check pass.
+Runner hash 0f004ef1a830827fafe5b72f2f494f34c115292974c18e5997d7ce345734a6f1.
+Dedicated verifier must execute the full FLEET_DEVICE_FIXTURE=1 browser invocation;
+prior lifecycle evidence remains historical, not proof for this runner/dependency tree.
+No suite run in implementation continuation. Checkout/dependencies retained.
