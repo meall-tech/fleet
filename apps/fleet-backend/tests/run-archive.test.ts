@@ -3,10 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import type { JobRun, JobRunsDoc } from "../../fleet-sdk/src/jobs.js";
+import { type JobRun, type JobRunsDoc } from "../../fleet-sdk/src/jobs.js";
+import type { TaskId } from "@earendil-works/pi-durable";
 import { DpiClient } from "../../fleet-sdk/src/client.js";
 import { DpiError } from "../../fleet-sdk/src/errors.js";
-import { bootServer, faux, newToken, tempStore, until } from "./helpers.js";
+import type { Store } from "../src/store.js";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { bootServer, delay, faux, newToken, tempStore, until } from "./helpers.js";
 
 async function seededCore() {
   const t = await tempStore();
@@ -194,6 +197,81 @@ test("restoring a run keeps independently archived descendants archived", async 
     assert.ok((await client.session(session.id).agents()).some((a) => a.id === fork.id));
   } finally {
     await server.stop();
+    await t.cleanup();
+  }
+});
+
+test("run archive cascades to every task-owned worker, including siblings and a missing childConversationId", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const session = await store.create({ name: "Cascade", cwd: t.work, model: faux });
+    const { row, h, c } = await store.resolveAgent(session.id, "main");
+    // Resilient read: direct reads race the background runner's commits and can transiently
+    // return an empty snapshot, so retry briefly until the run is visible.
+    const runOf = async (runId: number) => {
+      const end = Date.now() + 10000;
+      while (Date.now() < end) {
+        const run = (await store.runs(row, c, "all")).find((r) => r.id === runId);
+        if (run) return run;
+        await delay(200);
+      }
+      throw Error(`Run ${runId} not readable`);
+    };
+    // Run A: a worker conversation plus a sibling task-owned conversation sharing the run id.
+    const runA = (await store.startJob(row, h, c, { job: "release-check", input: {} })).taskId;
+    // Slow polling: rapid snapshot traffic starves the background runner in this store-level harness.
+    const watch = async (what: string, fn: (runs: JobRun[]) => boolean, timeout = 30000) => {
+      const end = Date.now() + timeout;
+      while (Date.now() < end) {
+        if (fn(await store.runs(row, c, "all"))) return;
+        await delay(500);
+      }
+      throw Error(`Timed out waiting for ${what}`);
+    };
+    await watch("run A reaching an active phase with a worker", (runs) => {
+      const run = runs.find((r) => r.id === runA);
+      return run?.childConversationId !== undefined && (run.status === "running" || run.status === "waiting");
+    });
+    let siblingA = 0;
+    await h.commit(async (tx) => {
+      siblingA = (await tx.createConversation({ ownership: { kind: "task", taskId: runA as TaskId } })).id as number;
+    }, ctx);
+    assert.deepEqual(await store.archiveRun(row, c, runA), { archived: runA });
+    // Idempotent re-archive.
+    assert.deepEqual(await store.archiveRun(row, c, runA), { archived: runA, idempotent: true });
+    const after = await store.agents(row, "all");
+    const childA = (await runOf(runA)).childConversationId;
+    assert.equal(after.find((a) => a.id === childA)?.archived, true, "the recorded child is archived");
+    assert.equal(after.find((a) => a.id === siblingA)?.archived, true, "the sibling task-owned worker is archived too");
+    assert.ok(!(await store.agents(row)).some((a) => a.id === siblingA), "the sibling leaves the active tree");
+    assert.ok(!(await store.runs(row, c)).some((r) => r.id === runA), "the run leaves the active run list");
+    assert.ok((await store.runs(row, c, "archived")).some((r) => r.id === runA), "the archive view lists the run");
+    // Restore: both task-owned workers come back (neither belongs to another archived run).
+    assert.deepEqual(await store.unarchiveRun(row, c, runA), { unarchived: runA });
+    const restored = await store.agents(row, "all");
+    assert.equal(restored.find((a) => a.id === childA)?.archived, undefined, "the child restores with its run");
+    assert.equal(restored.find((a) => a.id === siblingA)?.archived, undefined, "the sibling restores with its run");
+    assert.ok((await store.runs(row, c)).some((r) => r.id === runA));
+
+    // Run B: task-owned workers exist but childConversationId is never recorded.
+    const runB = (await store.startJob(row, h, c, { job: "change-watch", input: { checks: 2, interval_seconds: 2 } })).taskId;
+    await watch("run B appearing", (runs) => runs.some((r) => r.id === runB));
+    assert.equal((await runOf(runB)).childConversationId, undefined, "run B has no recorded child");
+    let workerB = 0;
+    await h.commit(async (tx) => {
+      workerB = (await tx.createConversation({ ownership: { kind: "task", taskId: runB as TaskId } })).id as number;
+    }, ctx);
+    assert.deepEqual(await store.archiveRun(row, c, runB), { archived: runB });
+    assert.equal((await store.agents(row, "all")).find((a) => a.id === workerB)?.archived, true, "the childless-run worker is archived");
+    assert.ok(!(await store.runs(row, c)).some((r) => r.id === runB), "a childless run with hidden workers is hidden from active");
+    assert.ok((await store.runs(row, c, "archived")).some((r) => r.id === runB), "a childless run with hidden workers is returned by archived");
+    // Restore brings the task-owned workers back unless another archived run owns them.
+    assert.deepEqual(await store.unarchiveRun(row, c, runB), { unarchived: runB });
+    assert.equal((await store.agents(row, "all")).find((a) => a.id === workerB)?.archived, undefined, "the childless-run worker restores");
+    assert.ok((await store.runs(row, c)).some((r) => r.id === runB));
+  } finally {
+    await store.close();
     await t.cleanup();
   }
 });

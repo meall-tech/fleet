@@ -1,0 +1,79 @@
+// Run-row phase dots: issue #60 made dots state-dependent (hidden when the run row was
+// expanded or hovered). These tests pin that the production component renders identical
+// phase-dot markup in collapsed and expanded states, without executing a browser:
+// source review of the scoped stylesheet plus a server-side render of the real SFC.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { createServer, type ViteDevServer } from "vite";
+
+// Non-browser harness for client modules that touch browser globals only at load time.
+const element = () => ({
+  setAttribute() {}, getAttribute() { return null; }, appendChild() {}, removeChild() {},
+  insertBefore() {}, style: {}, children: [] as unknown[], firstChild: null, nextSibling: null,
+  parentNode: null, tagName: "div", remove() {}, addEventListener() {},
+});
+(globalThis as Record<string, unknown>).window = {
+  matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+};
+(globalThis as Record<string, unknown>).document = {
+  addEventListener() {}, removeEventListener() {}, hidden: true, querySelector: () => null,
+  querySelectorAll: () => [], documentElement: element(), createElement: element,
+  createElementNS: () => element(), createTextNode: () => ({}), body: element(), head: element(),
+  activeElement: null,
+};
+
+const componentRoot = join(import.meta.dirname ?? ".", "../apps/fleet-web-fe");
+
+const run = {
+  id: 7, status: "running", startedAt: 1, title: "My run",
+  phases: [
+    { id: "p1", label: "Plan", status: "done" },
+    { id: "p2", label: "Build", status: "running" },
+    { id: "p3", label: "Report", status: "failed" },
+  ],
+};
+const baseProps = {
+  target: { deviceId: "d1", sessionId: "s1", agentId: 1, name: "main" },
+  depth: 2, item: run, workers: true, online: true, focused: false, rowKey: "a1/job/7",
+};
+
+async function renderRow(open: boolean) {
+  const root = componentRoot;
+  const server: ViteDevServer = await createServer({
+    configFile: join(root, "vite.config.ts"), root, logLevel: "error",
+    server: { middlewareMode: true }, optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    const mod = (await server.ssrLoadModule("/src/components/SidebarJobs.vue")) as { default: unknown };
+    const { h, createSSRApp } = await import("vue");
+    const { renderToString } = await import("vue/server-renderer");
+    return await renderToString(createSSRApp({ render: () => h(mod.default, { ...baseProps, open }) }));
+  } finally {
+    await server.close();
+  }
+}
+
+const dots = (html: string) => [...html.matchAll(/<i[^>]*role="img"[^>]*>/g)].map((m) => m[0]);
+
+test("run rows keep identical phase dots collapsed and expanded (no runopen/hover CSS hiding)", async () => {
+  const collapsed = dots(await renderRow(false));
+  const expanded = dots(await renderRow(true));
+  assert.equal(collapsed.length, 3, "every phase renders one labelled dot");
+  assert.equal(expanded.length, collapsed.length, "expanding a run row never removes phase dots");
+  assert.deepEqual(expanded, collapsed, "dot classes, titles and aria-labels are state-independent");
+  for (const dot of collapsed) {
+    assert.match(dot, /title="[^"]+"/);
+    assert.match(dot, /aria-label="[^"]+"/);
+  }
+  assert.match(collapsed[1]!, /aria-label="Build: running"/, "dot labels carry phase status");
+});
+
+test("the scoped stylesheet never hides .phase-dots in any row state (source review)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(join(componentRoot, "src/components/SidebarJobs.vue"), "utf8");
+  const style = source.slice(source.indexOf("<style"));
+  assert.doesNotMatch(style, /\.phase-dots[^}]*display:\s*none/, "phase dots are never display: none");
+  assert.match(style, /flex-wrap:\s*wrap/, "expanded rows reflow instead of hiding state information");
+  assert.doesNotMatch(source, /runopen/, "the state-dependent runopen presentation class is gone");
+});
