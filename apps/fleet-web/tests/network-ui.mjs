@@ -253,6 +253,34 @@ try {
   await expect(page.locator(".tree-row.session").filter({ hasText: "UI on B" })).toBeVisible();
   pass("session created on box-b via the dir browser and selected");
 
+  // Selection must not mutate expansion, on desktop or narrow mobile layouts.
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const sessionRow = page.locator('.tree-row.session').filter({ hasText: 'UI on B' });
+    if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+    for (const expanded of ['false', 'true']) {
+      if (await sessionRow.getAttribute('aria-expanded') !== expanded)
+        await sessionRow.locator('.chev').click();
+      await sessionRow.click();
+      await expect(sessionRow).toHaveAttribute('aria-expanded', expanded);
+      if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+      await page.getByRole('tree', { name: 'Devices, sessions and agents' }).focus();
+      await page.keyboard.press('Enter');
+      if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+      await expect(sessionRow).toHaveAttribute('aria-expanded', expanded);
+    }
+    await page.getByRole('tree', { name: 'Devices, sessions and agents' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(sessionRow).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('ArrowRight');
+    await expect(sessionRow).toHaveAttribute('aria-expanded', 'true');
+  }
+  await page.getByLabel('Toggle network', { exact: true }).click();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
+  await page.locator('.tree-row.session').filter({ hasText: 'UI on B' }).click();
+  await page.keyboard.press('Escape');
+  pass("session selection and explicit keyboard expansion on desktop/mobile");
   // Exercise native cards inside the real application shell (only input API is mocked).
   let inputPolls = 0;
   await page.route('**/*operator-inputs**', async route => {
@@ -285,6 +313,7 @@ try {
   expect(inputPolls).toBeGreaterThan(4);
   // Drain delayed polling handlers before removing their interception; otherwise
   // Playwright falls through the request while its fixture still calls fulfill.
+
   await page.unrouteAll({ behavior: 'wait' });
   await page.setViewportSize({width:1600,height:1000});
   pass('native operator cards align and remain stable in actual desktop/mobile application shell');
@@ -371,6 +400,7 @@ try {
   await expectSendPair();
   await label.evaluate((el, text) => { el.textContent = text; }, originalLabel);
   await composer().fill('');
+  await page.getByLabel('Toggle network', { exact: true }).click();
   await page.setViewportSize({ width: 1600, height: 1000 });
   pass('360x460 active toolbar: all five controls fully visible and actionable with long label');
   await page.locator("body").press("Escape");
@@ -495,7 +525,6 @@ try {
   const json = page.getByLabel("App State JSON");
   const current = JSON.parse(await json.inputValue());
   await json.fill(JSON.stringify({ ...current, goal: "From the JSON editor" }, null, 2));
-  await tab("Editor");
   await page.getByRole("button", { name: "Save JSON" }).click();
   await expect(page.locator(".toast")).toContainText("Shared App State saved.");
   await tab("Editor");
@@ -937,6 +966,31 @@ try {
   const grandchild = page.locator('.tree-row.agent').filter({ hasText: 'Recursive grandchild C' });
   await expect(grandchild).toBeVisible({ timeout: 15000 });
   expect(Number(await grandchild.getAttribute('aria-level'))).toBe(Number(await laterChild.getAttribute('aria-level')) + 1);
+  // Selecting branch and leaf agents never changes disclosure state.
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({width, height:1000});
+    if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+    for (const expanded of ['true', 'false']) {
+      if (await laterChild.getAttribute('aria-expanded') !== expanded) await laterChild.locator('.chev').click();
+      await laterChild.locator('.name').click();
+      if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+      await expect(laterChild).toHaveAttribute('aria-expanded', expanded);
+      await page.getByRole('tree', {name:'Devices, sessions and agents'}).focus();
+      await page.keyboard.press('Space');
+      if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+      await expect(laterChild).toHaveAttribute('aria-expanded', expanded);
+    }
+    const selectedBeforeChevron = await page.locator('.tree-row.sel').getAttribute('data-key');
+    await laterChild.locator('.chev').click();
+    await expect(page.locator('.tree-row.sel')).toHaveAttribute('data-key', selectedBeforeChevron);
+    await expect(grandchild.locator('button.chev')).toHaveCount(0);
+    await grandchild.locator('.name').click();
+    if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+    await expect(grandchild).toHaveClass(/sel/);
+    await expect(laterChild).toHaveAttribute('aria-expanded', 'true');
+  }
+  await page.getByLabel('Toggle network', {exact:true}).click();
+  await page.setViewportSize({width:1600,height:1000});
   const nestedJob = page.locator('.sidebar-job').last();
   expect(await nestedJob.getAttribute('aria-level')).toBe(await grandchild.getAttribute('aria-level'));
   await laterChild.locator('button.chev').click();
@@ -1334,6 +1388,7 @@ try {
   pass("narrow viewport: drawer tree, no horizontal overflow");
 
   // Archive the session from the tree.
+  await page.getByLabel('Toggle network', { exact: true }).click();
   await page.setViewportSize({ width: 1600, height: 1000 });
   const session = page.locator(".tree-row.session").filter({ hasText: "Renamed B" });
   await session.hover();

@@ -580,4 +580,5 @@ img[src$="openai.png"] {padding:1.5px}
      not only the separate action group, while retaining the source text. */
   .chat-header .lineage-toolbar .icon-button { min-height: 24px; height: 24px; min-width: 24px; }
   .chat-header .lineage-source { font-size: 8px; line-height: 12px; margin: 2px 4px 0; }
+
 }
