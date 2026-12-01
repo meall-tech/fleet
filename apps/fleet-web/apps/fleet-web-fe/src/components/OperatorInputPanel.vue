@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { OperatorInputRequest } from "@sdk/operator-input";
 import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "../client/operator-input";
 
+import { inputAttention } from "../client/input-attention";
 const props = defineProps<{ deviceId?: string; sessionId?: string; supported: boolean }>();
+import { selected, select } from "../client/store";
+const ownRequests = computed(() => requests.value.filter(r => props.deviceId === selected.value?.deviceId && props.sessionId === selected.value?.sessionId && r.agentId === String(selected.value?.agentId)));
+const otherAgents = computed(() => Object.entries(inputAttention.value).flatMap(([key, ids]) => {
+  const [deviceId, sessionId] = JSON.parse(key) as [string, string];
+  return ids.filter(id => !(deviceId === selected.value?.deviceId && sessionId === selected.value?.sessionId && id === String(selected.value?.agentId))).map(id => ({ key: `${key}:${id}`, deviceId, sessionId, agentId: Number(id) }));
+}));
 const requests = ref<OperatorInputRequest[]>([]);
 const replies = ref<Record<string, string>>({});
 const errors = ref<Record<string, string>>({});
@@ -53,11 +60,11 @@ async function refresh(deviceId: string, sessionId: string) {
     if (!current.signal.aborted && run === generation)
       errors.value = { ...errors.value, _list: error instanceof Error ? error.message : String(error) };
   } finally {
-    if (run === generation) { loading.value = false; initialized = true; controller = undefined; }
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId) { loading.value = false; initialized = true; controller = undefined; }
   }
 }
 watch(
-  () => [props.deviceId, props.sessionId, props.supported] as const,
+  () => [props.deviceId, props.sessionId, props.supported, selected.value?.agentId] as const,
   ([deviceId, sessionId, supported]) => {
     stop();
     errors.value = {};
@@ -80,11 +87,11 @@ async function answer(request: OperatorInputRequest, choice?: string) {
   delete errors.value[request.id];
   try {
     await replyOperatorInput(deviceId, sessionId, request.id, value);
-    if (run === generation) { completed.add(request.id); requests.value = requests.value.filter(item => item.id !== request.id); delete replies.value[request.id]; void refresh(deviceId, sessionId); }
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId) { completed.add(request.id); requests.value = requests.value.filter(item => item.id !== request.id); delete replies.value[request.id]; void refresh(deviceId, sessionId); }
   } catch (error) {
-    if (run === generation)
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId)
       errors.value = { ...errors.value, [request.id]: request.secret ? "Operation failed. Enter the secret again to retry." : error instanceof Error ? error.message : String(error) };
-  } finally { if (run === generation) delete busy.value[request.id]; }
+  } finally { if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId) delete busy.value[request.id]; }
 }
 async function cancel(request: OperatorInputRequest) {
   const deviceId = props.deviceId;
@@ -96,11 +103,11 @@ async function cancel(request: OperatorInputRequest) {
   if (request.secret) delete replies.value[request.id];
   try {
     await cancelOperatorInput(deviceId, sessionId, request.id);
-    if (run === generation) { completed.add(request.id); requests.value = requests.value.filter(item => item.id !== request.id); delete replies.value[request.id]; void refresh(deviceId, sessionId); }
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId) { completed.add(request.id); requests.value = requests.value.filter(item => item.id !== request.id); delete replies.value[request.id]; void refresh(deviceId, sessionId); }
   } catch (error) {
-    if (run === generation)
+    if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId)
       errors.value = { ...errors.value, [request.id]: request.secret ? "Operation failed. Enter the secret again to retry." : error instanceof Error ? error.message : String(error) };
-  } finally { if (run === generation) delete busy.value[request.id]; }
+  } finally { if (run === generation && props.deviceId === deviceId && props.sessionId === sessionId) delete busy.value[request.id]; }
 }
 </script>
 
@@ -109,8 +116,9 @@ async function cancel(request: OperatorInputRequest) {
   <p v-if="deviceId && sessionId && !supported" class="operator-input-unavailable" role="status">
     This core does not advertise operator input support. Update the core to use operator prompts.
   </p>
-  <section v-if="supported && (requests.length || errors._list || loading)" class="operator-inputs" aria-label="Operator input requests">
-    <article v-for="request in requests" :key="request.id" class="operator-input-card">
+  <section v-if="otherAgents.length || (supported && (ownRequests.length || errors._list))" class="operator-inputs" aria-label="Operator input requests">
+    <button v-for="id in otherAgents" :key="id.key" class="input-pill" @click="select(id)">✋ Agent #{{ id.agentId }} needs input</button>
+    <article v-for="request in ownRequests" :key="request.id" class="operator-input-card">
       <header><strong>{{ request.title }}</strong><span>Agent #{{ request.agentId }}</span></header>
       <p>{{ request.prompt }}</p>
       <p v-if="request.secret" class="operator-input-boundary">
@@ -147,6 +155,7 @@ async function cancel(request: OperatorInputRequest) {
 </template>
 
 <style scoped>
+.input-pill { color: #e8be45; border: 1px solid currentColor; border-radius: 999px; padding: 5px 12px; justify-self: start; }
 .operator-input-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .operator-input-unavailable { margin: 10px 20px; color: var(--muted); font-size: 13px; }
 .operator-inputs { display: grid; gap: 10px; padding-block: 12px; border-top: 1px solid var(--line); }

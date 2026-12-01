@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
+import type { JobRun } from "@sdk/jobs";
+import SidebarJobs from "./SidebarJobs.vue";
+import { sidebarRows, type SidebarRow } from "../client/sidebar-rows";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
+import { streamState } from "../client/store";
 import {
   attempt,
   expanded,
@@ -25,6 +29,8 @@ import {
   displayTree,
 } from "../client/store";
 
+import { useInputAttention } from "../client/input-attention";
+useInputAttention();
 const manageOpen = ref(false);
 const managementSection = ref("");
 const managementActions = [
@@ -261,24 +267,21 @@ async function resumeProvisionStatus() {
   await followProvision(lastProvision.value, operatorKey.value);
 }
 
-interface Row {
-  node: TreeNode;
-  depth: number;
-  parent?: string;
-}
-
-const rows = computed(() => {
-  const out: Row[] = [];
-  const walk = (nodes: TreeNode[], depth: number, parent?: string) => {
-    for (const node of nodes) {
-      out.push({ node, depth, parent });
-      if (node.children.length && expanded.value.has(node.key))
-        walk(node.children, depth + 1, node.key);
-    }
-  };
-  walk(displayTree.value, 0);
-  return out;
+const ownerRuns = ref<Record<string, JobRun[]>>({});
+const jobCounts = computed(() => Object.fromEntries(Object.entries(ownerRuns.value).map(([key, runs]) => [key, runs.length])));
+const pollingOwners = computed(() => {
+ const owners: TreeNode[] = [];
+ const walk = (nodes: TreeNode[]) => { for (const node of nodes) { if (node.type === "agent") owners.push(node); walk(node.children); } };
+ walk(displayTree.value); return owners;
 });
+watch(pollingOwners, owners => {
+ const keys = new Set(owners.map(owner => owner.key));
+ for (const key of Object.keys(ownerRuns.value)) if (!keys.has(key)) delete ownerRuns.value[key];
+});
+const hasChildren = (node: TreeNode) => node.children.length > 0 || (jobCounts.value[node.key] ?? 0) > 0;
+
+type Row = SidebarRow;
+const rows = computed(() => sidebarRows(displayTree.value, expanded.value, ownerRuns.value));
 const focusKey = ref<string>();
 const list = ref<HTMLElement>();
 
@@ -298,10 +301,9 @@ function activate(node: TreeNode) {
   focusKey.value = node.key;
   if (node.type === "device") return openDevice(node.device.id);
   if (node.type === "agent")
-    return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id });
+    return select({ deviceId: node.deviceId, sessionId: node.sessionId, agentId: node.agent.id }, false);
   const root = node.session.agents.find((a) => a.kind === "root") ?? node.session.agents[0];
-  toggle(node.key, true);
-  if (root) select({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id });
+  if (root) select({ deviceId: node.deviceId, sessionId: node.session.id, agentId: root.id }, false);
 }
 
 async function action(node: TreeNode, name: string) {
@@ -374,33 +376,45 @@ async function action(node: TreeNode, name: string) {
 }
 
 function move(delta: number) {
-  const i = rows.value.findIndex((r) => r.node.key === focusKey.value);
+  const i = rows.value.findIndex((r) => r.key === focusKey.value);
   const next = rows.value[Math.max(0, Math.min(rows.value.length - 1, (i < 0 ? 0 : i) + delta))];
   if (!next) return;
-  focusKey.value = next.node.key;
+  focusKey.value = next.key;
   void nextTick(() =>
     list.value
-      ?.querySelector(`[data-key="${CSS.escape(next.node.key)}"]`)
+      ?.querySelector(`[data-key="${CSS.escape(next.key)}"]`)
       ?.scrollIntoView({ block: "nearest" }),
   );
 }
 
+watch(focusKey, () => { void nextTick(() => {
+ const row = rows.value.find(r => r.key === focusKey.value);
+ if (!row) return;
+ const element = list.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(row.key)}"]`);
+ if (row.job) element?.querySelector<HTMLElement>('.job-link')?.focus();
+ else list.value?.focus();
+ element?.scrollIntoView({ block: 'nearest' });
+}); });
+
 function focusFirst() {
-  focusKey.value ??= rows.value[0]?.node.key;
+  focusKey.value ??= rows.value[0]?.key;
 }
 
 function keydown(e: KeyboardEvent) {
-  const row = rows.value.find((r) => r.node.key === focusKey.value);
-  if (e.key === "ArrowDown") move(1);
+  const row = rows.value.find((r) => r.key === focusKey.value);
+  if (e.key === "Home") focusKey.value = rows.value[0]?.key;
+  else if (e.key === "End") focusKey.value = rows.value.at(-1)?.key;
+  else if (e.key === "ArrowDown") move(1);
   else if (e.key === "ArrowUp") move(-1);
   else if (e.key === "ArrowRight" && row) {
-    if (!row.node.children.length) return;
+    if (row.job) { if (rows.value[rows.value.indexOf(row) + 1]?.parent === row.key) move(1); e.preventDefault(); return; }
+    if (!hasChildren(row.node)) return;
     if (expanded.value.has(row.node.key)) move(1);
     else toggle(row.node.key, true);
   } else if (e.key === "ArrowLeft" && row) {
-    if (row.node.children.length && expanded.value.has(row.node.key)) toggle(row.node.key, false);
+    if (!row.job && hasChildren(row.node) && expanded.value.has(row.node.key)) toggle(row.node.key, false);
     else if (row.parent) focusKey.value = row.parent;
-  } else if ((e.key === "Enter" || e.key === " ") && row) activate(row.node);
+  } else if ((e.key === "Enter" || e.key === " ") && row) { if (row.job) list.value?.querySelector<HTMLElement>(`[data-key="${CSS.escape(row.key)}"] .job-link`)?.click(); else activate(row.node); }
   else return;
   e.preventDefault();
 }
@@ -412,6 +426,9 @@ function keydown(e: KeyboardEvent) {
     :class="{ open: ui.drawer, collapsed: !layout.tree && !ui.drawer }"
     aria-label="Network"
   >
+      <div style="display:none" aria-hidden="true">
+        <SidebarJobs v-for="owner in pollingOwners" :key="owner.key" :target="{ deviceId: owner.type === 'agent' ? owner.deviceId : '', sessionId: owner.type === 'agent' ? owner.sessionId : '', agentId: owner.type === 'agent' ? owner.agent.id : 0 }" :depth="0" poll-only @runs="ownerRuns[owner.key] = $event" />
+      </div>
     <template v-if="layout.tree || ui.drawer">
       <header class="tree-head">
         <span
@@ -728,10 +745,10 @@ function keydown(e: KeyboardEvent) {
         @keydown="keydown"
         @focus="focusFirst"
       >
-        <TreeRow
-          v-for="row in rows"
-          :key="row.node.key"
+        <template v-for="row in rows" :key="row.key">
+        <TreeRow v-if="!row.job"
           :node="row.node"
+          :has-job-children="!!jobCounts[row.node.key]"
           :depth="row.depth"
           :open="expanded.has(row.node.key)"
           :selected="isSelected(row.node)"
@@ -741,11 +758,16 @@ function keydown(e: KeyboardEvent) {
           @activate="activate(row.node)"
           @action="action(row.node, $event)"
         />
+        <SidebarJobs v-if="row.job && row.node.type === 'agent'" :data-key="row.key" :target="{ deviceId: row.node.deviceId, sessionId: row.node.sessionId, agentId: row.node.agent.id }" :depth="row.depth - 1" :expanded="true" :items="[row.job]" @focusin="focusKey = row.key" />
+        </template>
         <p v-if="!rows.length" class="hint tree-empty">
           No devices yet. Declare them in <code>fleet-network.yaml</code> (start from
           <code>fleet-network.example.yaml</code>), then run
           <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
         </p>
+      </div>
+      <div class="sidebar-connection" role="status">
+        <i :class="{ online: streamState === 'live' }" />{{ streamState === "live" ? "Connected" : "Reconnecting" }}
       </div>
     </template>
     <div v-else class="panel-rail" aria-label="Network (collapsed)">

@@ -466,7 +466,7 @@ watch(
     <OperatorInputPanel
       :device-id="selected?.deviceId"
       :session-id="selected?.sessionId"
-      :supported="!!device?.info?.capabilities?.includes('operator-input')"
+      :supported="device?.status === 'online' && !!device?.info?.capabilities?.includes('operator-input')"
     />
     <Composer>
       <div v-if="!(inspectorExpanded && ui.tab === 'session')" class="mini-usage">

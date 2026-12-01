@@ -1,9 +1,10 @@
+import { disposableProcesses } from "./disposable-processes.mjs";
 // End-to-end check of the web client: a hub plus two faux-provider Fleet backends, driven by a
 // headless browser. Covers the network tree, sessions, streaming, agent features and recovery.
 //   npm run build && node tests/network-ui.mjs        (HEADED=1 to watch)
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -13,9 +14,23 @@ const require = createRequire(import.meta.url);
 const { chromium, expect } = require("@playwright/test");
 const app = resolve(import.meta.dirname, "..");
 const backendDir = resolve(app, "../fleet-backend");
+// The hub serves dist, not Vue sources. Direct invocation must also prepare the
+// current checkout: tracked dist may belong to a different revision.
+for (const [cwd, args] of [[app, ["run", "build"]], [backendDir, ["run", "pack:proactive"]]]) {
+  const prepared = spawnSync("npm", args, { cwd, stdio: "inherit" });
+  if (prepared.error) throw prepared.error;
+  if (prepared.status !== 0) throw new Error(`Browser fixture preparation failed: ${cwd} (${prepared.status})`);
+}
 const tmp = mkdtempSync(join(tmpdir(), "dpi-net-ui-"));
+// Keep real checksum phases observable without mutating browser state.
+const bin = join(tmp, "bin");
+mkdirSync(bin);
+const cksum = spawnSync("which", ["cksum"], { encoding: "utf8" }).stdout.trim();
+writeFileSync(join(bin, "cksum"), `#!/bin/sh\nsleep 8\nexec "${cksum}" "$@"\n`);
+chmodSync(join(bin, "cksum"), 0o755);
 const work = join(tmp, "work");
 mkdirSync(join(work, "project-alpha"), { recursive: true });
+writeFileSync(join(work, "project-alpha", "checksum-fixture.txt"), "real checksum phase fixture\n");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const token = () => randomBytes(24).toString("hex");
 const freePort = () =>
@@ -26,21 +41,7 @@ const freePort = () =>
     });
   });
 const dockerId = `ui-test-${randomBytes(6).toString("hex")}`;
-const children = new Set();
-function run(args, env, cwd) {
-  const child = spawn(process.execPath, ["--import", "tsx", ...args], {
-    cwd,
-    env: { ...process.env, NODE_NO_WARNINGS: "1", ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let log = "";
-  child.stdout.on("data", (d) => (log += d));
-  child.stderr.on("data", (d) => (log += d));
-  children.add(child);
-  child.on("exit", () => children.delete(child));
-  child.log = () => log;
-  return child;
-}
+const {run, children, close} = disposableProcesses(tmp);
 async function waitHttp(url) {
   for (let i = 0; i < 150; i++) {
     try {
@@ -63,6 +64,7 @@ async function backend(name, port, tok) {
       FLEET_PROVIDER: "faux",
       FLEET_START_DIRS: work,
       FLEET_DEVICE_NAME: name,
+      PATH: `${bin}:${process.env.PATH}`,
     },
     backendDir,
   );
@@ -79,6 +81,7 @@ const stop = (child) =>
     child.kill("SIGKILL");
   });
 
+try {
 const tokenA = token(),
   tokenB = token();
 const [portA, portB, hubPort] = [await freePort(), await freePort(), await freePort()];
@@ -157,6 +160,19 @@ const hub = run(
 const base = `http://localhost:${hubPort}`;
 await waitHttp(`${base}/api/network`);
 
+if (process.env.FLEET_DEVICE_FIXTURE === "1") {
+  try {
+    const child = run([resolve(app, "tests/device-ui.mjs")], { FLEET_DISPOSABLE_UI: "1", FLEET_URL: base, FLEET_DEVICE: "box-a" }, app);
+    child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
+    const code = await new Promise(resolve => child.once("close", resolve));
+    if (code !== 0) throw Error(`Device fixture failed: ${code}`);
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  // The device fixture supplements, rather than replaces, the network suite.
+  // Keep the disposable hub alive for unread lifecycle and sidebar assertions.
+}
 const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }), headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 const errors = [];
@@ -197,6 +213,12 @@ try {
   await expect(row("box-a").locator(".dot.on")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(".tree-head .network-device-count")).toContainText("(1 online)");
   pass("config device from fleet-network.yaml is online in the tree");
+  // Fresh isolated network has no selected session.
+  await expect(page.locator(".tree-row.session.sel")).toHaveCount(0);
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Agent" })).toBeDisabled();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Session" })).toBeEnabled();
+  await page.keyboard.press("Escape");
 
   // No device configuration in the UI: box-b is declared in the YAML with a wrong token.
   await expect(page.getByRole("button", { name: "Add device" })).toHaveCount(0);
@@ -223,7 +245,8 @@ try {
   pass("real provisioning provider failure and fresh-operation retry feedback");
 
   // New session on box-b through the directory browser.
-  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await page.locator(".creation-menu button").filter({ hasText: "New Session" }).click();
   await page.getByLabel("Device", { exact: true }).selectOption("box-b");
   await page.getByLabel("Session name").fill("UI on B");
   await page.getByRole("option", { name: "project-alpha" }).click();
@@ -234,14 +257,42 @@ try {
   await expect(page.locator(".tree-row.session").filter({ hasText: "UI on B" })).toBeVisible();
   pass("session created on box-b via the dir browser and selected");
 
+  // Selection must not mutate expansion, on desktop or narrow mobile layouts.
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const sessionRow = page.locator('.tree-row.session').filter({ hasText: 'UI on B' });
+    if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+    for (const expanded of ['false', 'true']) {
+      if (await sessionRow.getAttribute('aria-expanded') !== expanded)
+        await sessionRow.locator('.chev').click();
+      await sessionRow.click();
+      await expect(sessionRow).toHaveAttribute('aria-expanded', expanded);
+      if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+      await page.getByRole('tree', { name: 'Devices, sessions and agents' }).focus();
+      await page.keyboard.press('Enter');
+      if (width < 760) await page.getByLabel('Toggle network', { exact: true }).click();
+      await expect(sessionRow).toHaveAttribute('aria-expanded', expanded);
+    }
+    await page.getByRole('tree', { name: 'Devices, sessions and agents' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(sessionRow).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('ArrowRight');
+    await expect(sessionRow).toHaveAttribute('aria-expanded', 'true');
+  }
+  await page.getByLabel('Toggle network', { exact: true }).click();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
+  await page.locator('.tree-row.session').filter({ hasText: 'UI on B' }).click();
+  await page.keyboard.press('Escape');
+  pass("session selection and explicit keyboard expansion on desktop/mobile");
   // Exercise native cards inside the real application shell (only input API is mocked).
   let inputPolls = 0;
   await page.route('**/*operator-inputs**', async route => {
     inputPolls++;
     await sleep(inputPolls % 2 ? 150 : 700);
     await route.fulfill({json: [
-      {id:'shell-text',state:'pending',agentId:1,title:'Shell request',prompt:'Long prompt '.repeat(80)},
-      {id:'shell-choice',state:'pending',agentId:1,title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
+      {id:'shell-text',state:'pending',agentId:'1',title:'Shell request',prompt:'Long prompt '.repeat(80)},
+      {id:'shell-choice',state:'pending',agentId:'1',title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
     ]});
   });
   await page.locator('.operator-input-card').first().waitFor({timeout:15000});
@@ -264,7 +315,10 @@ try {
     await page.screenshot({path:`test-results/operator-input/shell-${width}.png`,fullPage:true});
   }
   expect(inputPolls).toBeGreaterThan(4);
-  await page.unroute('**/*operator-inputs**');
+  // Drain delayed polling handlers before removing their interception; otherwise
+  // Playwright falls through the request while its fixture still calls fulfill.
+
+  await page.unrouteAll({ behavior: 'wait' });
   await page.setViewportSize({width:1600,height:1000});
   pass('native operator cards align and remain stable in actual desktop/mobile application shell');
 
@@ -276,7 +330,7 @@ try {
   for (const key of ["Home", "ArrowRight", "End", "ArrowLeft"]) {
     await page.keyboard.press(key);
     await expect(page.locator('[role="tab"]:focus')).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+    await expect(selectedTab.locator('..').locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
   }
   await tab("Proactive Ops");
   expect(await page.getByRole("tab").count()).toBeGreaterThanOrEqual(24);
@@ -293,6 +347,51 @@ try {
   await expect(chat().locator(".markdown").filter({ hasText: "OPS_DESK_CHAT_TEST" })).toBeVisible({ timeout: 15000 });
   await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
   pass("Ops Desk opens a normal sidebar agent and streams in the main chat");
+  // Complete a real reply while another conversation is selected; never inject store state.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
+    const ops = page.locator(".tree-row.agent").filter({ hasText: "Proactive Ops Desk" });
+    await ops.click();
+    await send(`unread lifecycle ${width}`);
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
+    await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
+    const badge = ops.getByRole("img", { name: "Unread completed reply", exact: true });
+    await expect(badge).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(".tree-row.agent").filter({ hasText: "main" }).first().getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
+    await page.waitForTimeout(1200);
+    await expect(badge).toBeVisible();
+    // Pending operator input suppresses an existing unread completion without
+    // consuming it. Exercise the real polling/row rendering on both viewports.
+    const opsKey = await ops.getAttribute("data-key");
+    const [, , opsSession, , opsAgent] = opsKey.split("/");
+    await page.route("**/operator-inputs**", route => {
+      const url = decodeURIComponent(route.request().url());
+      return route.fulfill({ json: url.includes(`/sessions/${opsSession}/`)
+        ? [{ id: "unread-attention", agentId: opsAgent, title: "Reply required", prompt: "Continue?", state: "pending" }] : [] });
+    });
+    await expect(ops).toHaveClass(/needsInput/);
+    await expect(badge).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+    await expect(ops).not.toHaveClass(/needsInput/);
+    await expect(badge).toBeVisible();
+    await ops.click();
+    await expect(badge).toHaveCount(0);
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
+    await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
+    await expect(badge).toHaveCount(0);
+  }
+  if (await page.locator(".network-sidebar.open").count()) await page.getByRole("button", { name: "Toggle network" }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Closing the mobile drawer also collapses the desktop sidebar. Restore it
+  // before asserting rendered working indicators (attached rows can be hidden).
+  if (await page.locator(".network-sidebar.collapsed").count()) {
+    await page.getByRole("button", { name: "Toggle network" }).click();
+  }
+  await expect(page.locator(".tree-row.agent.sel")).toBeVisible();
+  pass("desktop/mobile unread completion persists on correct agent and clears on view");
+
   await tab("Session");
 
   await send("hello there");
@@ -309,6 +408,11 @@ try {
   await send("!sleep 6");
   const interrupt = page.getByRole("button", { name: "Abort", exact: true });
   await expect(interrupt).toBeEnabled({ timeout: 10000 });
+  const workingRow = page.locator(".tree-row.agent.sel");
+  // Working remains visible even when row actions are exposed by hover/focus.
+  await workingRow.hover();
+  await expect(workingRow.locator('[title="Working"]')).toBeVisible();
+  await expect(workingRow.getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
   await send("queued one");
   await expect(page.locator(".queue")).toContainText("Queued: queued one");
   await page
@@ -350,10 +454,11 @@ try {
   await expectSendPair();
   await label.evaluate((el, text) => { el.textContent = text; }, originalLabel);
   await composer().fill('');
+  await page.getByLabel('Toggle network', { exact: true }).click();
   await page.setViewportSize({ width: 1600, height: 1000 });
   pass('360x460 active toolbar: all five controls fully visible and actionable with long label');
   await page.locator("body").press("Escape");
-  await expect(interrupt).toBeDisabled({ timeout: 15000 });
+  await expect(interrupt).toHaveCount(0, { timeout: 15000 });
   pass("Escape interrupts foreground work");
 
   // Fork at the first assistant entry with a name.
@@ -465,16 +570,20 @@ try {
 
   // App State: live controls and the JSON editor with its revision guard.
   await tab("State");
+  await tab("Editor");
   await page.getByRole("button", { name: "Increment /counter", exact: true }).click();
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
   ).toHaveValue("1");
+  await tab("Raw JSON");
   const json = page.getByLabel("App State JSON");
   const current = JSON.parse(await json.inputValue());
   await json.fill(JSON.stringify({ ...current, goal: "From the JSON editor" }, null, 2));
   await page.getByRole("button", { name: "Save JSON" }).click();
   await expect(page.locator(".toast")).toContainText("Shared App State saved.");
+  await tab("Editor");
   await expect(page.getByLabel("Value of /goal")).toHaveValue("From the JSON editor");
+  await tab("Raw JSON");
   await json.fill(JSON.stringify({ ...current, goal: "stale edit" }, null, 2));
   await fetch(`${base}/api/devices/box-b/v1/sessions/Renamed B/agents/main/state`, {
     method: "POST",
@@ -483,6 +592,7 @@ try {
   });
   await expect(page.getByText("State changed elsewhere")).toBeVisible();
   await page.getByRole("button", { name: "Load latest" }).click();
+  await tab("Editor");
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
   ).toHaveValue("2");
@@ -497,11 +607,30 @@ try {
   await expect(snapshot).toContainText("Completed", { timeout: 20000 });
   await expect(snapshot.locator(".job-stepper .ph-done")).toHaveCount(4);
   await expect(snapshot.locator(".job-steps code").filter({ hasText: "git status --short" })).toHaveCount(1);
+  const sidebarSnapshot = page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).first();
+  await expect(sidebarSnapshot).toBeVisible({ timeout: 15000 });
+  await expect(sidebarSnapshot.locator('[role="img"]')).toHaveCount(4);
+  await expect(sidebarSnapshot.locator(".job-stop")).toHaveCount(0);
+  await expect(sidebarSnapshot).toHaveAttribute("role", "treeitem");
+  await sidebarSnapshot.locator(".job-link").focus();
+  await page.keyboard.press("Enter");
+  await expect(snapshot).toBeInViewport();
   await page.getByRole("button", { name: "Run Change watch" }).click();
   const watching = chat().locator(".job-run").filter({ hasText: "Change watch" }).first();
-  await expect(watching.locator(".job-stepper .ph-running, .job-stepper .ph-waiting")).toContainText("Watch", { timeout: 15000 });
-  await expect(page.locator(".task-row").filter({ hasText: "Change watch #1" })).toBeVisible();
-  await watching.getByRole("button", { name: "Stop" }).click();
+  const sidebarWatch = page.locator(".sidebar-job").filter({ hasText: "Change watch" }).first();
+  const runningDot = sidebarWatch.locator("i.running").first();
+  await expect(runningDot).toBeVisible({ timeout: 15000 });
+  expect(await runningDot.evaluate(el => {
+    const s = getComputedStyle(el);
+    return [s.backgroundColor, s.animationName, s.animationDuration, s.animationTimingFunction];
+  })).toEqual(["rgb(0, 216, 127)", "dpi-pulse", "1.1s", "ease-in-out"]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(runningDot).toBeVisible();
+  expect(await runningDot.evaluate(el => getComputedStyle(el).animationName)).toBe("none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect(await sidebarWatch.locator(".job-link").evaluate(el => getComputedStyle(el).fontSize)).toBe("15px");
+  expect((await sidebarWatch.boundingBox()).height).toBe(34);
+  await sidebarWatch.getByRole("button", { name: "Stop Change watch", exact: true }).click();
   await expect(watching).toContainText("Stopped", { timeout: 15000 });
   await page.getByRole("button", { name: "Run Release check" }).click();
   const release = chat().locator(".job-run").filter({ hasText: "Release check" }).first();
@@ -527,7 +656,199 @@ try {
       .filter({ hasText: /#\d+/ })
       .first(),
   ).toBeVisible({ timeout: 10000 });
+  // A transcript can arrive much later than the sidebar. Navigation must not expire.
+  const revealRow = page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).first();
+  await expect(revealRow).toBeVisible();
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    window.__originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...args) {
+      if (this.dataset.jobRun) window.__revealedRuns.push(this.dataset.jobRun);
+      return window.__originalScrollIntoView.apply(this, args);
+    };
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.waitForTimeout(7100);
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  // Reconnect/render delays beyond ten seconds must still reveal the card.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.waitForTimeout(10400);
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  // A newer job selection supersedes an outstanding reveal of another run.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  const releaseRow = page.locator(".sidebar-job").filter({ hasText: "Release check" }).first();
+  await releaseRow.locator(".job-link").click();
+  const releaseId = await release.getAttribute("data-delayed-run");
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(0);
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => window.__revealedRuns)).toEqual([releaseId]);
+  const jobLinks = page.locator('[role="tree"] .job-link');
+  await jobLinks.first().focus();
+  await page.keyboard.press("ArrowLeft");
+  const ownerRow = page.locator('.tree-row.focus');
+  await expect(ownerRow).toHaveCount(1);
+  const ownerKey = await ownerRow.getAttribute('data-key');
+  await page.keyboard.press("ArrowLeft");
+  await expect(ownerRow).toHaveAttribute('aria-expanded', 'false');
+  await expect(revealRow).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(ownerRow).toHaveAttribute('aria-expanded', 'true');
+  await expect(revealRow).toBeVisible();
+  const visibleRows = await page.locator('[role="tree"] .tree-row, [role="tree"] .sidebar-job').count();
+  for (let i = 0; i < visibleRows && !await jobLinks.first().evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(jobLinks.first()).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator('.tree-row.focus')).toHaveAttribute('data-key', ownerKey);
+  // Navigate to another device/session while a reveal is pending, then
+  // immediately choose the original job. The newest owner must win.
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await page.locator(".creation-menu button").filter({ hasText: "New Session" }).click();
+  await page.getByLabel("Device", { exact: true }).selectOption("box-a");
+  await page.getByLabel("Session name").fill("Job navigation A");
+  await page.getByRole("button", { name: "Create session", exact: true }).click();
+  await expect(page.locator(".device-chip")).toHaveText("box-a");
+  await revealRow.locator(".job-link").click();
+  await expect(page.locator(".device-chip")).toHaveText("box-b");
+  await expect.poll(() => page.evaluate(() => window.__revealedRuns.length)).toBeGreaterThan(1);
+  // Unmounting the sidebar must cancel an outstanding reveal, even if the
+  // same run card becomes available after the sidebar is mounted again.
+  await page.evaluate(() => {
+    window.__revealedRuns = [];
+    document.querySelectorAll("[data-job-run]").forEach(el => {
+      el.dataset.delayedRun = el.dataset.jobRun;
+      delete el.dataset.jobRun;
+    });
+  });
+  await revealRow.locator(".job-link").click();
+  await page.getByRole("button", { name: "Collapse network" }).click();
+  await page.getByRole("button", { name: "Expand network" }).click();
+  await page.evaluate(() => document.querySelectorAll("[data-delayed-run]").forEach(el => {
+    el.dataset.jobRun = el.dataset.delayedRun;
+    delete el.dataset.delayedRun;
+  }));
+  await page.waitForTimeout(350);
+  expect(await page.evaluate(() => window.__revealedRuns)).toEqual([]);
+  await page.evaluate(() => { Element.prototype.scrollIntoView = window.__originalScrollIntoView; });
   pass("durable jobs: run cards with phases and steps, stop, approval across reload, agent run, task tree, stop all");
+
+  // Archived view retains job history and navigation without restoring its owner.
+  const archivedJobOwner = page.locator(".tree-row.agent.sel");
+  const archivedJobKey = await archivedJobOwner.getAttribute("data-key");
+  await archivedJobOwner.hover();
+  await archivedJobOwner.getByRole("button", { name: /Archive agent/ }).click();
+  await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  const archivedJobRow = page.locator(`.tree-row[data-key="${archivedJobKey}"]`);
+  await expect(archivedJobRow).toBeVisible();
+  await expect(revealRow).toBeVisible({ timeout: 15000 });
+  // Reload removes the cached transcript so archived navigation also covers
+  // the fresh-snapshot initial-scroll versus historical-card reveal race.
+  await page.reload();
+  // Archived is a transient sidebar filter, not a persisted preference. Restore
+  // it after reload before asserting cold-snapshot archived navigation.
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await expect(archivedJobRow).toBeVisible();
+  // Expansion is transient too: a cold archived owner is not auto-selected,
+  // so its persisted job history remains behind the collapsed owner row.
+  if (await archivedJobRow.getAttribute('aria-expanded') !== 'true') {
+    await archivedJobRow.locator('button.chev').click();
+  }
+  await expect(archivedJobRow).toHaveAttribute('aria-expanded', 'true');
+  await expect(revealRow).toBeVisible({ timeout: 15000 });
+  await revealRow.locator(".job-link").click();
+  // The sidebar is newest-first; resolve the clicked run rather than assuming
+  // it is the first agent-started transcript card.
+  const revealedRun = await revealRow.locator(".job-link").getAttribute("data-run-id");
+  await expect(chat().locator(`[data-job-run="${revealedRun}"]`)).toBeInViewport({ timeout: 15000 });
+  await expect(archivedJobRow).toHaveClass(/sel/);
+  await archivedJobRow.hover();
+  await archivedJobRow.getByRole("button", { name: /Unarchive agent/ }).click();
+  await page.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(archivedJobRow).toBeVisible();
+  pass("archived job owner: history navigation without unarchiving");
+
+  // Controlled network fixtures exercise actual private form rendering and draft isolation.
+  const inputs = [
+    { id: "ui-first", agentId: "1", title: "First private request", prompt: "First private prompt", state: "pending" },
+    { id: "ui-second", agentId: "1", title: "Second private request", prompt: "Second private prompt", state: "pending", secret: true },
+    { id: "ui-other", agentId: "999", title: "Hidden private request", prompt: "Never render this prompt", state: "pending" },
+  ];
+  let privateOwnerUrl;
+  let inputOffline = false;
+  await page.route("**/operator-inputs**", async route => {
+    if (inputOffline) { await route.abort(); return; }
+    const url = decodeURIComponent(route.request().url());
+    if (!privateOwnerUrl && url.includes("/devices/box-b/")) privateOwnerUrl = url.split("/operator-inputs")[0];
+    if (url.split("/operator-inputs")[0] !== privateOwnerUrl) {
+      await route.fulfill({ json: [{ id: "foreign-private", agentId: "1", title: "Foreign private request", prompt: "Never render foreign session prompt", state: "pending" }] });
+      return;
+    }
+    const id = /operator-inputs\/([^/]+)\/(?:reply|cancel)/.exec(url)?.[1];
+    if (id) {
+      inputs.splice(inputs.findIndex(r => r.id === id), 1);
+      await route.fulfill({ json: { ok: true } });
+    } else await route.fulfill({ json: inputs });
+  });
+  await page.reload();
+  const cards = page.locator(".operator-input-card");
+  await expect(cards).toHaveCount(2, { timeout: 15000 });
+  await expect(page.getByText("Never render foreign session prompt", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Never render this prompt", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible();
+  inputOffline = true;
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toHaveCount(0, { timeout: 15000 });
+  inputOffline = false;
+  await expect(page.locator(".input-pill").filter({ hasText: "999" })).toBeVisible({ timeout: 15000 });
+  await cards.nth(0).getByRole("textbox").fill("first answer");
+  await cards.nth(1).getByLabel("Secret reply", { exact: true }).fill("second draft");
+  await stop(b);
+  await expect(row("box-b").locator(".dot.off")).toBeVisible({ timeout: 20000 });
+  await expect(cards).toHaveCount(0);
+  b = await backend("box-b", portB, tokenB);
+  await expect(row("box-b").locator(".dot.on")).toBeVisible({ timeout: 40000 });
+  await expect(cards).toHaveCount(2, { timeout: 15000 });
+  await expect(cards.nth(1).getByLabel("Secret reply", { exact: true })).toHaveValue("");
+  await cards.nth(0).getByRole("textbox").fill("first answer");
+  await cards.nth(1).getByLabel("Secret reply", { exact: true }).fill("second draft");
+  await cards.nth(0).getByRole("button", { name: "Send reply" }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.getByLabel("Secret reply", { exact: true })).toHaveValue("second draft");
+  await cards.getByRole("button", { name: "Cancel request" }).click();
+  await expect(cards).toHaveCount(0);
+  await page.unrouteAll({ behavior: "wait" });
+  pass("operator input: private ownership, attention pill, independent secret draft, reply and cancel resolution (network fixtures)");
 
   // Context bar: the auto-compaction marker moves with the keyboard and the session keeps it.
   await tab("Session");
@@ -596,16 +917,23 @@ try {
   await expect(page.getByRole("tab", { name: "Storage" })).toHaveCount(0);
   pass("usage table, no storage tab");
 
-  // New agent in the same session.
-  await page.getByRole("button", { name: "New agent", exact: true }).click();
-  await expect(page.getByText("A conversation with continuity.")).toBeVisible();
+  // Every creation must finish and select a distinct agent before the next click.
+  const createHeaderAgent = async () => {
+    const selected = page.locator(".tree-row.agent.sel");
+    const previous = await selected.getAttribute("data-key");
+    await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+    const action = page.locator(".creation-menu button").filter({ hasText: "New Agent" });
+    await expect(action).toBeEnabled();
+    await action.click();
+    await expect(page.locator(".creation-menu")).toHaveCount(0);
+    await expect(selected).not.toHaveAttribute("data-key", previous);
+    await expect(page.getByText("A conversation with continuity.")).toBeVisible();
+  };
+  await createHeaderAgent();
   pass("new agent in the session");
 
   // Real API-created siblings stress the tree rather than synthetic DOM clones.
-  for (let i = 0; i < 20; i++) {
-    await page.getByRole("button", { name: "New agent", exact: true }).click();
-    await expect(page.getByText("A conversation with continuity.")).toBeVisible();
-  }
+  for (let i = 0; i < 20; i++) await createHeaderAgent();
   expect(await page.locator(".tree-row.agent").count()).toBeGreaterThanOrEqual(20);
   pass("twenty real sibling agents preserve selection and tree rendering");
 
@@ -620,10 +948,179 @@ try {
     await expect(chat().locator(".entry.pi-assistant").last()).toContainText("Tool finished", { timeout: 15000 });
   }
   pass("twelve real task-owned subagents with long labels");
+  // A real owner with twelve subagents also owns a durable job.
+  const mixedOwner = page.locator(`.tree-row.agent[data-key="${await page.locator(".tree-row.agent.sel").getAttribute("data-key")}"]`);
+  const mixedOwnerKey = await mixedOwner.getAttribute("data-key");
+  await send("job: workspace-snapshot");
+  await expect(chat().locator(".job-run").first()).toContainText("Completed", { timeout: 30000 });
+  await expect(mixedOwner).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(() => page.locator(".sidebar-job").count()).toBeGreaterThan(5);
+  const mixedJobCount = await page.locator(".sidebar-job").count();
+  // Actual creation order: twelve children, their owner's job, then a new child.
+  const earlierChildren = await page.locator('.tree-row.agent').evaluateAll(rows => rows.filter(r => r.textContent.includes('long nested label')).map(r => r.dataset.key));
+  const interleavedJobKey = await page.locator('.sidebar-job').last().getAttribute('data-key');
+  await send('delegate: Chronological child after owner job');
+  await expect(chat().locator('.entry.pi-assistant').last()).toContainText('Tool finished', { timeout: 15000 });
+  const laterChild = page.locator('.tree-row.agent').filter({ hasText: 'Chronological child after owner job' });
+  await expect(laterChild).toBeVisible();
+  const laterKey = await laterChild.getAttribute('data-key');
+  const orderedKeys = await page.locator('.tree-row.agent, .sidebar-job').evaluateAll(rows => rows.map(r => r.dataset.key));
+  expect(earlierChildren).toHaveLength(12);
+  for (const key of earlierChildren) expect(orderedKeys.indexOf(key)).toBeLessThan(orderedKeys.indexOf(interleavedJobKey));
+  expect(orderedKeys.indexOf(interleavedJobKey)).toBeLessThan(orderedKeys.indexOf(laterKey));
+
+  const metrics = await page.evaluate(() => {
+    const agent = [...document.querySelectorAll('.tree-row.agent')].find(row => row.textContent.includes('Chronological child after owner job'));
+    const job = [...document.querySelectorAll('.sidebar-job')].at(-1);
+    return [agent, job].map(row => {
+      const icon = row.querySelector('svg');
+      const label = row.querySelector('.name, .job-link>span');
+      const style = getComputedStyle(label);
+      return { height: row.getBoundingClientRect().height,
+        level: row.getAttribute('aria-level'),
+        iconX: icon.getBoundingClientRect().x,
+        iconWidth: icon.getBoundingClientRect().width,
+        iconHeight: icon.getBoundingClientRect().height,
+        labelX: label.getBoundingClientRect().x,
+        fontSize: style.fontSize, fontFamily: style.fontFamily,
+        fontWeight: style.fontWeight, lineHeight: style.lineHeight };
+    });
+  });
+  expect(metrics[0]).toEqual(metrics[1]);
+
+  await page.locator(".sidebar-job").filter({ hasText: "Workspace snapshot" }).last().locator(".job-link").click();
+  await expect(page.locator(".tree-row.agent.sel")).toHaveAttribute("data-key", mixedOwnerKey);
+  for (const ancestor of [mixedOwner, page.locator(".tree-row.session").filter({ hasText: "Renamed B" }), page.locator('.tree-row.device[data-key="box-b"]')]) {
+    await ancestor.locator("button.chev").click();
+    await expect(page.locator(".sidebar-job")).toHaveCount(ancestor === mixedOwner ? mixedJobCount - 1 : 0);
+    await ancestor.locator("button.chev").click();
+    await expect(page.locator(".sidebar-job")).toHaveCount(mixedJobCount);
+  }
+  pass("mixed subagent/job owner collapse and job navigation");
+  // Recursive ownership: A(J1, B(J2, C), J3), never a session-flat list.
+  await laterChild.locator('.name').click();
+  await expect(laterChild).toHaveClass(/sel/);
+  await expect(chat()).toContainText('Chronological child after owner job');
+  await page.waitForTimeout(500);
+  await send('job: workspace-snapshot');
+  await expect(chat().locator('.job-run').first()).toContainText('Completed', { timeout: 30000 });
+  await expect(chat().locator('.entry.pi-assistant').filter({ hasText: 'Tool finished' }).last()).toContainText('Tool finished', { timeout: 15000 });
+  await page.waitForTimeout(500);
+  // Test-only transport fixture: task children intentionally cannot delegate.
+  // Transform network SSE snapshots, leaving production restrictions intact.
+  const nestedOwnerId = Number((await laterChild.getAttribute('data-key')).split('/').at(-1));
+  await page.evaluate((ownerId) => {
+    const parse = JSON.parse;
+    window.restoreRecursiveFixture = () => { JSON.parse = parse; };
+    JSON.parse = function (...args) {
+      const value = parse.apply(this, args);
+      const visit = (node) => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node.agents)) {
+          const owner = node.agents.find(agent => agent.id === ownerId);
+          if (owner && !node.agents.some(agent => agent.id === 999999))
+            node.agents.push({ ...owner, id: 999999, name: 'Recursive grandchild C', ownerAgentId: owner.id, parentId: undefined, createdAt: Date.now() });
+        }
+        for (const child of Object.values(node)) if (child && typeof child === 'object') visit(child);
+      };
+      visit(value);
+      return value;
+    };
+  }, nestedOwnerId);
+  await page.getByRole('button', { name: 'Rename agent', exact: true }).click();
+  await page.getByLabel('Agent name', { exact: true }).fill('Chronological child after owner job B');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  if (await laterChild.getAttribute('aria-expanded') !== 'true') await laterChild.locator('button.chev').click();
+  const grandchild = page.locator('.tree-row.agent').filter({ hasText: 'Recursive grandchild C' });
+  await expect(grandchild).toBeVisible({ timeout: 15000 });
+  expect(Number(await grandchild.getAttribute('aria-level'))).toBe(Number(await laterChild.getAttribute('aria-level')) + 1);
+  // Selecting branch and leaf agents never changes disclosure state.
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({width, height:1000});
+    if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+    for (const expanded of ['true', 'false']) {
+      if (await laterChild.getAttribute('aria-expanded') !== expanded) await laterChild.locator('.chev').click();
+      await laterChild.locator('.name').click();
+      if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+      await expect(laterChild).toHaveAttribute('aria-expanded', expanded);
+      await page.getByRole('tree', {name:'Devices, sessions and agents'}).focus();
+      await page.keyboard.press('Space');
+      if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+      await expect(laterChild).toHaveAttribute('aria-expanded', expanded);
+    }
+    const selectedBeforeChevron = await page.locator('.tree-row.sel').getAttribute('data-key');
+    await laterChild.locator('.chev').click();
+    await expect(page.locator('.tree-row.sel')).toHaveAttribute('data-key', selectedBeforeChevron);
+    await expect(grandchild.locator('button.chev')).toHaveCount(0);
+    await grandchild.locator('.name').click();
+    if (width < 760) await page.getByLabel('Toggle network', {exact:true}).click();
+    await expect(grandchild).toHaveClass(/sel/);
+    await expect(laterChild).toHaveAttribute('aria-expanded', 'true');
+  }
+  await page.getByLabel('Toggle network', {exact:true}).click();
+  await page.setViewportSize({width:1600,height:1000});
+  const nestedJob = page.locator('.sidebar-job').last();
+  expect(await nestedJob.getAttribute('aria-level')).toBe(await grandchild.getAttribute('aria-level'));
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeHidden();
+  await expect(page.locator('.sidebar-job')).toHaveCount(mixedJobCount);
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeVisible();
+  await mixedOwner.locator('.name').click();
+  await send('job: workspace-snapshot');
+  await expect(chat().locator('.job-run').last()).toContainText('Completed', { timeout: 30000 });
+  await expect(page.locator('.sidebar-job')).toHaveCount(mixedJobCount + 2);
+  const recursiveKeys = await page.locator('.tree-row.agent, .sidebar-job').evaluateAll(rows => rows.map(row => row.dataset.key));
+  const bKey = await laterChild.getAttribute('data-key');
+  const cKey = await grandchild.getAttribute('data-key');
+  const jobKeys = await page.locator('.sidebar-job').evaluateAll(rows => rows.map(row => row.dataset.key));
+  const j2Key = jobKeys[jobKeys.length - 2];
+  const j3Key = jobKeys[jobKeys.length - 1];
+  expect(recursiveKeys.indexOf(interleavedJobKey)).toBeLessThan(recursiveKeys.indexOf(bKey));
+  expect(recursiveKeys.indexOf(bKey)).toBeLessThan(recursiveKeys.indexOf(j2Key));
+  expect(recursiveKeys.indexOf(j2Key)).toBeLessThan(recursiveKeys.indexOf(cKey));
+  expect(recursiveKeys.indexOf(cKey)).toBeLessThan(recursiveKeys.indexOf(j3Key));
+  await laterChild.click();
+  await page.keyboard.press('ArrowLeft');
+  await expect(grandchild).toBeHidden();
+  await page.keyboard.press('ArrowRight');
+  await expect(grandchild).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.sidebar-job').filter({ has: page.locator(':focus') })).toHaveAttribute('data-key', j2Key);
+  await page.keyboard.press('ArrowLeft');
+  await expect(laterChild).toHaveClass(/focus/);
+  await page.screenshot({ path: '/tmp/issue33-recursive.png' });
+  await laterChild.locator('button.chev').click();
+  await expect(grandchild).toBeHidden();
+  await page.screenshot({ path: '/tmp/issue33-recursive-collapsed.png' });
+  await laterChild.locator('button.chev').click();
+  pass('recursive owner nesting, nested metrics and independent collapse');
+
+  await laterChild.click();
+  await send('job: change-watch');
+  const nestedWatch = page.locator(`.sidebar-job[data-key^="${bKey}/job/"]`).filter({ hasText: 'Change watch' }).last();
+  await expect(nestedWatch).toBeVisible({ timeout: 15000 });
+  expect(await nestedWatch.getAttribute('data-key')).toContain(`${bKey}/job/`);
+  await nestedWatch.locator('.job-link').click();
+  await expect(page.locator('.tree-row.agent.sel')).toHaveAttribute('data-key', bKey);
+  await nestedWatch.getByRole('button', { name: 'Stop Change watch', exact: true }).click();
+  await expect(chat().locator('.job-run').filter({ hasText: 'Change watch' }).last()).toContainText('Stopped', { timeout: 15000 });
+  await page.evaluate(() => window.restoreRecursiveFixture());
 
   // Agent archive: abort-then-archive a subagent, cascade counts, archived-only view, unarchive.
-  const agentRowByText = (text) => page.locator(".tree-row.agent").filter({ hasText: text }).first();
-  await agentRowByText("Child 0").hover();
+  // Match the agent label, not aggregate row text (owner summaries include child names).
+  const agentRowByText = (text) => page.locator(".tree-row.agent").filter({
+    has: page.locator(".name").filter({ hasText: text }),
+  });
+  const beforeArchivedInput = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
+  await expect(agentRowByText("Child 0")).toHaveCount(1);
+  // Hover the stable label, not the row center: revealing actions can move
+  // the center into a different row when the sidebar is scrolled/reflowed.
+  // Selection gives the row persistent keyboard focus styling. Unlike hover,
+  // it survives the action strip reflow and subsequent SSE tree refreshes.
+  await agentRowByText("Child 0").locator('.name').click();
+  await expect(agentRowByText("Child 0")).toHaveClass(/focus/);
+  await agentRowByText("Child 0").locator('.name').hover();
   await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
   await expect(agentRowByText("Child 0")).toHaveCount(0, { timeout: 10000 });
@@ -631,10 +1128,23 @@ try {
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   const archivedRow = agentRowByText("Child 0");
   await expect(archivedRow).toBeVisible({ timeout: 10000 });
+  const archivedKey = await archivedRow.getAttribute("data-key");
+  const [, , archivedSession, , archivedAgent] = archivedKey.split("/");
+  await page.route("**/operator-inputs**", route => route.fulfill({ json:
+    decodeURIComponent(route.request().url()).includes(`/sessions/${archivedSession}/`)
+      ? [{ id: "archived-input", agentId: archivedAgent, title: "Archived owner request", prompt: "Archived owner prompt", state: "pending" }] : []
+  }));
+  await expect(page.locator(".input-pill").filter({ hasText: `#${archivedAgent} needs input` })).toBeVisible({ timeout: 15000 });
+  await page.locator(".input-pill").filter({ hasText: `#${archivedAgent} needs input` }).click();
+  await expect(page.locator(".operator-input-card")).toContainText("Archived owner prompt", { timeout: 15000 });
+  await expect(archivedRow).toHaveClass(/sel/);
+  await page.unrouteAll({ behavior: "wait" });
+  pass("archived input owner: attention navigates to archived owner without unarchiving");
   await archivedRow.hover();
   await archivedRow.getByRole("button", { name: /Unarchive agent/ }).click();
   await page.getByRole("button", { name: "Active", exact: true }).click();
   await expect(agentRowByText("Child 0")).toBeVisible({ timeout: 10000 });
+  await page.locator(`.tree-row[data-key="${beforeArchivedInput}"]`).click();
   pass("agent archive: hide, archived-only view, unarchive with history intact");
 
   // Reload: selection and fold state come back from the hub's ui_state.
@@ -669,6 +1179,10 @@ try {
   await stop(b);
   await expect(row("box-b").locator(".dot.off")).toBeVisible({ timeout: 20000 });
   await expect(page.locator(".offline-panel")).toContainText("box-b is offline");
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Agent" })).toBeDisabled();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Session" })).toBeEnabled();
+  await page.keyboard.press("Escape");
   await expect(page.locator(`.tree-row[data-key="${agentKey}"]`)).toHaveClass(/stale/);
   b = await backend("box-b", portB, tokenB);
   await expect(row("box-b").locator(".dot.on")).toBeVisible({ timeout: 40000 });
@@ -715,7 +1229,7 @@ try {
 
   // Breadcrumb: device › workspace › agent levels.
   const crumbs = page.getByRole("navigation", { name: "Conversation lineage" });
-  await expect(crumbs.locator(".crumb-kind")).toHaveText(["device", "workspace", "agent"]);
+  await expect(crumbs.locator(".crumb-kind")).toHaveText(["device", "workspace", /^(sub)?agent$/]);
   await expect(crumbs.locator(".device-icon")).toHaveCount(1);
   pass("breadcrumb labels device, workspace and agent");
 
@@ -946,6 +1460,7 @@ try {
   pass("narrow viewport: drawer tree, no horizontal overflow");
 
   // Archive the session from the tree.
+  await page.getByLabel('Toggle network', { exact: true }).click();
   await page.setViewportSize({ width: 1600, height: 1000 });
   const session = page.locator(".tree-row.session").filter({ hasText: "Renamed B" });
   await session.hover();
@@ -981,5 +1496,7 @@ try {
     const name = `meall-fleet-${dockerId}`;
     for (const args of [["rm", "-f", name], ["volume", "rm", ...["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"].map(s => `${name}-${s}`)], ["image", "rm", `meall-fleet-sandbox:${dockerId}`]]) spawnSync("docker", args);
   }
-  rmSync(tmp, { recursive: true, force: true });
+  await close();
 }
+
+} finally { await close(); }
