@@ -7,7 +7,8 @@ import ts from 'typescript';
 import * as Vue from 'vue';
 const require = createRequire(import.meta.url);
 // A Vue host renderer, not a browser or a copied implementation of the components.
-function node(type = '', text = ''): any { return { type, text, children: [], props: {}, style: {}, parent: null, focus() {} }; }
+let focusedHost: any = null;
+function node(type = '', text = ''): any { return { type, text, children: [], props: {}, style: {}, parent: null, focus() { focusedHost = this; } }; }
 const renderer = Vue.createRenderer<any, any>({
  createElement: node, createText: text => node('#text', text), createComment: text => node('#comment', text),
  setText: (n,t) => { n.text=t; }, setElementText: (n,t) => { n.text=t; n.children=[]; },
@@ -65,9 +66,29 @@ test('Extend replaces collapsibles with focused same-view navigation', async () 
  });
  const {root,app}=mount(C);
  assert.match(text(root),/Core Packs/); assert.match(text(root),/Optional packs/);
- find(root,n=>n.type==='button'&&text(n)==='Pack Reviews').props.onClick(); await Vue.nextTick();
- assert.doesNotMatch(text(root),/Optional packs/); assert.match(text(root),/Select a device/);
- device.value={id:'test'}; await Vue.nextTick(); assert.match(text(root),/Reviews inbox/);
- find(root,n=>n.type==='button'&&text(n)==='Back to packs').props.onClick(); await Vue.nextTick();
- assert.match(text(root),/Core Packs/); assert.doesNotMatch(text(root),/Reviews inbox/); app.unmount();
+ focusedHost = null;
+ let reviewsButton = find(root,n=>n.type==='button'&&text(n)==='Pack Reviews');
+ for (let transition = 0; transition < 3; transition++) {
+  const previousReviewsButton = reviewsButton;
+  previousReviewsButton.props.onClick(); await Vue.nextTick();
+  const backButton = find(root,n=>n.type==='button'&&text(n)==='Back to packs');
+  assert.equal(focusedHost,backButton, 'entering reviews focuses the mounted Back control');
+  assert.ok(all(root).includes(focusedHost), 'focus target must be attached');
+  assert.ok(!all(root).includes(previousReviewsButton));
+  assert.doesNotMatch(text(root),/Optional packs/);
+  if (transition === 0) {
+   assert.match(text(root),/Select a device/);
+   device.value={id:'test'}; await Vue.nextTick();
+  }
+  assert.match(text(root),/Reviews inbox/);
+  backButton.props.onClick(); await Vue.nextTick();
+  reviewsButton = find(root,n=>n.type==='button'&&text(n)==='Pack Reviews');
+  assert.notEqual(reviewsButton,previousReviewsButton, 'return mounts a new navigation control');
+  assert.equal(focusedHost,reviewsButton, 'return focuses the replacement Pack Reviews control');
+  assert.ok(all(root).includes(focusedHost), 'restored focus must not target a detached control');
+  assert.ok(!all(root).includes(backButton));
+  assert.match(text(root),/Core Packs/); assert.doesNotMatch(text(root),/Reviews inbox/);
+ }
+ app.unmount();
+ focusedHost = null;
 });

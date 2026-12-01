@@ -44,3 +44,20 @@ activity-components.test.ts
 `ead7ded0c948b3f4292cac359c6b4e7cda56f879b6a1ef32b78d6ba421e0f035`.
 Fetched main: `5687b4b17b1b97e7a72ebf9a25dfa4611599c680`;
 merge reported already up to date; `git merge-base --is-ancestor origin/main HEAD` exited 0.
+
+## Focus regression follow-up
+- Host renderer now records the actual node receiving focus. Three complete navigation
+  cycles assert focus identity and attachment for Back to packs and each newly mounted
+  Pack Reviews button, rejecting stale detached controls. The first cycle also covers
+  missing-device to selected-device state. Production behavior is unchanged.
+- Synchronization: fetched main `5687b4b17b1b97e7a72ebf9a25dfa4611599c680`,
+  merge already up to date; ancestor check exited 0. `npm ci --ignore-scripts`
+  passed (146 packages; zero vulnerabilities). `git diff --check` passed.
+- Updated test fingerprint SHA256:
+  `a3ab8f5cbd5477efc200b8e69a6c6984239fe372a6cc5f5b27a5b2ee6b70cbad`.
+  Prior three-test pass does not validate these added assertions. Dedicated verification
+  should run `cd apps/fleet-web && npx tsx --test tests/activity-components.test.ts`.
+  This explicit runner uses Node and a Vue host renderer, not a browser.
+- No suites executed during this continuation, as requested. Previous build/typecheck
+  evidence remains applicable: no production sources or dependency lockfiles changed.
+  No browser validation required or performed.
