@@ -1,3 +1,4 @@
+import { disposableProcesses } from "./disposable-processes.mjs";
 // End-to-end check of the web client: a hub plus two faux-provider Fleet backends, driven by a
 // headless browser. Covers the network tree, sessions, streaming, agent features and recovery.
 //   npm run build && node tests/network-ui.mjs        (HEADED=1 to watch)
@@ -13,6 +14,13 @@ const require = createRequire(import.meta.url);
 const { chromium, expect } = require("@playwright/test");
 const app = resolve(import.meta.dirname, "..");
 const backendDir = resolve(app, "../fleet-backend");
+// The hub serves dist, not Vue sources. Direct invocation must also prepare the
+// current checkout: tracked dist may belong to a different revision.
+for (const [cwd, args] of [[app, ["run", "build"]], [backendDir, ["run", "pack:proactive"]]]) {
+  const prepared = spawnSync("npm", args, { cwd, stdio: "inherit" });
+  if (prepared.error) throw prepared.error;
+  if (prepared.status !== 0) throw new Error(`Browser fixture preparation failed: ${cwd} (${prepared.status})`);
+}
 const tmp = mkdtempSync(join(tmpdir(), "dpi-net-ui-"));
 // Keep real checksum phases observable without mutating browser state.
 const bin = join(tmp, "bin");
@@ -33,21 +41,7 @@ const freePort = () =>
     });
   });
 const dockerId = `ui-test-${randomBytes(6).toString("hex")}`;
-const children = new Set();
-function run(args, env, cwd) {
-  const child = spawn(process.execPath, ["--import", "tsx", ...args], {
-    cwd,
-    env: { ...process.env, NODE_NO_WARNINGS: "1", ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let log = "";
-  child.stdout.on("data", (d) => (log += d));
-  child.stderr.on("data", (d) => (log += d));
-  children.add(child);
-  child.on("exit", () => children.delete(child));
-  child.log = () => log;
-  return child;
-}
+const {run, children, close} = disposableProcesses(tmp);
 async function waitHttp(url) {
   for (let i = 0; i < 150; i++) {
     try {
@@ -87,6 +81,7 @@ const stop = (child) =>
     child.kill("SIGKILL");
   });
 
+try {
 const tokenA = token(),
   tokenB = token();
 const [portA, portB, hubPort] = [await freePort(), await freePort(), await freePort()];
@@ -165,6 +160,15 @@ const hub = run(
 const base = `http://localhost:${hubPort}`;
 await waitHttp(`${base}/api/network`);
 
+if (process.env.FLEET_DEVICE_FIXTURE === "1") {
+  try {
+    const child = run([resolve(app, "tests/device-ui.mjs")], { FLEET_DISPOSABLE_UI: "1", FLEET_URL: base, FLEET_DEVICE: "box-a" }, app);
+    child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
+    const code = await new Promise(resolve => child.once("close", resolve));
+    if (code !== 0) throw Error(`Device fixture failed: ${code}`);
+  } finally { await close(); }
+  process.exit(0);
+}
 const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }), headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 const errors = [];
@@ -205,6 +209,12 @@ try {
   await expect(row("box-a").locator(".dot.on")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(".tree-head .network-device-count")).toContainText("(1 online)");
   pass("config device from fleet-network.yaml is online in the tree");
+  // Fresh isolated network has no selected session.
+  await expect(page.locator(".tree-row.session.sel")).toHaveCount(0);
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Agent" })).toBeDisabled();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Session" })).toBeEnabled();
+  await page.keyboard.press("Escape");
 
   // No device configuration in the UI: box-b is declared in the YAML with a wrong token.
   await expect(page.getByRole("button", { name: "Add device" })).toHaveCount(0);
@@ -231,7 +241,8 @@ try {
   pass("real provisioning provider failure and fresh-operation retry feedback");
 
   // New session on box-b through the directory browser.
-  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await page.locator(".creation-menu button").filter({ hasText: "New Session" }).click();
   await page.getByLabel("Device", { exact: true }).selectOption("box-b");
   await page.getByLabel("Session name").fill("UI on B");
   await page.getByRole("option", { name: "project-alpha" }).click();
@@ -248,8 +259,8 @@ try {
     inputPolls++;
     await sleep(inputPolls % 2 ? 150 : 700);
     await route.fulfill({json: [
-      {id:'shell-text',state:'pending',agentId:1,title:'Shell request',prompt:'Long prompt '.repeat(80)},
-      {id:'shell-choice',state:'pending',agentId:1,title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
+      {id:'shell-text',state:'pending',agentId:'1',title:'Shell request',prompt:'Long prompt '.repeat(80)},
+      {id:'shell-choice',state:'pending',agentId:'1',title:'Shell choices',prompt:'Choose',choices:['Long choice '.repeat(30),'Decline']},
     ]});
   });
   await page.locator('.operator-input-card').first().waitFor({timeout:15000});
@@ -272,7 +283,9 @@ try {
     await page.screenshot({path:`test-results/operator-input/shell-${width}.png`,fullPage:true});
   }
   expect(inputPolls).toBeGreaterThan(4);
-  await page.unroute('**/*operator-inputs**');
+  // Drain delayed polling handlers before removing their interception; otherwise
+  // Playwright falls through the request while its fixture still calls fulfill.
+  await page.unrouteAll({ behavior: 'wait' });
   await page.setViewportSize({width:1600,height:1000});
   pass('native operator cards align and remain stable in actual desktop/mobile application shell');
 
@@ -284,7 +297,7 @@ try {
   for (const key of ["Home", "ArrowRight", "End", "ArrowLeft"]) {
     await page.keyboard.press(key);
     await expect(page.locator('[role="tab"]:focus')).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+    await expect(selectedTab.locator('..').locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
   }
   await tab("Proactive Ops");
   expect(await page.getByRole("tab").count()).toBeGreaterThanOrEqual(24);
@@ -361,7 +374,7 @@ try {
   await page.setViewportSize({ width: 1600, height: 1000 });
   pass('360x460 active toolbar: all five controls fully visible and actionable with long label');
   await page.locator("body").press("Escape");
-  await expect(interrupt).toBeDisabled({ timeout: 15000 });
+  await expect(interrupt).toHaveCount(0, { timeout: 15000 });
   pass("Escape interrupts foreground work");
 
   // Fork at the first assistant entry with a name.
@@ -473,16 +486,21 @@ try {
 
   // App State: live controls and the JSON editor with its revision guard.
   await tab("State");
+  await tab("Editor");
   await page.getByRole("button", { name: "Increment /counter", exact: true }).click();
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
   ).toHaveValue("1");
+  await tab("Raw JSON");
   const json = page.getByLabel("App State JSON");
   const current = JSON.parse(await json.inputValue());
   await json.fill(JSON.stringify({ ...current, goal: "From the JSON editor" }, null, 2));
+  await tab("Editor");
   await page.getByRole("button", { name: "Save JSON" }).click();
   await expect(page.locator(".toast")).toContainText("Shared App State saved.");
+  await tab("Editor");
   await expect(page.getByLabel("Value of /goal")).toHaveValue("From the JSON editor");
+  await tab("Raw JSON");
   await json.fill(JSON.stringify({ ...current, goal: "stale edit" }, null, 2));
   await fetch(`${base}/api/devices/box-b/v1/sessions/Renamed B/agents/main/state`, {
     method: "POST",
@@ -491,6 +509,7 @@ try {
   });
   await expect(page.getByText("State changed elsewhere")).toBeVisible();
   await page.getByRole("button", { name: "Load latest" }).click();
+  await tab("Editor");
   await expect(
     page.getByRole("spinbutton", { name: "Value of /counter", exact: true }),
   ).toHaveValue("2");
@@ -631,7 +650,8 @@ try {
   await expect(page.locator('.tree-row.focus')).toHaveAttribute('data-key', ownerKey);
   // Navigate to another device/session while a reveal is pending, then
   // immediately choose the original job. The newest owner must win.
-  await page.getByRole("banner").getByRole("button", { name: "New session", exact: true }).click();
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await page.locator(".creation-menu button").filter({ hasText: "New Session" }).click();
   await page.getByLabel("Device", { exact: true }).selectOption("box-a");
   await page.getByLabel("Session name").fill("Job navigation A");
   await page.getByRole("button", { name: "Create session", exact: true }).click();
@@ -730,7 +750,7 @@ try {
   await expect(cards.getByLabel("Secret reply", { exact: true })).toHaveValue("second draft");
   await cards.getByRole("button", { name: "Cancel request" }).click();
   await expect(cards).toHaveCount(0);
-  await page.unroute("**/operator-inputs**");
+  await page.unrouteAll({ behavior: "wait" });
   pass("operator input: private ownership, attention pill, independent secret draft, reply and cancel resolution (network fixtures)");
 
   // Context bar: the auto-compaction marker moves with the keyboard and the session keeps it.
@@ -800,16 +820,23 @@ try {
   await expect(page.getByRole("tab", { name: "Storage" })).toHaveCount(0);
   pass("usage table, no storage tab");
 
-  // New agent in the same session.
-  await page.getByRole("button", { name: "New agent", exact: true }).click();
-  await expect(page.getByText("A conversation with continuity.")).toBeVisible();
+  // Every creation must finish and select a distinct agent before the next click.
+  const createHeaderAgent = async () => {
+    const selected = page.locator(".tree-row.agent.sel");
+    const previous = await selected.getAttribute("data-key");
+    await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+    const action = page.locator(".creation-menu button").filter({ hasText: "New Agent" });
+    await expect(action).toBeEnabled();
+    await action.click();
+    await expect(page.locator(".creation-menu")).toHaveCount(0);
+    await expect(selected).not.toHaveAttribute("data-key", previous);
+    await expect(page.getByText("A conversation with continuity.")).toBeVisible();
+  };
+  await createHeaderAgent();
   pass("new agent in the session");
 
   // Real API-created siblings stress the tree rather than synthetic DOM clones.
-  for (let i = 0; i < 20; i++) {
-    await page.getByRole("button", { name: "New agent", exact: true }).click();
-    await expect(page.getByText("A conversation with continuity.")).toBeVisible();
-  }
+  for (let i = 0; i < 20; i++) await createHeaderAgent();
   expect(await page.locator(".tree-row.agent").count()).toBeGreaterThanOrEqual(20);
   pass("twenty real sibling agents preserve selection and tree rendering");
 
@@ -959,9 +986,15 @@ try {
   await page.evaluate(() => window.restoreRecursiveFixture());
 
   // Agent archive: abort-then-archive a subagent, cascade counts, archived-only view, unarchive.
-  const agentRowByText = (text) => page.locator(".tree-row.agent").filter({ hasText: text }).first();
+  // Match the agent label, not aggregate row text (owner summaries include child names).
+  const agentRowByText = (text) => page.locator(".tree-row.agent").filter({
+    has: page.locator(".name").filter({ hasText: text }),
+  });
   const beforeArchivedInput = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
-  await agentRowByText("Child 0").hover();
+  await expect(agentRowByText("Child 0")).toHaveCount(1);
+  // Hover the stable label, not the row center: revealing actions can move
+  // the center into a different row when the sidebar is scrolled/reflowed.
+  await agentRowByText("Child 0").locator('.name').hover();
   await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
   await expect(agentRowByText("Child 0")).toHaveCount(0, { timeout: 10000 });
@@ -979,7 +1012,7 @@ try {
   await page.locator(".input-pill").filter({ hasText: `#${archivedAgent} needs input` }).click();
   await expect(page.locator(".operator-input-card")).toContainText("Archived owner prompt", { timeout: 15000 });
   await expect(archivedRow).toHaveClass(/sel/);
-  await page.unroute("**/operator-inputs**");
+  await page.unrouteAll({ behavior: "wait" });
   pass("archived input owner: attention navigates to archived owner without unarchiving");
   await archivedRow.hover();
   await archivedRow.getByRole("button", { name: /Unarchive agent/ }).click();
@@ -1020,6 +1053,10 @@ try {
   await stop(b);
   await expect(row("box-b").locator(".dot.off")).toBeVisible({ timeout: 20000 });
   await expect(page.locator(".offline-panel")).toContainText("box-b is offline");
+  await page.getByRole("button", { name: "Create new session or agent", exact: true }).click();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Agent" })).toBeDisabled();
+  await expect(page.locator(".creation-menu button").filter({ hasText: "New Session" })).toBeEnabled();
+  await page.keyboard.press("Escape");
   await expect(page.locator(`.tree-row[data-key="${agentKey}"]`)).toHaveClass(/stale/);
   b = await backend("box-b", portB, tokenB);
   await expect(row("box-b").locator(".dot.on")).toBeVisible({ timeout: 40000 });
@@ -1332,5 +1369,7 @@ try {
     const name = `meall-fleet-${dockerId}`;
     for (const args of [["rm", "-f", name], ["volume", "rm", ...["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"].map(s => `${name}-${s}`)], ["image", "rm", `meall-fleet-sandbox:${dockerId}`]]) spawnSync("docker", args);
   }
-  rmSync(tmp, { recursive: true, force: true });
+  await close();
 }
+
+} finally { await close(); }

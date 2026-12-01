@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "fleet-project-github-issues",
-  "version": "1.3.1",
+  "version": "1.4.10",
   "title": "Fleet project GitHub issues",
   "description": "Check for overlap, investigate the workspace, and file a GitHub issue.",
   "activation": "core",
@@ -41,6 +41,18 @@
     {
       "kind": "network",
       "description": "Looks up, opens, and links issues in pull requests and pushes implementation commits to the selected origin."
+    },
+    {
+      "kind": "network",
+      "description": "Posts each implementation/review worker answer and final summaries as PR/issue comments; marks completed draft PRs ready for review. Closing references auto-close issues when merged into the default branch."
+    },
+    {
+      "kind": "process",
+      "description": "Runs npm installs under a shared host-local flock kernel lock. Workers are instructed to use the same lock for install/build/test/browser/Docker commands; worker compliance is instruction-based, not a tool sandbox."
+    },
+    {
+      "kind": "filesystem",
+      "description": "Creates a persistent shared lock inode under /tmp/fleet-github-issues-resource-lock; never unlinks it."
     }
   ],
   "runtime": {
@@ -98,7 +110,7 @@
           {
             "id": "prepare",
             "label": "Prepare",
-            "summary": "Check for existing PRs and prepare a worktree"
+            "summary": "Check issue/PR, prepare an isolated worktree and install dependencies"
           },
           {
             "id": "implement",

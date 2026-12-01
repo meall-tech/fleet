@@ -11,7 +11,7 @@ node --test .fleet/github-issues/backend/*.test.mjs
 (
   cd apps/fleet-backend
   node --import tsx scripts/build-pack.ts ../../.fleet/github-issues
-  node --import tsx scripts/validate-pack.ts ../../.fleet/github-issues/dist/fleet-project-github-issues-1.1.1.zip --runtime --json
+  node --import tsx scripts/validate-pack.ts ../../.fleet/github-issues/dist/fleet-project-github-issues-1.4.4.zip --runtime --json
 )
 ```
 
@@ -56,3 +56,34 @@ budget fails the job, never reports success. Serious external blockers require e
 and the specific operator action needed, and also fail rather than complete the job.
 This is model-assisted verification, not a formal proof of completeness. Existing admitted
 runs retain their original prompt/signatures and behavior for replay compatibility.
+
+### Duplicate review policy
+Only open issues can block creation for genuine duplicate/unresolved overlap.
+Closed matches remain historical context for investigation: scope regressions and
+follow-ups explicitly rather than stopping on shared vocabulary. Receipt recovery
+still searches all states to prevent recreating an already published request.
+
+### Isolated dependency setup (1.4.2)
+New runs discover nested package/lockfile roots and install npm dependencies with
+`npm ci` in each private worktree before workers start. Workspace roots own their
+nested installs. Caches are keyed by absolute worktree path in the OS temporary
+directory; node_modules is never shared or symlinked. Install scripts execute
+repository code and may access the network. Unsupported managers, ambiguous locks,
+linked dependencies and failed installs stop with remediation rather than skipping
+checks. Non-npm frozen installs require explicit operator setup/resumption.
+Existing admitted checkpoints retain original worker prompts and setup behavior.
+
+### Main synchronization (1.4.3)
+New implementation and continuation workers must first fetch and merge origin/main
+into the issue branch, resolve conflicts without discarding either side, refresh
+affected dependencies and verify ancestry. Ambiguous conflicts require an explicit
+operator question and cannot complete. Verification checks ancestry and pending
+merges. This does not authorize PR merging or changes to main. Already admitted
+runs retain their original prompts. Repositories without main stop for clarification.
+
+### Transient install recovery (1.4.4)
+Private npm installs prefer cached content and limit connections to four each.
+Network fetches have a 60-second timeout and one npm fetch retry. An install
+retries once only for network timeout/reset/DNS or executable-busy errors; all
+other errors stop immediately. Each install attempt remains bounded to ten minutes.
+Persistent failures still fail the job, never skip checks or launch continuation loops.
