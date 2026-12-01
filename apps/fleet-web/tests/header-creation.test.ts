@@ -20,3 +20,8 @@ test('mobile conversation header does not reserve a second action row', () => {
   assert.match(mobile, /\.chat-header \{ flex-wrap: nowrap; \}/);
   assert.match(mobile, /\.chat-header-actions \{ width: auto; flex: 0 0 auto; flex-wrap: nowrap; \}/);
 });
+test('mobile fork provenance and toolbar share the compact height budget', () => {
+  const mobile = readFileSync(new URL('../apps/fleet-web-fe/src/mobile.css', import.meta.url), 'utf8');
+  assert.match(mobile, /\.chat-header \.lineage-toolbar \.icon-button \{ min-height: 24px; height: 24px; min-width: 24px;/);
+  assert.match(mobile, /\.chat-header \.lineage-source \{ font-size: 8px; line-height: 12px;/);
+});
