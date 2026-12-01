@@ -7,6 +7,7 @@ import { devicePackError, devicePacks, devicePacksLoaded, loadDevicePacks, packA
 import { agentHandle, agentState, device, online, refreshDetail } from "../client/store";
 import { message } from "../client/hub";
 import ExtensionRow from "./ExtensionRow.vue";
+import CollapsibleSection from "./CollapsibleSection.vue";
 import PackReviewsPanel from "./PackReviewsPanel.vue";
 
 const data = shallowRef<AgentExtensions>();
@@ -142,7 +143,7 @@ async function setCorePack(id: string, active: boolean) {
 <template>
   <div class="extensions-panel">
     <div class="panel-heading"><h2>Extend</h2><Puzzle :size="18" /></div>
-    <PackReviewsPanel v-if="device" :device-id="device.id" :online="online" />
+    <CollapsibleSection id="extend-packs" title="Packs" :default-open="true">
     <section class="ext-core" aria-label="Always-on Fleet core">
       <div class="ext-section-heading"><h3>Fleet core</h3><span class="ext-status">Always on</span></div>
       <p>Essential capabilities are part of Fleet, not optional packs.</p>
@@ -203,5 +204,9 @@ async function setCorePack(id: string, active: boolean) {
       </div>
     </section>
     <p v-if="data && !data.extensions.length" class="task-empty">No optional agent extensions are available. Fleet core remains always on.</p>
+    </CollapsibleSection>
+    <CollapsibleSection id="extend-reviews" title="Pack Reviews" :default-open="false">
+    <PackReviewsPanel v-if="device" :device-id="device.id" :online="online" />
+    </CollapsibleSection>
   </div>
 </template>
