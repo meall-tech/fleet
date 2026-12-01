@@ -780,6 +780,12 @@ try {
   // it after reload before asserting cold-snapshot archived navigation.
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   await expect(archivedJobRow).toBeVisible();
+  // Expansion is transient too: a cold archived owner is not auto-selected,
+  // so its persisted job history remains behind the collapsed owner row.
+  if (await archivedJobRow.getAttribute('aria-expanded') !== 'true') {
+    await archivedJobRow.locator('button.chev').click();
+  }
+  await expect(archivedJobRow).toHaveAttribute('aria-expanded', 'true');
   await expect(revealRow).toBeVisible({ timeout: 15000 });
   await revealRow.locator(".job-link").click();
   // The sidebar is newest-first; resolve the clicked run rather than assuming

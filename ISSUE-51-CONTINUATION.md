@@ -81,3 +81,20 @@ evidence; this runner change invalidates full-browser evidence. Dependency reins
 also invalidates installed-environment evidence; unread source/unit files unchanged.
 Checkout, dependencies and generated output retained. Ready for verification,
 not claiming browser success. No external blockers.
+
+Latest continuation: fetched main 8e9d647074ab6fc641fec0ba7d354ce7a6e73dff;
+merge already up to date; ancestry exit 0. No unresolved merge entries.
+Remaining cold-reload failure traced to transient expanded Set in store.ts:
+archived owners are not selected automatically, so restoring Archived alone
+cannot expose their job children. Regression setup now explicitly expands the
+archived owner and asserts expanded=true before the unchanged job visibility,
+viewport, selection and unarchive checks. No assertion weakened or skipped.
+Unread lifecycle and desktop/mobile coverage remain unchanged.
+Locked web/backend npm ci --ignore-scripts passed. node --check runner and
+git diff --check passed. Suite execution left to dedicated verification as
+requested; required command remains FLEET_DEVICE_FIXTURE=1 node
+apps/fleet-web/tests/network-ui.mjs under the resource lock (disposable fixtures).
+Runner SHA256 667be015aa2f3b248fe702488b41d85a5d9e2d95834aa97c311e7feeef5950f9.
+This invalidates prior full browser evidence; dependency reinstall invalidates
+installed-environment evidence, not unchanged unit source fingerprints.
+No browser success claimed. Generated output and dependencies retained.
