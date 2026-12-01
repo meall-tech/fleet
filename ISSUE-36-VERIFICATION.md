@@ -17,3 +17,7 @@ Source SHA256:
 - TreeRow.vue: 430550b966111d41fa7ecba5cbbe819e5ed723f51e442307be57ef0c9cde2d23
 
 Pending final gate: independent review and disposable-fixture browser checks: active/archive/active switching, zero/multiple-session count, accessible tooltip/name/pressed state, icon-only adjacency, absent archive busy/input/unread/background/job details, restored active details; desktop and narrow viewport. No operator hub or unrelated Docker matrix required. No broad browser/full suites run during iteration. Ready for final validation, not a claim of browser verification.
+
+## Browser regression repair
+Updated stale text-toggle selectors to accessible action names. Replaced obsolete archived job-row navigation expectations (jobs deliberately hidden now) with rendered archive heading/count, icon-only adjacency, title/pressed-state, hidden live details and desktop/narrow switching assertions. Preserved unarchive and archived input-owner navigation coverage.
+Validation: node --check tests/network-ui.mjs and git diff --check passed. Existing build/unit evidence remains valid: no production changes. Browser suite is pending-final; iteration policy prohibits running the monolithic runner during this repair. Final gate must rerun network-ui.mjs because its assertions changed; no need to repeat unchanged unit/build evidence separately.
