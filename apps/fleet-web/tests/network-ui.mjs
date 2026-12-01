@@ -969,6 +969,32 @@ try {
   for (const key of earlierChildren) expect(orderedKeys.indexOf(key)).toBeLessThan(orderedKeys.indexOf(interleavedJobKey));
   expect(orderedKeys.indexOf(interleavedJobKey)).toBeLessThan(orderedKeys.indexOf(laterKey));
 
+  // Real subagent, production shell and navigation: not an isolated markup fixture.
+  for (const width of [1280, 375, 320]) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await laterChild.scrollIntoViewIfNeeded();
+    await laterChild.dispatchEvent('click');
+    await expect(laterChild).toHaveClass(/sel/);
+    const ownership = page.locator('.chat-panel > .ownership-bar');
+    await expect(ownership).toBeVisible();
+    await page.setViewportSize({ width, height: 900 });
+    await expect(ownership).toBeVisible();
+    await expect(ownership.locator('svg')).toHaveCount(1);
+    await expect(ownership).toContainText('Subagent Spawned and Owned by');
+    await expect.poll(() => ownership.evaluate(bar => {
+      const panel = bar.parentElement.getBoundingClientRect();
+      const header = bar.previousElementSibling.getBoundingClientRect();
+      const row = bar.getBoundingClientRect();
+      return row.y >= header.bottom - 1 && Math.abs(row.width - panel.width) <= 2 &&
+        bar.scrollWidth <= bar.clientWidth + 1 && row.right <= innerWidth + 1;
+    })).toBe(true);
+    await ownership.locator('.ownership-link').click();
+    await expect(page.locator('.tree-row.agent.sel')).toHaveAttribute('data-key', mixedOwnerKey);
+    await expect(ownership).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  pass('real ownership bar geometry and owner navigation at 320/375/1280px');
+
   const metrics = await page.evaluate(() => {
     const agent = [...document.querySelectorAll('.tree-row.agent')].find(row => row.textContent.includes('Chronological child after owner job'));
     const job = [...document.querySelectorAll('.sidebar-job')].at(-1);
