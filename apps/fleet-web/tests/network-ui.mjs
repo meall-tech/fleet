@@ -13,6 +13,13 @@ const require = createRequire(import.meta.url);
 const { chromium, expect } = require("@playwright/test");
 const app = resolve(import.meta.dirname, "..");
 const backendDir = resolve(app, "../fleet-backend");
+// The hub serves dist, not Vue sources. Direct invocation must also prepare the
+// current checkout: tracked dist may belong to a different revision.
+for (const [cwd, args] of [[app, ["run", "build"]], [backendDir, ["run", "pack:proactive"]]]) {
+  const prepared = spawnSync("npm", args, { cwd, stdio: "inherit" });
+  if (prepared.error) throw prepared.error;
+  if (prepared.status !== 0) throw new Error(`Browser fixture preparation failed: ${cwd} (${prepared.status})`);
+}
 const tmp = mkdtempSync(join(tmpdir(), "dpi-net-ui-"));
 // Keep real checksum phases observable without mutating browser state.
 const bin = join(tmp, "bin");
