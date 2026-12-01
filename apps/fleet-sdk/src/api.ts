@@ -112,6 +112,8 @@ export interface AgentRef {
 }
 
 export interface AgentStatus {
+  /** Latest successful terminal assistant reply entry, absent while work is pending. */
+  completedReplyId?: number;
   busy: boolean;
   background: number;
 }

@@ -1,3 +1,4 @@
+import { completedReplyId } from "./completed-reply.js";
 import { SubagentTitle } from "../../fleet-sdk/src/node/agent-runtime.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { SharedState } from "./shared-state.js";
@@ -1505,7 +1506,10 @@ export class Store {
     const live = tasks ?? (await this.liveTasks(h));
     return Promise.all(wanted.map(async (record) => {
       const own = live.filter((t) => t.conversationId === (record.id as number));
+      const conversation = await h.conversation(record.id, ctx);
+      const entries = conversation ? (await conversation.context(ctx)).entries : [];
       return {
+        completedReplyId: completedReplyId(entries, own.some(t => !t.background)),
         ...this.agentRef(record, names, archive),
         createdAt: (await h.snapshot(AgentCreation, record.id, ctx))?.createdAt || undefined,
         busy: own.some((t) => !t.background),
