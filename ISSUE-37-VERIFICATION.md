@@ -90,3 +90,26 @@ Audited actual AgentView markup and responsive cascade: archive/rename/browse co
 Locked npm ci, syntax checks for both complete browser scripts, and header-creation tests passed: 4 tests, zero failures, zero vulnerabilities. Full suites deliberately not run: dedicated verifier owns execution. Prior network failure remains evidence, not a pass. Mobile CSS/source-test changes invalidate layout/build evidence; unchanged header implementation evidence retained. Network and device desktop/mobile fresh-source execution remains required. Generated artifacts untouched/uncommitted; no other worktree touched.
 e74c8995507feb841f45dee712f59a294622b343033d755d31fa247fa4810295  apps/fleet-web/apps/fleet-web-fe/src/mobile.css
 df6f50f9ab5ae42b1eefacef567fe64034a8921d555089b9c78bc02bbbc4f743  apps/fleet-web/tests/header-creation.test.ts
+
+## Final isolated disposable verification
+Synchronized main 31c7234d5e7ebcb696178e592cd5c2d2046412c9; merge already up to date; ancestry exit 0. Inspected both preserved detached predecessors and primary fixture changes; left them untouched. Incorporated only disposable browser fixture lifecycle/helper tests and faux-provider compatibility repairs; no pack edits copied.
+
+Changed files this batch: tests/network-ui.mjs, tests/device-ui.mjs, tests/disposable-processes.mjs, tests/disposable-processes.test.mjs, and this report. Existing App.vue/network.css/mobile.css implementation retained: compact named disclosure, explained actions, original handlers/availability, keyboard/outside dismissal and bounded mobile layout. Other creation entry points unchanged.
+
+All install/build/browser/test commands executed under the required exclusive resource lock. Environment Linux, Node v24.22.3, npm 11.19.1, Chromium executable supplied explicitly. Private worktree dependencies installed with `cd apps/fleet-backend && npm ci` and `cd apps/fleet-web && npm ci`: passed, zero vulnerabilities. Browser startup runs current-source web build/typechecks and proactive pack build: passed.
+- `cd apps/fleet-web && CHROMIUM_PATH=/usr/bin/chromium node tests/network-ui.mjs`: ALL NETWORK UI CHECKS PASSED.
+- `cd apps/fleet-web && FLEET_DEVICE_FIXTURE=1 CHROMIUM_PATH=/usr/bin/chromium node tests/network-ui.mjs`: ALL DEVICE UI CHECKS PASSED on disposable box-a. No live operator hub/devices/credentials used. Desktop/320/375px bounds, keyboard/focus/Escape/outside click, held creation/loading and selected identity checks retained.
+- `cd apps/fleet-web && npx tsx --test tests/header-creation.test.ts`: 4 passed.
+- `cd apps/fleet-web && node --test tests/disposable-processes.test.mjs`: 2 passed.
+- `git diff --check`: passed.
+
+Initial execution exposed two stale assertions: completed foreground work removes Abort (Composer uses v-if busy), so assert absence rather than disabled missing button; mobile hides connection indicator, so outside-click regression now clicks actual body outside dropdown. Neither change skips coverage. Retained strict <50px mobile header assertion and unique archive-row matching. Device fixture uses faux Echo and !pwd rather than requesting nondeterministic real-model output. Both complete suites subsequently passed. Docker provisioning remains opt-in and was not executed.
+
+Current SHA256 fingerprints:
+114f30152683b7a040354d711bcecff74b2b49dc1eff52c1fb7e255cda0f090c  apps/fleet-web/apps/fleet-web-fe/src/App.vue
+aa81c1b1f11f20c7e5981b9bddf5d9d4a93a4cafd078667622cedddafe05af26  apps/fleet-web/apps/fleet-web-fe/src/network.css
+e74c8995507feb841f45dee712f59a294622b343033d755d31fa247fa4810295  apps/fleet-web/apps/fleet-web-fe/src/mobile.css
+171c4423fa4823f595aff6e12c102168b8270d14616c80b3ebd7feb23e738397  apps/fleet-web/tests/network-ui.mjs
+63556b39eb1397a6cb6245e5eade8d9333458205ef6e46562ddc360c69398188  apps/fleet-web/tests/device-ui.mjs
+4db090eee616274c9ae1e4daa321407f6e00cb7191824b7fefeedfe11e6a448f  apps/fleet-web/tests/disposable-processes.mjs
+df6f50f9ab5ae42b1eefacef567fe64034a8921d555089b9c78bc02bbbc4f743  apps/fleet-web/tests/header-creation.test.ts

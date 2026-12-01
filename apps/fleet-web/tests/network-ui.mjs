@@ -1,3 +1,4 @@
+import { disposableProcesses } from "./disposable-processes.mjs";
 // End-to-end check of the web client: a hub plus two faux-provider Fleet backends, driven by a
 // headless browser. Covers the network tree, sessions, streaming, agent features and recovery.
 //   npm run build && node tests/network-ui.mjs        (HEADED=1 to watch)
@@ -40,21 +41,7 @@ const freePort = () =>
     });
   });
 const dockerId = `ui-test-${randomBytes(6).toString("hex")}`;
-const children = new Set();
-function run(args, env, cwd) {
-  const child = spawn(process.execPath, ["--import", "tsx", ...args], {
-    cwd,
-    env: { ...process.env, NODE_NO_WARNINGS: "1", ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let log = "";
-  child.stdout.on("data", (d) => (log += d));
-  child.stderr.on("data", (d) => (log += d));
-  children.add(child);
-  child.on("exit", () => children.delete(child));
-  child.log = () => log;
-  return child;
-}
+const {run, children, close} = disposableProcesses(tmp);
 async function waitHttp(url) {
   for (let i = 0; i < 150; i++) {
     try {
@@ -94,6 +81,7 @@ const stop = (child) =>
     child.kill("SIGKILL");
   });
 
+try {
 const tokenA = token(),
   tokenB = token();
 const [portA, portB, hubPort] = [await freePort(), await freePort(), await freePort()];
@@ -172,6 +160,15 @@ const hub = run(
 const base = `http://localhost:${hubPort}`;
 await waitHttp(`${base}/api/network`);
 
+if (process.env.FLEET_DEVICE_FIXTURE === "1") {
+  try {
+    const child = run([resolve(app, "tests/device-ui.mjs")], { FLEET_DISPOSABLE_UI: "1", FLEET_URL: base, FLEET_DEVICE: "box-a" }, app);
+    child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
+    const code = await new Promise(resolve => child.once("close", resolve));
+    if (code !== 0) throw Error(`Device fixture failed: ${code}`);
+  } finally { await close(); }
+  process.exit(0);
+}
 const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }), headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 const errors = [];
@@ -377,7 +374,7 @@ try {
   await page.setViewportSize({ width: 1600, height: 1000 });
   pass('360x460 active toolbar: all five controls fully visible and actionable with long label');
   await page.locator("body").press("Escape");
-  await expect(interrupt).toBeDisabled({ timeout: 15000 });
+  await expect(interrupt).toHaveCount(0, { timeout: 15000 });
   pass("Escape interrupts foreground work");
 
   // Fork at the first assistant entry with a name.
@@ -1370,5 +1367,7 @@ try {
     const name = `meall-fleet-${dockerId}`;
     for (const args of [["rm", "-f", name], ["volume", "rm", ...["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"].map(s => `${name}-${s}`)], ["image", "rm", `meall-fleet-sandbox:${dockerId}`]]) spawnSync("docker", args);
   }
-  rmSync(tmp, { recursive: true, force: true });
+  await close();
 }
+
+} finally { await close(); }

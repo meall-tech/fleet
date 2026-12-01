@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium, expect } = require("@playwright/test");
 
+if (process.env.FLEET_DISPOSABLE_UI !== "1" || !process.env.FLEET_URL || !process.env.FLEET_DEVICE) throw Error("Disposable fixture URL/device and FLEET_DISPOSABLE_UI=1 required before any request");
 const hub = process.env.FLEET_URL ?? "http://localhost:4781";
 const device = process.env.FLEET_DEVICE ?? "local";
 const v1 = `${hub}/api/devices/${device}/v1`;
@@ -58,7 +59,7 @@ try {
     await expect(menu).toHaveCount(0);
     await expect(trigger).toBeFocused();
     await trigger.click();
-    await page.locator(".connection").click();
+    await page.locator("body").click({ position: { x: 8, y: 120 } });
     await expect(menu).toHaveCount(0);
   }
   await page.setViewportSize({ width: 1600, height: 1000 });
@@ -82,14 +83,14 @@ try {
   await expect(
     chat()
       .locator(".markdown")
-      .filter({ hasText: /^\s*UI OK\s*$/ }),
+      .filter({ hasText: /Echo:.*UI OK/s }),
   ).toBeVisible({ timeout: 120000 });
   await idle();
   pass("real-model turn streams into the transcript");
 
   await page
     .getByLabel("Message your agent")
-    .fill("Run the bash command `pwd` once and reply with its output only.");
+    .fill("!pwd");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await expect(chat().locator(".tool-call").filter({ hasText: "bash" }).first()).toContainText(
     "Done",
@@ -116,7 +117,7 @@ try {
 
   // State tab (device-wide App State).
   await tab("State");
-  await tab("Edit");
+  await tab("Editor");
   const counter = page.getByRole("spinbutton", { name: "Value of /counter", exact: true });
   const before = Number(await counter.inputValue());
   await page.getByRole("button", { name: "Increment /counter", exact: true }).click();
@@ -125,6 +126,7 @@ try {
   const json = page.getByLabel("App State JSON");
   const current = JSON.parse(await json.inputValue());
   await json.fill(JSON.stringify({ ...current, uiSuite: `${device} ${Date.now()}` }, null, 2));
+  await tab("Editor");
   await page.getByRole("button", { name: "Save JSON" }).click();
   await expect(page.locator(".toast")).toContainText("Shared App State saved.");
   pass("App State live controls and JSON save");
@@ -209,7 +211,7 @@ try {
   await expect(
     chat()
       .locator(".markdown")
-      .filter({ hasText: /^\s*UI OK\s*$/ }),
+      .filter({ hasText: /Echo:.*UI OK/s }),
   ).toHaveCount(0, { timeout: 15000 });
   pass("slash commands /compact and /reset");
 
