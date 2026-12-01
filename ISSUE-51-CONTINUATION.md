@@ -64,3 +64,20 @@ runner e793abfdf38e44df86d38814b300c1b0d704d37c7ac0d204351ecbd7adde0fdc.
 These changes invalidate full browser evidence; prior unread unit source fingerprints
 are unchanged, but dependency reinstalls change installed-environment evidence.
 Generated output, checkout, and dependencies preserved. No cleanup performed.
+
+Continuation: synchronized origin/main 8e9d647074ab6fc641fec0ba7d354ce7a6e73dff
+(already up to date); ancestry exit 0, no merge state or unresolved entries.
+Locked npm ci --ignore-scripts passed for web/backend, zero vulnerabilities.
+Audited last browser failure: store.ts initializes showArchived = ref(false), so
+reload intentionally resets the transient sidebar filter. Cold-snapshot regression
+now explicitly reopens Archived after reload, before the existing row visibility,
+job visibility, viewport and selected-owner assertions. No assertions removed or
+weakened. Unread implementation and working/input indicators untouched.
+Runner SHA256 ce6461b51d9d89190da23779d0acc2ab1090b2cf1ec6d269103af69eee60da85.
+node --check runner and git diff --check pass. Dedicated verifier owns suite runs:
+run locked FLEET_DEVICE_FIXTURE=1 node apps/fleet-web/tests/network-ui.mjs with
+its disposable faux backend/hub. Prior browser result remains failing historical
+evidence; this runner change invalidates full-browser evidence. Dependency reinstall
+also invalidates installed-environment evidence; unread source/unit files unchanged.
+Checkout, dependencies and generated output retained. Ready for verification,
+not claiming browser success. No external blockers.

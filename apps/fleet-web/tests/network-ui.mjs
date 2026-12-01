@@ -776,6 +776,9 @@ try {
   // Reload removes the cached transcript so archived navigation also covers
   // the fresh-snapshot initial-scroll versus historical-card reveal race.
   await page.reload();
+  // Archived is a transient sidebar filter, not a persisted preference. Restore
+  // it after reload before asserting cold-snapshot archived navigation.
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
   await expect(archivedJobRow).toBeVisible();
   await expect(revealRow).toBeVisible({ timeout: 15000 });
   await revealRow.locator(".job-link").click();
