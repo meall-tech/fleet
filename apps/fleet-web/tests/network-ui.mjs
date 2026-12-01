@@ -317,10 +317,13 @@ try {
   // Complete a real reply while another conversation is selected; never inject store state.
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
     const ops = page.locator(".tree-row.agent").filter({ hasText: "Proactive Ops Desk" });
     await ops.click();
     await send(`unread lifecycle ${width}`);
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
     await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
     const badge = ops.getByRole("img", { name: "Unread completed reply", exact: true });
     await expect(badge).toBeVisible({ timeout: 15000 });
     await expect(page.locator(".tree-row.agent").filter({ hasText: "main" }).first().getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
@@ -328,9 +331,11 @@ try {
     await expect(badge).toBeVisible();
     await ops.click();
     await expect(badge).toHaveCount(0);
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
     await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
     await expect(badge).toHaveCount(0);
   }
+  if (await page.locator(".network-sidebar.open").count()) await page.getByRole("button", { name: "Toggle network" }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   pass("desktop/mobile unread completion persists on correct agent and clears on view");
 
