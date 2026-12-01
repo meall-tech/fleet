@@ -1,5 +1,5 @@
 // Focused rendered CSS contract: no operator backend or full browser runner.
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const root = new URL('../apps/fleet-web-fe/src/', import.meta.url);
@@ -22,7 +22,12 @@ try {
   await row.locator('button').last().evaluate(el=>el.addEventListener('click',()=>el.dataset.clicked='yes'));
   await page.keyboard.press('Enter');
   assert.equal(await row.locator('button').last().getAttribute('data-clicked'),'yes');
-  assert.ok(await row.evaluate(el=>{const r=el.lastElementChild.getBoundingClientRect(),p=el.getBoundingClientRect();return r.right<=p.right+1 && r.left>=p.left;}));
+  // Focus-triggered scrolling can settle after the key event returns. Keep the
+  // full visibility contract, but wait for browser layout/scroll completion.
+  await expect.poll(() => row.evaluate(el=>{
+   const r=el.lastElementChild.getBoundingClientRect(),p=el.getBoundingClientRect();
+   return r.right<=p.right+1 && r.left>=p.left;
+  }), {message: `${selector}: final focused item must be fully visible`}).toBe(true);
  }
  console.log('Both mobile rows: overflow, hidden scrollbar, keyboard reachability and activation passed');
 } finally { await browser.close(); }
