@@ -3,7 +3,6 @@
 // only while runs are active, suspends for offline cores and hidden views, drops stale responses,
 // backs off after errors, and reconciles on demand when a collapsed tree becomes interesting.
 import { type JobRun } from "@sdk/jobs";
-import { deviceClient } from "./hub";
 import { pollJob } from "./job-poll";
 
 export type OwnerTarget = { deviceId: string; sessionId: string; agentId: number };
@@ -22,6 +21,22 @@ export interface RunSubscription {
 const ACTIVE_MS = 2000;
 const ERROR_MS = 5000;
 const MAX_ERROR_MS = 30_000;
+
+/** One owner's run-summary read. Production uses the hub's per-device client. */
+export type RunsReader = (deviceId: string, sessionId: string, agentId: number, filter: "active" | "archived") => Promise<JobRun[]>;
+let reader: RunsReader | undefined;
+/** Test seam: replace the transport (production keeps the hub device client). */
+export function setRunsReader(override?: RunsReader) {
+  reader = override;
+}
+async function runsReader(): Promise<RunsReader> {
+  if (!reader) {
+    const { deviceClient } = await import("./hub");
+    reader = (deviceId, sessionId, agentId, filter) =>
+      deviceClient(deviceId).agent(sessionId, String(agentId)).runs(filter);
+  }
+  return reader;
+}
 
 class OwnerPoller {
   readonly target: OwnerTarget;
@@ -86,9 +101,7 @@ class OwnerPoller {
     try {
       const { deviceId, sessionId, agentId } = this.target;
       const filter = [...this.subs].some((sub) => sub.archived?.()) ? "archived" : "active";
-      const runs = await pollJob(() =>
-        deviceClient(deviceId).agent(sessionId, String(agentId)).runs(filter),
-      );
+      const runs = await pollJob(async () => (await runsReader())(deviceId, sessionId, agentId, filter));
       if (generation !== this.generation) return; // Stale queued response: discard, never overwrite.
       this.failures = 0;
       this.fetched = true;

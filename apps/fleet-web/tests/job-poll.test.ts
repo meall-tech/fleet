@@ -25,7 +25,8 @@ test('job navigation waits for render and stop uses owning session', () => {
   assert.match(source, /await nextTick\(\)/);
   assert.match(source, /const owner = \{ \.\.\.props.target \}/);
   assert.match(source, /selected.value\?\.sessionId !== t.sessionId/);
-  assert.match(source, /session\(target.sessionId\).abortTask\(run.id\)/);
+  assert.match(source, /session\(props.target.sessionId\).abortTask\(run.id\)/);
+  assert.match(source, /if \(!props.online\) return/, 'navigation is gated on device reachability');
 });
 test('private forms require device, session and agent ownership; mutations gate stale results', () => {
   const source = component('OperatorInputPanel');
@@ -55,11 +56,26 @@ test('attention has one publisher and drops disconnected sessions before publica
   assert.match(attention, /controller.abort\(\); clearTimeout\(timer\)/);
 });
 
- test('owner polling survives hiding the sidebar and is independent of expanded rows', () => {
+ test('run polling runs through one shared coordinator, not per-component timers', () => {
   const source = component('NetworkSidebar');
-  const poller = source.indexOf('v-for="owner in pollingOwners"');
-  assert.ok(poller > 0);
-  assert.ok(poller < source.indexOf('<template v-if="layout.tree || ui.drawer">'));
-  assert.match(source, /poll-only @runs=/);
+  assert.match(source, /watchOwnerRuns/);
+  assert.match(source, /reconcileOwnerRuns/);
   assert.match(source, /delete ownerRuns.value\[key\]/);
+  assert.match(source, /visible: \(\) => layout.tree \|\| ui.drawer/, 'hidden panels suspend requests');
+  assert.match(source, /online: \(\) => isOnline\(owner\)/, 'offline cores suspend requests');
+  const jobs = component('SidebarJobs');
+  assert.doesNotMatch(jobs, /timer = setTimeout\(\(\) => void refresh/);
+  assert.doesNotMatch(jobs, /setInterval/);
+  assert.match(jobs, /polls nothing/);
  });
+
+test('run rows follow the shared parent/leaf contract', () => {
+  const jobs = component('SidebarJobs');
+  const sidebar = component('NetworkSidebar');
+  assert.match(jobs, /class="tree-row job"/, 'run rows reuse the TreeRow presentation primitives');
+  assert.match(jobs, /:aria-expanded="workers \? open : undefined"/);
+  assert.match(jobs, /aria-label="`Stop \$\{item.title\}`"/);
+  assert.match(jobs, /:disabled="!online"/, 'run actions are gated on reachability');
+  assert.match(sidebar, /runWorkers\(row.node, row.job\)/, 'runs with workers behave as parents');
+  assert.match(sidebar, /expanded.has\(row.key\)/, 'keyboard toggling uses the run expansion key');
+});
