@@ -38,3 +38,8 @@ Thumbs.db
 
 # Local dependency installs
 node_modules
+
+# Pack archives and local review/build staging (rebuild from source)
+*.zip
+/artifacts/
+/.fleet-pack-build/

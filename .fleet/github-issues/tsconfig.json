@@ -1,1 +1,23 @@
-{"compilerOptions": {"target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "noEmit": true, "strict": false, "skipLibCheck": true, "allowJs": true, "checkJs": false, "resolveJsonModule": true, "allowSyntheticDefaultImports": true, "paths": {"@earendil-works/pi-durable": ["/home/jpt/fleet/apps/fleet-backend/node_modules/@earendil-works/pi-durable"]}, "strictNullChecks": true}, "include": ["backend/index.ts"]}
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": false,
+    "resolveJsonModule": true,
+    "allowSyntheticDefaultImports": true,
+    "paths": {
+      "@earendil-works/pi-durable": [
+        "../../apps/fleet-backend/node_modules/@earendil-works/pi-durable"
+      ]
+    },
+    "strictNullChecks": true
+  },
+  "include": [
+    "backend/index.ts"
+  ]
+}
