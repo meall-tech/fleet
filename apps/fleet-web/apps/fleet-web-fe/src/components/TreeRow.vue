@@ -19,6 +19,7 @@ import { ago, showArchived, archivedCount, unreadReplies, replyKey } from "../cl
 
 import { inputAttention, inputSessionKey } from "../client/input-attention";
 const needsInput = computed(() => {
+  if (showArchived.value) return false;
  const n = props.node;
  if (n.type === "device") return false;
  const ids = inputAttention.value[inputSessionKey(n.deviceId, n.type === "session" ? n.session.id : n.sessionId)] ?? [];
@@ -39,7 +40,7 @@ const hasChildren = computed(() => props.node.children.length > 0 || props.hasJo
 const device = computed(() => (props.node.type === "device" ? props.node.device : undefined));
 const session = computed(() => (props.node.type === "session" ? props.node.session : undefined));
 const agent = computed(() => (props.node.type === "agent" ? props.node.agent : undefined));
-const background = computed(() => session.value
+const background = computed(() => showArchived.value ? 0 : session.value
   ? session.value.agents.reduce((n, a) => n + a.background, 0)
   : (agent.value?.background ?? 0),
 );
@@ -144,7 +145,7 @@ const title = computed(() => {
         >⌫ {{ archivedN }} archived</span
       >
       <i v-if="busy" class="dot work" title="Working" />
-      <span v-if="background" class="bg-count" :title="`${background} background task(s)`"
+      <span v-if="!showArchived && background" class="bg-count" :title="`${background} background task(s)`"
         ><i class="dot bg" />{{ background }} bg</span
       >
       <span class="acts" @click.stop>
@@ -183,9 +184,9 @@ const title = computed(() => {
       <span v-if="agent.kind === 'fork' && agent.forkedAt !== undefined" class="meta"
         >@ #{{ agent.forkedAt }}</span
       >
-      <span v-if="node.type === 'agent' && !busy && !needsInput && unreadReplies.has(replyKey(node.deviceId, node.sessionId, agent.id))" role="img" aria-label="Unread completed reply" title="Unread completed reply" style="color: #22c55e">✓</span>
+      <span v-if="!showArchived && node.type === 'agent' && !busy && !needsInput && unreadReplies.has(replyKey(node.deviceId, node.sessionId, agent.id))" role="img" aria-label="Unread completed reply" title="Unread completed reply" style="color: #22c55e">✓</span>
       <i v-if="busy" class="dot work" title="Working" />
-      <span v-if="background" class="bg-count" :title="`${background} background task(s)`"
+      <span v-if="!showArchived && background" class="bg-count" :title="`${background} background task(s)`"
         ><i class="dot bg" />{{ background }}</span
       >
       <span class="acts" @click.stop>
