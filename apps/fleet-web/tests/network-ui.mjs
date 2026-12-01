@@ -166,8 +166,12 @@ if (process.env.FLEET_DEVICE_FIXTURE === "1") {
     child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
     const code = await new Promise(resolve => child.once("close", resolve));
     if (code !== 0) throw Error(`Device fixture failed: ${code}`);
-  } finally { await close(); }
-  process.exit(0);
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  // The device fixture supplements, rather than replaces, the network suite.
+  // Keep the disposable hub alive for unread lifecycle and sidebar assertions.
 }
 const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }), headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -343,6 +347,51 @@ try {
   await expect(chat().locator(".markdown").filter({ hasText: "OPS_DESK_CHAT_TEST" })).toBeVisible({ timeout: 15000 });
   await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
   pass("Ops Desk opens a normal sidebar agent and streams in the main chat");
+  // Complete a real reply while another conversation is selected; never inject store state.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
+    const ops = page.locator(".tree-row.agent").filter({ hasText: "Proactive Ops Desk" });
+    await ops.click();
+    await send(`unread lifecycle ${width}`);
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
+    await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
+    const badge = ops.getByRole("img", { name: "Unread completed reply", exact: true });
+    await expect(badge).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(".tree-row.agent").filter({ hasText: "main" }).first().getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
+    await page.waitForTimeout(1200);
+    await expect(badge).toBeVisible();
+    // Pending operator input suppresses an existing unread completion without
+    // consuming it. Exercise the real polling/row rendering on both viewports.
+    const opsKey = await ops.getAttribute("data-key");
+    const [, , opsSession, , opsAgent] = opsKey.split("/");
+    await page.route("**/operator-inputs**", route => {
+      const url = decodeURIComponent(route.request().url());
+      return route.fulfill({ json: url.includes(`/sessions/${opsSession}/`)
+        ? [{ id: "unread-attention", agentId: opsAgent, title: "Reply required", prompt: "Continue?", state: "pending" }] : [] });
+    });
+    await expect(ops).toHaveClass(/needsInput/);
+    await expect(badge).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+    await expect(ops).not.toHaveClass(/needsInput/);
+    await expect(badge).toBeVisible();
+    await ops.click();
+    await expect(badge).toHaveCount(0);
+    if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
+    await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
+    await expect(badge).toHaveCount(0);
+  }
+  if (await page.locator(".network-sidebar.open").count()) await page.getByRole("button", { name: "Toggle network" }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Closing the mobile drawer also collapses the desktop sidebar. Restore it
+  // before asserting rendered working indicators (attached rows can be hidden).
+  if (await page.locator(".network-sidebar.collapsed").count()) {
+    await page.getByRole("button", { name: "Toggle network" }).click();
+  }
+  await expect(page.locator(".tree-row.agent.sel")).toBeVisible();
+  pass("desktop/mobile unread completion persists on correct agent and clears on view");
+
   await tab("Session");
 
   await send("hello there");
@@ -359,6 +408,11 @@ try {
   await send("!sleep 6");
   const interrupt = page.getByRole("button", { name: "Abort", exact: true });
   await expect(interrupt).toBeEnabled({ timeout: 10000 });
+  const workingRow = page.locator(".tree-row.agent.sel");
+  // Working remains visible even when row actions are exposed by hover/focus.
+  await workingRow.hover();
+  await expect(workingRow.locator('[title="Working"]')).toBeVisible();
+  await expect(workingRow.getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
   await send("queued one");
   await expect(page.locator(".queue")).toContainText("Queued: queued one");
   await page
@@ -719,6 +773,20 @@ try {
   const archivedJobRow = page.locator(`.tree-row[data-key="${archivedJobKey}"]`);
   await expect(archivedJobRow).toBeVisible();
   await expect(revealRow).toBeVisible({ timeout: 15000 });
+  // Reload removes the cached transcript so archived navigation also covers
+  // the fresh-snapshot initial-scroll versus historical-card reveal race.
+  await page.reload();
+  // Archived is a transient sidebar filter, not a persisted preference. Restore
+  // it after reload before asserting cold-snapshot archived navigation.
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await expect(archivedJobRow).toBeVisible();
+  // Expansion is transient too: a cold archived owner is not auto-selected,
+  // so its persisted job history remains behind the collapsed owner row.
+  if (await archivedJobRow.getAttribute('aria-expanded') !== 'true') {
+    await archivedJobRow.locator('button.chev').click();
+  }
+  await expect(archivedJobRow).toHaveAttribute('aria-expanded', 'true');
+  await expect(revealRow).toBeVisible({ timeout: 15000 });
   await revealRow.locator(".job-link").click();
   // The sidebar is newest-first; resolve the clicked run rather than assuming
   // it is the first agent-started transcript card.
@@ -1048,6 +1116,10 @@ try {
   await expect(agentRowByText("Child 0")).toHaveCount(1);
   // Hover the stable label, not the row center: revealing actions can move
   // the center into a different row when the sidebar is scrolled/reflowed.
+  // Selection gives the row persistent keyboard focus styling. Unlike hover,
+  // it survives the action strip reflow and subsequent SSE tree refreshes.
+  await agentRowByText("Child 0").locator('.name').click();
+  await expect(agentRowByText("Child 0")).toHaveClass(/focus/);
   await agentRowByText("Child 0").locator('.name').hover();
   await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
