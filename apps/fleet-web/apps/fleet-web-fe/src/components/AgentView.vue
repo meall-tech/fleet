@@ -373,10 +373,10 @@ watch(
         </template>
       </div>
     </header>
-    <div v-if="current?.kind === 'subagent'" class="lineage-source ownership-bar">
+    <div v-if="current?.kind === 'subagent' && current.ownerAgentId != null" class="ownership-bar">
       <CornerDownRight :size="16" aria-hidden="true" />
       <span>Subagent Spawned and Owned by</span>
-      <button v-if="current.ownerAgentId != null" class="ownership-link" @click="choose(current.ownerAgentId)">agent #{{ current.ownerAgentId }}</button>
+      <button class="ownership-link" @click="choose(current.ownerAgentId)">agent #{{ current.ownerAgentId }}</button>
     </div>
     <div class="chat-viewport">
     <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">

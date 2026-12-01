@@ -2847,3 +2847,32 @@ textarea::placeholder {
 .null { color: light-dark(#994339, #ffb4a8); font-style: italic; }
 [aria-label="App State mode"] { display:flex; gap:.3rem; border-bottom:2px solid var(--border); padding:.4rem; }
 [aria-label="App State mode"] [aria-selected="true"] { background:var(--accent); color:var(--bg); font-weight:bold; }
+
+/* Ownership is a separate flex row, never part of the breadcrumb height. */
+.ownership-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ownership-bar > svg { flex-shrink: 0; }
+.ownership-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ownership-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
