@@ -77,3 +77,17 @@ test('ordering is stable: startedAt then key, workers under their run', () => {
  const rows=sidebarRows([root],new Set(['a1',runKey('a1',10),runKey('a1',20)]),{a1:[job(20,20),job(10,10)]});
  assert.deepEqual(rows.map(r=>r.key),['a1',runKey('a1',10),'a2',runKey('a1',20),'a3','a4']);
 });
+
+test('archived runs and all their task-owned workers, including siblings, leave the active tree', () => {
+ // Before archive: run 10 owns child a2 and sibling a6 (same ownerTaskId); both group under the run row.
+ const worker=agent(2,20,10); const sibling=agent(6,22,10);
+ const owner=agent(1,1,undefined,[worker,agent(3,30,20),agent(4,25),sibling]);
+ const pre=sidebarRows([owner],new Set(['a1',runKey('a1',10)]),{a1:[job(10,10,2),job(20,30)]});
+ assert.deepEqual(pre.map(r=>r.key),['a1',runKey('a1',10),'a2','a6','a4',runKey('a1',20)]);
+ assert.ok(pre.filter(r=>r.key==='a6').every(r=>r.parent===runKey('a1',10)),'sibling ownerTaskId workers group under their run');
+ // After archive the backend cascade hides the run and every task-owned worker: the tree no
+ // longer contains a2/a6 and the runs map no longer contains run 10. Nothing may leak back.
+ const after=sidebarRows([agent(1,1,undefined,[agent(3,30,20),agent(4,25)])],new Set(['a1',runKey('a1',20),'a3']),{a1:[job(20,30)]});
+ assert.deepEqual(after.map(r=>r.key),['a1','a4',runKey('a1',20),'a3']);
+ assert.ok(!after.some(r=>['a2','a6',runKey('a1',10)].includes(r.key)));
+});

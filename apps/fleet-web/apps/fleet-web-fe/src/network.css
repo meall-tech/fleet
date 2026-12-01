@@ -343,8 +343,12 @@
 .tree-row > .dot.work + .bg-count {
   margin-left: 6px;
 }
+/* Hover/focus action icons replace the status indicators (background count and the running
+   dot on agent/subagent rows) so the icons never push the dot and misalign the row. */
 .tree-row:hover > .bg-count,
-.tree-row.focus > .bg-count {
+.tree-row.focus > .bg-count,
+.tree-row:hover > .dot.work,
+.tree-row.focus > .dot.work {
   display: none;
 }
 .dot {
