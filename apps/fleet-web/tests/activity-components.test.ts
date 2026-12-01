@@ -59,12 +59,18 @@ test('activity viewport retains fixed internal scrolling layout contract', () =>
 
 test('Extend replaces collapsibles with focused same-view navigation', async () => {
  const device=Vue.ref<any>(null);
+ const online=Vue.ref(false);
+ const requests: {resolve:(rows:any[])=>void; reject:(error:Error)=>void}[]=[];
+ const Reviews=load('PackReviewsPanel', {
+ '../client/packReviews': {listPackProposals:()=>new Promise<any[]>((resolve,reject)=>requests.push({resolve,reject}))},
+ './PackReviewCard.vue': Vue.defineComponent({render:()=>null}),
+ });
  const C=load('ExtensionsPanel', {
  '../client/packRuntime': {devicePackError:()=>'',devicePacks:()=>[],devicePacksLoaded:()=>true,loadDevicePacks:()=>{},packActivationBlocked:()=>false},
- '../client/store': {agentHandle:Vue.ref(null),agentState:Vue.ref({agent:{}}),device,online:Vue.ref(false),refreshDetail:()=>{}},
+ '../client/store': {agentHandle:Vue.ref(null),agentState:Vue.ref({agent:{}}),device,online,refreshDetail:()=>{}},
  '../client/hub': {message:String},
  './ExtensionRow.vue': Vue.defineComponent({render:()=>null}),
- './PackReviewsPanel.vue': Vue.defineComponent({setup:(_, {slots})=>()=>Vue.h('div',[slots.navigation?.(), Vue.h('p','Reviews inbox')])}),
+ './PackReviewsPanel.vue': Reviews,
  });
  const {root,app}=mount(C);
  assert.match(text(root),/Core Packs/); assert.match(text(root),/Optional packs/);
@@ -82,7 +88,31 @@ test('Extend replaces collapsibles with focused same-view navigation', async () 
    assert.match(text(root),/Select a device/);
    device.value={id:'test'}; await Vue.nextTick();
   }
-  assert.match(text(root),/Reviews inbox/);
+  const refresh=find(root,n=>n.type==='button'&&text(n)==='Refresh reviews');
+  assert.equal(all(root).filter(n=>n.type==='button'&&text(n)==='Back to packs').length,1);
+  assert.equal(all(root).filter(n=>n.type==='button'&&text(n)==='Refresh reviews').length,1);
+  const controls=find(root,n=>n.props.class==='review-controls');
+  assert.deepEqual(controls.children.filter(n=>n.type==='button'),[backButton,refresh]);
+  const section=controls.parent;
+  assert.ok(section.children.indexOf(find(section,n=>n.type==='h3'))<section.children.indexOf(controls));
+  assert.ok(section.children.indexOf(find(section,n=>n.type==='p'&&text(n).startsWith('Device-wide operator inbox')))<section.children.indexOf(controls));
+  assert.equal(refresh.props.disabled,true);
+  online.value=true; await Vue.nextTick();
+  assert.equal(refresh.props.disabled,true);
+  requests.at(-1)!.resolve([]); await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(refresh.props.disabled,false);
+  const before=requests.length;
+  refresh.props.onClick(); await Vue.nextTick();
+  assert.equal(requests.length,before+1); assert.equal(refresh.props.disabled,true);
+  requests.at(-1)!.reject(new Error('proposal service unavailable'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(text(root),/proposal service unavailable/); assert.equal(refresh.props.disabled,false);
+  refresh.props.onClick(); requests.at(-1)!.resolve([]);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.doesNotMatch(text(root),/proposal service unavailable/);
+  assert.match(text(root),/No pack proposals/);
+  online.value=false; await Vue.nextTick();
+  assert.equal(refresh.props.disabled,true);
   backButton.props.onClick(); await Vue.nextTick();
   reviewsButton = find(root,n=>n.type==='button'&&text(n)==='Pack Reviews');
   assert.notEqual(reviewsButton,previousReviewsButton, 'return mounts a new navigation control');
