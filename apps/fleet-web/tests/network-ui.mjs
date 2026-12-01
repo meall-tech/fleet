@@ -329,6 +329,20 @@ try {
     await expect(page.locator(".tree-row.agent").filter({ hasText: "main" }).first().getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
     await page.waitForTimeout(1200);
     await expect(badge).toBeVisible();
+    // Pending operator input suppresses an existing unread completion without
+    // consuming it. Exercise the real polling/row rendering on both viewports.
+    const opsKey = await ops.getAttribute("data-key");
+    const [, , opsSession, , opsAgent] = opsKey.split("/");
+    await page.route("**/operator-inputs**", route => {
+      const url = decodeURIComponent(route.request().url());
+      return route.fulfill({ json: url.includes(`/sessions/${opsSession}/`)
+        ? [{ id: "unread-attention", agentId: opsAgent, title: "Reply required", prompt: "Continue?", state: "pending" }] : [] });
+    });
+    await expect(ops).toHaveClass(/needsInput/);
+    await expect(badge).toHaveCount(0);
+    await page.unrouteAll({ behavior: "wait" });
+    await expect(ops).not.toHaveClass(/needsInput/);
+    await expect(badge).toBeVisible();
     await ops.click();
     await expect(badge).toHaveCount(0);
     if (width <= 760) await page.getByRole("button", { name: "Toggle network" }).click();
@@ -355,6 +369,9 @@ try {
   await send("!sleep 6");
   const interrupt = page.getByRole("button", { name: "Abort", exact: true });
   await expect(interrupt).toBeEnabled({ timeout: 10000 });
+  const workingRow = page.locator(".tree-row.agent.sel");
+  await expect(workingRow.locator('[title="Working"]')).toBeVisible();
+  await expect(workingRow.getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
   await send("queued one");
   await expect(page.locator(".queue")).toContainText("Queued: queued one");
   await page
