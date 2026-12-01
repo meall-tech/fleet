@@ -63,3 +63,31 @@ Installed issue pack 1.4.14 source confirms cleanup-preserved and readiness are
 parent workflow operations AFTER dedicated verification accepts implementation.
 Do not remove the active worktree or mark readiness from this worker; return
 these results to the owning workflow. No merge/deploy/new PR performed.
+
+## Retry verification (preserved implementation)
+
+Preserved pushed HEAD `341775f53e9592440e7e52676e26a719b654ba18`; audited activation:
+session/agent selection passes `false` to automatic reveal, while device behavior
+and explicit keyboard disclosure remain unchanged. Existing regression tests cover
+selection, chevrons, leaf rows and explicit keyboard controls on desktop/mobile.
+No implementation or test changes were needed; no unrelated scope added.
+
+Fetched main `aea0cba223f9d09b86a0d9c1f5ed19916d2d6df6`; merge was already
+up to date and ancestor check exited 0. No changed lockfiles or affected dependencies
+required reinstall. Working tree was clean before and after verification.
+
+Fresh execution on Node v24.22.3, Linux, disposable faux backends/hub under the
+shared resource lock:
+- `FLEET_DEVICE_FIXTURE=1 node apps/fleet-web/tests/network-ui.mjs`: PASS,
+  ALL DEVICE UI CHECKS PASSED (box-a).
+- `node apps/fleet-web/tests/network-ui.mjs`: PASS,
+  ALL NETWORK UI CHECKS PASSED, including desktop/mobile selection and keyboard
+  expansion, tree navigation, and no browser runtime errors.
+Both commands successfully rebuilt production assets and the proactive pack.
+No assertions weakened, no skips introduced. Docker-only coverage was not requested
+or rerun in this retry. All six SHA256 source/lockfile fingerprints in the previous
+section were recomputed and match exactly. These fresh results supersede the
+previous continuation's verification gap. No ignored dependency enumeration used.
+
+Ready for parent verification/report gates; checkout and dependencies retained.
+No merge, deployment, new PR or parent cleanup performed.
