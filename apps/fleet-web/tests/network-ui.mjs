@@ -989,8 +989,12 @@ try {
   await page.evaluate(() => window.restoreRecursiveFixture());
 
   // Agent archive: abort-then-archive a subagent, cascade counts, archived-only view, unarchive.
-  const agentRowByText = (text) => page.locator(".tree-row.agent").filter({ hasText: text }).first();
+  // Match the agent label, not aggregate row text (owner summaries include child names).
+  const agentRowByText = (text) => page.locator(".tree-row.agent").filter({
+    has: page.locator(".name").filter({ hasText: text }),
+  });
   const beforeArchivedInput = await page.locator(".tree-row.agent.sel").getAttribute("data-key");
+  await expect(agentRowByText("Child 0")).toHaveCount(1);
   await agentRowByText("Child 0").hover();
   await agentRowByText("Child 0").getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
