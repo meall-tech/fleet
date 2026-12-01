@@ -166,8 +166,12 @@ if (process.env.FLEET_DEVICE_FIXTURE === "1") {
     child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
     const code = await new Promise(resolve => child.once("close", resolve));
     if (code !== 0) throw Error(`Device fixture failed: ${code}`);
-  } finally { await close(); }
-  process.exit(0);
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  // The device fixture supplements, rather than replaces, the network suite.
+  // Keep the disposable hub alive for unread lifecycle and sidebar assertions.
 }
 const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }), headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
