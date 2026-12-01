@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { extractJson } from './completion.mjs';
 const exec = promisify(execFile);
 export async function github(args, cwd, signal) {
   try {
@@ -25,7 +26,8 @@ function words(text) { return (text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).
 export const markerFor = (digest) => `<!-- fleet-issue:${digest} -->`;
 export const findReceipt = (rows, marker) => issues(rows).find(row => row.body?.endsWith(`\n${marker}`));
 export function draftFrom(answer, labels) {
-  const value = JSON.parse(answer.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
+  const value = extractJson(answer);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Investigation did not return a valid issue draft.');
   if (typeof value.title !== 'string' || !value.title.trim() || /[\r\n]/.test(value.title) || value.title.length > 200 || typeof value.body !== 'string' || !value.body.trim() || value.body.length > 50000 || !Array.isArray(value.labels)) throw new Error('Investigation did not return a valid issue draft.');
   const questions = value.openQuestions ?? [];
   if (!Array.isArray(questions) || questions.length > 20 || questions.some(q => typeof q !== 'string' || !q.trim() || q.length > 1000)) throw new Error('Investigation returned invalid open questions.');

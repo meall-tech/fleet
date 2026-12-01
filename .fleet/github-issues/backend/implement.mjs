@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { github, list } from './github.mjs';
 const exec = promisify(execFile);
 export async function git(cwd, signal, ...args) {
-  try { return (await exec('git', args, {cwd, signal, timeout:120000})).stdout.trim(); }
-  catch { throw new Error(`Git ${args[0]} failed in the implementation checkout. Check Git access and worktree state.`); }
+  try { return (await exec('git', args, {cwd, signal, timeout:120000, maxBuffer:64 * 1024 * 1024})).stdout.trim(); }
+  catch (error) { throw new Error(`Git ${args[0]} failed in ${cwd}: ${error.code ?? error.signal ?? "unknown"}: ${String(error.stderr || error.message).slice(0,2000)}`, {cause:error}); }
 }
 export function matchingPulls(pulls, repo, issue, branch) {
   const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

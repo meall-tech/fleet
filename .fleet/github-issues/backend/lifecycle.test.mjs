@@ -40,7 +40,7 @@ test('actual phase admits proxied coordinator document and reaches preparation',
  vm.createContext(sandbox);
  vm.runInContext(transformSync(source,{loader:'ts',format:'cjs'}).code+'\nglobalThis.register=register;',sandbox);
  const coordinator={commit:async fn=>fn({doc:async()=>({owners})})};
- const pack=await sandbox.register({dataDir:'/fixture',durable:{open:async()=>coordinator},sessions:{resolve:async()=>({harness:{task:async()=>({state:{status:'terminal'}})}})}});
+ const pack=await sandbox.register({dataDir:'/fixture',durable:{open:async()=>coordinator},sessions:{resolve:async()=>({harness:{getTask:async()=>({state:{status:'terminal'}})}})}});
  const c=await pack.session({id:'current',cwd:'/fixture'});
  const runtime={signal:new AbortController().signal,now:()=>1,memo:async()=>undefined,agent:async()=>({cwd:'/fixture'}),commit:async fn=>fn({doc:async()=>({items:{1:run}})})};
  await c.tasks[0].phases.run({id:1,conversationId:1,input:{input:{issue:35,repository:'meall-tech/fleet'}},state:{checkpoint:{}}},runtime,{});
@@ -49,7 +49,7 @@ test('actual phase admits proxied coordinator document and reaches preparation',
 for (const failSetup of [false,true]) test(`preparation ${failSetup?'failure skips worker':'success precedes worker launch'}`,async()=>{
  const run={phases:[{status:'pending'},{status:'pending'},{status:'pending'}]};let workers=0;
  const sandbox={manifest:{components:{jobs:[{id:'github-issue-implement',phases:[{id:'prepare'},{id:'implement'},{id:'report'}]}]}},defineDoc:x=>x,defineTask:x=>x,JobRuns:{},SyntaxError,
- admitSlot:()=>{},resourceLock:async()=>'',lockedRunner:()=>{},promisify:()=>{},execFile:()=>{},
+ admitSlot:()=>{},git:async()=> '/fixture/tree',resourceLock:async()=>'',lockedRunner:()=>{},promisify:()=>{},execFile:()=>{},
  setupDependencies:async()=>{assert.equal(run.phase,'prepare');assert.equal(run.phases[1].status,'pending');if(failSetup)throw Error('INSTALL_FAILED');return 2;},
  lockInstructions:()=>'',syncPrompt:()=>'',startSubagent:async()=>{workers++;assert.equal(run.phases[0].status,'done');assert.match(run.phases[0].summary,/Preparation succeeded/);throw Error('WORKER_LAUNCH_REACHED');}};
  vm.createContext(sandbox);vm.runInContext(transformSync(source,{loader:'ts',format:'cjs'}).code+'\nglobalThis.register=register;',sandbox);

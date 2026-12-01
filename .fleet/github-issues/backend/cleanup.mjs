@@ -24,6 +24,7 @@ export async function cleanupPreservedWorktree(cwd, worktree, branch, signal, ta
   const head = await git(worktree, signal, 'rev-parse', 'HEAD');
   const remote = await git(worktree, signal, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`);
   if (remote.split(/\s+/)[0] !== head) throw Error('Cleanup refused: remote preservation is unconfirmed');
+  await removeKnownBuildOutputs(worktree, signal);
   if (await git(worktree, signal, 'status', '--porcelain', '--untracked-files=all')) throw Error('Cleanup refused: uncommitted files remain');
   await removePrivateDependencies(worktree, signal);
   await removeGeneratedArtifacts(worktree, signal);
@@ -71,4 +72,30 @@ export async function removeGeneratedArtifacts(worktree, signal) {
   for (const path of [...parents].sort((a,b)=>b.length-a.length)) {
     try { await rmdir(path); } catch (e) { if (!['ENOTEMPTY','EEXIST','ENOENT'].includes(e.code)) throw e; }
   }
+}
+
+// Explicit repository-owned build output, not arbitrary dist directories.
+// Refuse symlinks before restoring/removing anything inside the owned worktree.
+export async function removeKnownBuildOutputs(worktree, signal) {
+  const relative = 'apps/fleet-web/apps/fleet-web-fe/dist';
+  const parts = relative.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    try {
+      const stat = await lstat(join(worktree, ...parts.slice(0, i)));
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw Error('Build cleanup refused: unsafe output directory');
+    } catch (error) { if (error.code === 'ENOENT') break; throw error; }
+  }
+  const tracked = await git(worktree, signal, 'ls-files', '--', relative);
+  if (!tracked) return; // Do not authorize deletion in unrelated repositories.
+  const { readdir } = await import('node:fs/promises');
+  async function check(path) {
+    for (const entry of await readdir(path, {withFileTypes:true})) {
+      if (entry.isSymbolicLink()) throw Error('Build cleanup refused: symlink');
+      if (entry.isDirectory()) await check(join(path, entry.name));
+      else if (!entry.isFile()) throw Error('Build cleanup refused: special file');
+    }
+  }
+  try { await check(join(worktree, relative)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  await rm(join(worktree, relative), {recursive:true, force:true});
+  await git(worktree, signal, 'restore', '--source=HEAD', '--worktree', '--', relative);
 }

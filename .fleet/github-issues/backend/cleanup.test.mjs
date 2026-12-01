@@ -14,7 +14,10 @@ test('cleanup preserves ignored files even when tracked HEAD is pushed', async (
     const g = (...args) => git(root, undefined, ...args);
     await g('init', '-b', 'main');
     await writeFile(join(root, '.gitignore'), 'private.txt\n');
-    await g('add', '.gitignore');
+    const output = 'apps/fleet-web/apps/fleet-web-fe/dist';
+    await mkdir(join(root, output), {recursive:true});
+    await writeFile(join(root, output, 'index.html'), 'committed');
+    await g('add', '.');
     await g('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','base');
     await g('init','--bare',join(area,'remote.git'));
     await g('remote','add','origin',join(area,'remote.git'));
@@ -22,6 +25,8 @@ test('cleanup preserves ignored files even when tracked HEAD is pushed', async (
     const branch = 'fleet/issue-5';
     const worktree = await prepareWorktree(root, undefined, {number:5,branch,base:'main',pr:null}, 1);
     await git(worktree, undefined, 'push', 'origin', branch);
+    await writeFile(join(worktree, output, 'index.html'), 'rebuilt');
+    await writeFile(join(worktree, output, 'new.js'), 'generated');
     await writeFile(join(worktree, 'private.txt'), 'must survive');
     await assert.rejects(cleanupPreservedWorktree(root, worktree, branch, undefined, 1, 5), /ignored files remain/);
     await rm(join(worktree, 'private.txt'));
@@ -67,5 +72,32 @@ test('generated ignored logs, pack archives and browser results are removed, unk
  await removeGeneratedArtifacts(root);
  for(const name of ['pack.zip','run.log','test-results']) await assert.rejects(lstat(join(root,name)),{code:'ENOENT'});
  for(const name of ['private.txt','source.txt']) assert.ok(await lstat(join(root,name)));
+ } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test('owned build outputs are reset before final validation, source and unknown files survive', async()=>{
+ const {removeKnownBuildOutputs}=await import('./cleanup.mjs');
+ const {readFile,lstat,symlink}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'build-cleanup-'));
+ try {
+  await git(root,undefined,'init');
+  const dist=join(root,'apps/fleet-web/apps/fleet-web-fe/dist');
+  await mkdir(join(dist,'assets'),{recursive:true});
+  await writeFile(join(dist,'index.html'),'committed');
+  await writeFile(join(root,'source.ts'),'original');
+  await git(root,undefined,'add','.');
+  await git(root,undefined,'-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','base');
+  await writeFile(join(dist,'index.html'),'rebuilt');
+  await writeFile(join(dist,'assets/new.js'),'generated');
+  await writeFile(join(root,'source.ts'),'uncommitted source');
+  await writeFile(join(root,'unknown.txt'),'keep');
+  await removeKnownBuildOutputs(root);
+  assert.equal(await readFile(join(dist,'index.html'),'utf8'),'committed');
+  await assert.rejects(lstat(join(dist,'assets/new.js')),{code:'ENOENT'});
+  assert.equal(await readFile(join(root,'source.ts'),'utf8'),'uncommitted source');
+  assert.equal(await readFile(join(root,'unknown.txt'),'utf8'),'keep');
+  await symlink(join(root,'source.ts'),join(dist,'unsafe'));
+  await assert.rejects(removeKnownBuildOutputs(root),/symlink/);
+  assert.equal(await readFile(join(root,'source.ts'),'utf8'),'uncommitted source');
  } finally {await rm(root,{recursive:true,force:true});}
 });

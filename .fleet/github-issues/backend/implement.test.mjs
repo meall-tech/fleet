@@ -58,3 +58,17 @@ test('adds a closing reference without replacing an existing PR description', ()
   assert.equal(linkIssue('Refs #6',6,'acme/fleet',true),'Closes #6\n\nRefs #6');
   assert.equal(linkIssue('',6,'acme/fleet',false),'Refs #6');
 });
+
+test('git accepts ignored listings above the old 1MiB ceiling and reports actionable failures', async () => {
+  const { writeFile } = await import('node:fs/promises');
+  const root = await mkdtemp(join(tmpdir(), 'fleet-large-list-'));
+  try {
+    await git(root, undefined, 'init');
+    await writeFile(join(root,'.gitignore'), 'ignored/\n');
+    await mkdir(join(root,'ignored'));
+    await Promise.all(Array.from({length:6000}, (_, i) => writeFile(join(root,'ignored', `${i}-${'x'.repeat(190)}`), '')));
+    const listing = await git(root, undefined, 'ls-files','--others','--ignored','--exclude-standard','-z');
+    assert.ok(listing.length > 1024*1024);
+    await assert.rejects(git(root, undefined, 'not-a-command'), /Git not-a-command failed.*not a git command/s);
+  } finally { await rm(root,{recursive:true,force:true}); }
+});

@@ -6,7 +6,7 @@ test('operations use one exclusive kernel lock and preserve cancellation', async
  await lockedRunner(async (cmd,args,opts) => {
   assert.equal(cmd,'flock'); assert.deepEqual(args,['--exclusive','--timeout','1800','/lock','npm','ci']); assert.equal(opts.signal,signal);
  },'/lock')('npm',['ci'],{signal});
- assert.match(lockInstructions('/lock'),/EVERY dependency install/);
+ assert.match(lockInstructions('/lock'),/Commands mutating a shared checkout/);
 });
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -23,5 +23,21 @@ test('real concurrent processes serialize and release on failure', async () => {
   assert.equal(await readFile(out,'utf8'),'start\nend\nstart\nend\n');
   await assert.rejects(run(process.execPath,['-e','process.exit(1)'],{}));
   await run(process.execPath,['-e',''],{});
+ } finally {await rm(dir,{recursive:true,force:true});}
+});
+
+test('isolated workspaces have independent locks while shared paths agree', async () => {
+ const dir=await mkdtemp(join(tmpdir(),'fleet-scoped-lock-'));
+ try {
+  assert.notEqual(await resourceLock(dir,'/tmp/a'),await resourceLock(dir,'/tmp/b'));
+  assert.equal(await resourceLock(dir,'/tmp/a'),await resourceLock(dir,'/tmp/a/.'));
+ } finally {await rm(dir,{recursive:true,force:true});}
+});
+test('different workspace locks overlap real processes', async () => {
+ const dir=await mkdtemp(join(tmpdir(),'fleet-overlap-'));
+ try {
+  const exec=promisify(execFile);
+  const code=`const fs=require('fs');fs.writeFileSync(process.argv[1],'ready');const start=Date.now();const t=setInterval(()=>{if(fs.existsSync(process.argv[2])){clearInterval(t)}else if(Date.now()-start>3000){clearInterval(t);process.exit(1)}},10)`;
+  await Promise.all(['a','b'].map(async (name)=>lockedRunner(exec,await resourceLock(dir,join(dir,name)))(process.execPath,['-e',code,join(dir,name),join(dir,name==='a'?'b':'a')],{})));
  } finally {await rm(dir,{recursive:true,force:true});}
 });
