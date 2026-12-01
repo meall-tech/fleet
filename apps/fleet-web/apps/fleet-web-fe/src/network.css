@@ -37,10 +37,6 @@
   min-height: 74px;
   box-sizing: border-box;
 }
-.inspector > .inspector-tabs {
-  overflow-x: auto;
-  overflow-y: hidden;
-}
 .net-workspace > .network-sidebar {
   width: var(--tree-w);
   flex: 0 0 auto;
@@ -413,7 +409,9 @@
   align-items: flex-end;
   gap: 4px;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: inherit;
   padding: 2px 0;
 }
 .crumb {
