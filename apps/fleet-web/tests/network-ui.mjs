@@ -314,6 +314,26 @@ try {
   await expect(chat().locator(".markdown").filter({ hasText: "OPS_DESK_CHAT_TEST" })).toBeVisible({ timeout: 15000 });
   await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
   pass("Ops Desk opens a normal sidebar agent and streams in the main chat");
+  // Complete a real reply while another conversation is selected; never inject store state.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const ops = page.locator(".tree-row.agent").filter({ hasText: "Proactive Ops Desk" });
+    await ops.click();
+    await send(`unread lifecycle ${width}`);
+    await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
+    const badge = ops.getByRole("img", { name: "Unread completed reply", exact: true });
+    await expect(badge).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(".tree-row.agent").filter({ hasText: "main" }).first().getByRole("img", { name: "Unread completed reply", exact: true })).toHaveCount(0);
+    await page.waitForTimeout(1200);
+    await expect(badge).toBeVisible();
+    await ops.click();
+    await expect(badge).toHaveCount(0);
+    await page.locator(".tree-row.agent").filter({ hasText: "main" }).first().click();
+    await expect(badge).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  pass("desktop/mobile unread completion persists on correct agent and clears on view");
+
   await tab("Session");
 
   await send("hello there");
