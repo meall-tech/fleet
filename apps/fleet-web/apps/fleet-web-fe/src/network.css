@@ -40,9 +40,7 @@
 .inspector > .inspector-tabs {
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: none;
 }
-.inspector > .inspector-tabs::-webkit-scrollbar { display: none; }
 .net-workspace > .network-sidebar {
   width: var(--tree-w);
   flex: 0 0 auto;
@@ -415,13 +413,8 @@
   align-items: flex-end;
   gap: 4px;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  overflow: hidden;
   padding: 2px 0;
-}
-.crumbs::-webkit-scrollbar { display: none; }
 }
 .crumb {
   display: inline-flex;
