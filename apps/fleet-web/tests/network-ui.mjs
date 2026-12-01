@@ -355,6 +355,12 @@ try {
   }
   if (await page.locator(".network-sidebar.open").count()) await page.getByRole("button", { name: "Toggle network" }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
+  // Closing the mobile drawer also collapses the desktop sidebar. Restore it
+  // before asserting rendered working indicators (attached rows can be hidden).
+  if (await page.locator(".network-sidebar.collapsed").count()) {
+    await page.getByRole("button", { name: "Toggle network" }).click();
+  }
+  await expect(page.locator(".tree-row.agent.sel")).toBeVisible();
   pass("desktop/mobile unread completion persists on correct agent and clears on view");
 
   await tab("Session");

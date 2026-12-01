@@ -13,3 +13,10 @@ Require BOTH `ALL DEVICE UI CHECKS PASSED` and `ALL NETWORK UI CHECKS PASSED`. T
 Latest fetched main: 1a032e088019e7a20e543a0656cd56f8009764ec; merged into issue branch. Ancestry exit 0. Both web/backend npm ci succeeded with zero vulnerabilities. Syntax and whitespace checks passed. Full suites intentionally left to dedicated verification.
 
 Browser runner SHA256: d392a2a80d27102bb6278f75b82f3ff81be1e3191a1faded0db617c66f66cd7f. Previous browser evidence is not sufficient for this runner. Existing generated dist work is preserved in git stash `issue51-preserved-generated-dist` (not applied over newer main-generated output); checkout/dependencies retained.
+
+## Working indicator continuation
+The mobile lifecycle closes the network drawer before returning to desktop. The subsequent selected row remains attached but hidden in the collapsed sidebar. Restore the desktop sidebar and assert selected-row visibility before the busy scenario; retain the working-dot visibility and unread-exclusion assertions unchanged. This corrects test setup, not product busy semantics.
+
+Fetched main remains 1a032e088019e7a20e543a0656cd56f8009764ec; merge reported already up to date; ancestry exit 0. Verifier-generated dist preserved in stash `issue51-preserve-verifier-dist`. Resource-locked web/backend npm ci --ignore-scripts both passed (zero vulnerabilities). node --check runner and git diff --check passed. No browser/full suite execution in implementation phase.
+
+New runner SHA256 ad938ca768f18c6a2513402fcfa0ad4672d18646bbca2e5882006243aaf0116c invalidates previous browser evidence. Dedicated verifier must run the full documented fixture command and require working-dot visibility AND unread exclusion, plus all existing desktop/mobile lifecycle checks. Unit helper/test sources unchanged; prior focused evidence retained. Checkout/dependencies retained; no cleanup.
