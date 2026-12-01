@@ -30,7 +30,10 @@ export async function register(host) {
     // records are monotonic. Unavailable sessions fail closed, never expire.
     let owners: Record<string, {session: string; task: number}> = {};
     await coordinator.commit(async tx => {
-      owners = structuredClone((await tx.doc(ImplementerSlots)).owners);
+      // Transaction documents are proxies, not structured-cloneable objects.
+      // Copy primitive owner fields while the transaction is still alive.
+      owners = Object.fromEntries(Object.entries((await tx.doc(ImplementerSlots)).owners)
+        .map(([key, owner]: [string, {session:string; task:number}]) => [key, {session: owner.session, task: owner.task}]));
     }, context);
     const terminal: string[] = [];
     for (const [ownerKey, owner] of Object.entries(owners)) {

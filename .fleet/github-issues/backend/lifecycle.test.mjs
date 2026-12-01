@@ -29,3 +29,20 @@ test('actual abort finalization recovers implementation without claiming success
 test('issue creation abort cannot recover implementation memo data',async()=>{
  const f=await fixture(false); await f.definition.abort(f.task,f.runtime,{}); assert.equal(f.pushes(),0); assert.equal(f.run.status,'aborted');
 });
+test('actual phase admits proxied coordinator document and reaches preparation', async()=>{
+ let admitted = false;
+ const owners = new Proxy({'old:7':new Proxy({session:'old',task:7},{})},{});
+ assert.throws(()=>structuredClone(owners));
+ const run={phases:[{status:'pending'}]};
+ const sandbox={manifest:{components:{jobs:[{id:'github-issue-implement',phases:[{id:'prepare'}]}]}},defineDoc:x=>x,defineTask:x=>x,JobRuns:{},structuredClone,SyntaxError,
+ admitSlot:(state,terminal,key,owner)=>{assert.deepEqual(Array.from(terminal),['old:7']);state[key]=owner;admitted=true;},
+ chooseTarget:async()=>{throw Error('PREPARATION_REACHED');}};
+ vm.createContext(sandbox);
+ vm.runInContext(transformSync(source,{loader:'ts',format:'cjs'}).code+'\nglobalThis.register=register;',sandbox);
+ const coordinator={commit:async fn=>fn({doc:async()=>({owners})})};
+ const pack=await sandbox.register({dataDir:'/fixture',durable:{open:async()=>coordinator},sessions:{resolve:async()=>({harness:{task:async()=>({state:{status:'terminal'}})}})}});
+ const c=await pack.session({id:'current',cwd:'/fixture'});
+ const runtime={signal:new AbortController().signal,now:()=>1,memo:async()=>undefined,agent:async()=>({cwd:'/fixture'}),commit:async fn=>fn({doc:async()=>({items:{1:run}})})};
+ await c.tasks[0].phases.run({id:1,conversationId:1,input:{input:{issue:35,repository:'meall-tech/fleet'}},state:{checkpoint:{}}},runtime,{});
+ assert.equal(admitted,true);assert.match(run.error,/PREPARATION_REACHED/);
+});
