@@ -905,7 +905,7 @@ function keydown(e: KeyboardEvent) {
   flex-wrap: wrap;
 }
 .management-dialog::backdrop {
-  background: #000b;
+  background: rgb(var(--scrim-rgb) / 0.73);
 }
 .management-dialog:not([open]) {
   display: none;
@@ -918,11 +918,11 @@ function keydown(e: KeyboardEvent) {
   padding: 0;
   max-height: min(90dvh, 900px);
   overflow: hidden;
-  color: #f5f7f5;
+  color: var(--foreground-strong);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 18px 60px #0009;
+  box-shadow: 0 18px 60px rgb(var(--scrim-rgb) / 0.6);
 }
 .management-header {
   display: flex;
@@ -957,7 +957,7 @@ function keydown(e: KeyboardEvent) {
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #ffffff05;
+  background: rgb(var(--border-rgb) / 0.02);
 }
 .management-card h3 {
   font-size: 16px;
@@ -1008,7 +1008,7 @@ function keydown(e: KeyboardEvent) {
   overflow-wrap: anywhere;
 }
 .management-warning {
-  color: #ffd28a;
+  color: var(--warn-soft);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -1025,8 +1025,8 @@ function keydown(e: KeyboardEvent) {
   border-radius: 8px;
 }
 .management-disabled {
-  border-color: #ffd28a55;
-  background: #ffd28a0d;
+  border-color: color-mix(in srgb, var(--warn-soft) 33%, transparent);
+  background: color-mix(in srgb, var(--warn-soft) 5%, transparent);
 }
 .management-disabled p {
   margin-top: 6px;

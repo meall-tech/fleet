@@ -13,7 +13,17 @@ import {
   GitFork,
   Activity,
   Wrench,
+  Palette,
 } from "@lucide/vue";
+import {
+  initTheme,
+  setThemeMode,
+  setColorTheme,
+  getThemeMode,
+  getColorTheme,
+  type ThemeMode,
+  type ColorTheme,
+} from "./design/theme";
 import NetworkSidebar from "./components/NetworkSidebar.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
@@ -48,6 +58,21 @@ import {
   toggleTree,
   toggleInspector,
 } from "./client/store";
+
+const themeMode = ref<ThemeMode>(initTheme().mode);
+const themeColor = ref<ColorTheme>(getColorTheme());
+const themeMenu = ref(false);
+function pickThemeMode(next: ThemeMode) {
+  setThemeMode(next);
+  themeMode.value = getThemeMode();
+}
+function pickThemeColor(next: ColorTheme) {
+  setColorTheme(next);
+  themeColor.value = getColorTheme();
+}
+function dismissThemeMenu(e: PointerEvent) {
+  if (!(e.target instanceof Element) || !e.target.closest(".theme-picker")) themeMenu.value = false;
+}
 
 const onlineCount = computed(
   () => network.devices.value.filter((d) => d.status === "online").length,
@@ -173,12 +198,14 @@ function resizeInspector(e: PointerEvent) {
 onMounted(() => {
   document.addEventListener("keydown", keydown);
   document.addEventListener("pointerdown", dismissCreationMenu);
+  document.addEventListener("pointerdown", dismissThemeMenu);
   void boot();
 });
 onBeforeUnmount(() => {
   stream.stop();
   document.removeEventListener("keydown", keydown);
   document.removeEventListener("pointerdown", dismissCreationMenu);
+  document.removeEventListener("pointerdown", dismissThemeMenu);
 });
 </script>
 
@@ -194,7 +221,7 @@ onBeforeUnmount(() => {
           @click="ui.drawer = !ui.drawer"
         >
           <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></button
-        ><img class="brandmark" src="/icons/meall-mark.svg" alt="MeAll" /><strong
+        ><img class="brandmark" src="/icons/fleet-network.svg" alt="Fleet network of agents" /><strong
           >MeAll Fleet</strong
         >
         <div class="creation-menu-wrap">
@@ -206,6 +233,21 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="top-actions">
+        <div class="theme-picker">
+          <button class="icon-button theme-trigger" aria-controls="theme-picker-menu" aria-label="Theme settings" :aria-expanded="themeMenu" title="Theme settings" @click="themeMenu = !themeMenu"><Palette :size="19" /></button>
+          <div v-if="themeMenu" id="theme-picker-menu" class="theme-menu" role="group" aria-label="Theme">
+            <div class="theme-group" role="radiogroup" aria-label="Appearance">
+              <button role="radio" :aria-checked="themeMode === 'system'" :class="{ active: themeMode === 'system' }" @click="pickThemeMode('system')">System</button>
+              <button role="radio" :aria-checked="themeMode === 'light'" :class="{ active: themeMode === 'light' }" @click="pickThemeMode('light')">Light</button>
+              <button role="radio" :aria-checked="themeMode === 'dark'" :class="{ active: themeMode === 'dark' }" @click="pickThemeMode('dark')">Dark</button>
+            </div>
+            <div class="theme-group" role="radiogroup" aria-label="Color theme">
+              <button role="radio" :aria-checked="themeColor === 'green'" :class="{ active: themeColor === 'green' }" @click="pickThemeColor('green')">Fleet Green</button>
+              <button role="radio" :aria-checked="themeColor === 'amber'" :class="{ active: themeColor === 'amber' }" @click="pickThemeColor('amber')">Amber</button>
+              <button role="radio" :aria-checked="themeColor === 'violet'" :class="{ active: themeColor === 'violet' }" @click="pickThemeColor('violet')">Violet</button>
+            </div>
+          </div>
+        </div>
         <button
           class="icon-button"
           title="How this works"
@@ -266,7 +308,7 @@ onBeforeUnmount(() => {
       </template>
       <OfflinePanel v-else-if="selected && device" :device="device" />
       <section v-else class="welcome">
-        <img class="welcome-symbol" src="/icons/meall-mark.svg" alt="MeAll Fleet" />
+        <img class="welcome-symbol" src="/icons/fleet-network.svg" alt="Fleet network of agents" />
         <span class="eyebrow">MEALL FLEET NETWORK</span>
         <h1>Close the tab.<br />The work continues.</h1>
         <p>Agents run on your devices. This page is only a window into them.</p>

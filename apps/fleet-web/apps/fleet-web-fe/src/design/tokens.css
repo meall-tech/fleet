@@ -1,0 +1,233 @@
+/*
+ * Fleet design-system tokens.
+ *
+ * Foundation: NeonKit (https://neonkit.heyaadi.com/) token conventions with the
+ * shadcn/ui (https://ui.shadcn.com/) semantic vocabulary (--background,
+ * --foreground, --card, --border, --primary/--accent, --ring, --radius),
+ * cross-checked against chatcn.dev (https://chatcn.dev/) for the
+ * conversational-surface palette (syntax, transcript, composer tokens).
+ *
+ * NeonKit and chatcn.dev are React-oriented; this is a tokens-first adoption:
+ * their token/styling conventions are ported into the Vue app while all
+ * component logic stays identical.
+ *
+ * Layers:
+ *   1. :root               — shared primitives + dark (default) semantic tokens
+ *   2. [data-theme-mode]   — light-mode overrides (system preference resolved
+ *                            by src/design/theme.ts and forced via the picker)
+ *   3. [data-theme=…]      — selectable color themes, each theming both modes
+ */
+
+:root {
+  /* ---- shared primitives ------------------------------------------------ */
+  color-scheme: dark;
+
+  /* Alpha carriers: borders/scrims/tints are single-hue alphas, so themes and
+     modes only need to swap the channel triplet. */
+  --border-rgb: 255 255 255; /* hairlines & subtle fills */
+  --scrim-rgb: 0 0 0;        /* overlays, backdrops, shadows */
+  --accent-rgb: 0 216 127;   /* Fleet green */
+  --success-rgb: 111 207 151;
+  --warn-rgb: 242 201 76;
+  --danger-rgb: 255 107 107;
+  --glow-green-rgb: 32 42 38; /* hero gradient wash */
+
+  /* Typography + shape (NeonKit scale) */
+  --font-sans: "DM Sans", sans-serif;
+  --font-title: "Manrope", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 11px;
+  --radius-xl: 15px;
+  --ring-offset: 3px;
+
+  /* ---- dark (default) semantic tokens ----------------------------------- */
+  --background: #060706;
+  --foreground: #f2eeee;
+  --foreground-strong: #f5f7f5;
+  --foreground-soft: #e8ecec;
+  --foreground-soft-2: #d4c7ca;
+  --muted-foreground: #9ca59f;
+  --faint-foreground: #8d7778;
+
+  --card: #151515;
+  --surface: #171a1b;
+  --surface-2: #191c1e; /* inputs */
+  --panel: #141718;     /* deep panels */
+  --elevated: #202426;  /* chips, resting controls */
+  --elevated-2: #24282a;
+  --elevated-3: #303638;
+  --elevated-border: #3d4448;
+
+  --primary: #00d87f;
+  --accent: var(--primary);
+  --accent-hover: #2fbd86;
+  --on-accent: #07130d;
+  --logo-tile: #ffffff;
+
+  --success-dot: #57c785;
+  --success-bg: #25352f;
+  --success-bg-strong: #24543a;
+  --success-on-bg: #b9f2cf;
+  --success-border: #3f6b52;
+
+  --warn: #f2c94c;
+  --warn-strong: #e8be45;
+  --warn-soft: #ffd28a;
+  --warn-dot: #e3a64b;
+  --warn-deep: #6b5a24;
+
+  --danger: #ff6b6b;
+  --danger-strong: #ff647a;
+  --danger-soft: #ffb0aa;
+  --danger-muted: #f17b78;
+  --danger-deep: #c94f5d;
+  --danger-line: #e08070;
+  --danger-border: #6b4245;
+  --danger-bg: #462b2d;
+
+  --info: #8ab4ff;
+  --info-deep: #155ca0;
+
+  --neutral-fill: #8b9698;
+  --neutral-fill-strong: #e4e8e5;
+  --scrollbar-thumb: #798583;
+  --scrollbar-track: #202426;
+
+  --glow-green: #202a26;
+
+  /* Syntax palette (shared JSON + code tokens) */
+  --syntax-key: #ffd08a;
+  --syntax-string: #8ee0ad;
+  --syntax-string-2: #e6b98f;
+  --syntax-number: #d4a5ff;
+  --syntax-boolean: #dfb0ff;
+  --syntax-null: #ffb4a8;
+  --syntax-function: #ffd38a;
+  --syntax-property: #9ed8cf;
+  --syntax-object: #7edbd1;
+  --syntax-array: #f0a4bc;
+  --syntax-type: #8fb6ff;
+  --syntax-comment: #8d7778;
+  --syntax-punct: #b8a6a7;
+
+  /* ---- legacy aliases (existing component styles) ------------------------ */
+  --secondary: var(--muted-foreground);
+  --muted: var(--muted-foreground);
+  --faint: var(--muted-foreground);
+  --line: rgb(var(--border-rgb) / 0.12);
+  --border: var(--line);
+  --bg: var(--background);
+  --text-primary: var(--foreground);
+  --hover: rgb(var(--border-rgb) / 0.08);
+}
+
+/* ---- light mode ----------------------------------------------------------- */
+:root[data-theme-mode="light"] {
+  color-scheme: light;
+
+  --border-rgb: 22 27 24;
+  --glow-green-rgb: 180 214 196;
+
+  --background: #f6f7f5;
+  --foreground: #1d221f;
+  --foreground-strong: #101412;
+  --foreground-soft: #39403b;
+  --foreground-soft-2: #4d544f;
+  --muted-foreground: #5f6863;
+  --faint-foreground: #8a918b;
+
+  --card: #ffffff;
+  --surface: #fbfcfb;
+  --surface-2: #f0f2f0;
+  --panel: #f4f6f4;
+  --elevated: #ecefee;
+  --elevated-2: #e2e5e3;
+  --elevated-3: #d5d9d7;
+  --elevated-border: #c4c9c6;
+
+  --primary: #00c473;
+  --accent: var(--primary);
+  --accent-hover: #00a35e;
+  --on-accent: #06251a;
+  --logo-tile: #ffffff;
+
+  --success-dot: #1f9d5c;
+  --success-bg: #e6f3eb;
+  --success-bg-strong: #cfe8d9;
+  --success-on-bg: #14532d;
+  --success-border: #8cc9a6;
+
+  --warn: #946808;
+  --warn-strong: #8a6d0b;
+  --warn-soft: #b45309;
+  --warn-dot: #d97706;
+  --warn-deep: #7c5c0a;
+
+  --danger: #d54242;
+  --danger-strong: #dc2645;
+  --danger-soft: #c13345;
+  --danger-muted: #c2413a;
+  --danger-deep: #bb3a44;
+  --danger-line: #d99a92;
+  --danger-border: #e7b6b2;
+  --danger-bg: #fbe6e6;
+
+  --info: #2563eb;
+  --info-deep: #1d4ed8;
+
+  --neutral-fill: #b0b6b2;
+  --neutral-fill-strong: #6d736f;
+  --scrollbar-thumb: #b4bab6;
+  --scrollbar-track: #e8eae8;
+
+  --glow-green: #dcebe2;
+
+  --syntax-key: #704000;
+  --syntax-string: #176437;
+  --syntax-string-2: #9a5b1a;
+  --syntax-number: #155ca0;
+  --syntax-boolean: #7834a0;
+  --syntax-null: #994339;
+  --syntax-function: #8a5d00;
+  --syntax-property: #0f766e;
+  --syntax-object: #0e7490;
+  --syntax-array: #be185d;
+  --syntax-type: #1d4ed8;
+  --syntax-comment: #94a09a;
+  --syntax-punct: #6b736f;
+}
+
+/* ---- selectable color themes (accent swaps on the Fleet base) ------------- */
+:root[data-theme="amber"] {
+  --accent-rgb: 251 191 36;
+  --primary: #fbbf24;
+  --accent: var(--primary);
+  --accent-hover: #fcd34d;
+  --on-accent: #201604;
+  --glow-green-rgb: 58 44 18;
+}
+:root[data-theme="amber"][data-theme-mode="light"] {
+  --primary: #b45309;
+  --accent: var(--primary);
+  --accent-hover: #92400e;
+  --on-accent: #ffffff;
+  --glow-green-rgb: 235 205 150;
+}
+
+:root[data-theme="violet"] {
+  --accent-rgb: 167 139 250;
+  --primary: #a78bfa;
+  --accent: var(--primary);
+  --accent-hover: #c4b5fd;
+  --on-accent: #1b1033;
+  --glow-green-rgb: 36 27 61;
+}
+:root[data-theme="violet"][data-theme-mode="light"] {
+  --primary: #7c3aed;
+  --accent: var(--primary);
+  --accent-hover: #6d28d9;
+  --on-accent: #ffffff;
+  --glow-green-rgb: 216 205 245;
+}
