@@ -763,41 +763,46 @@ try {
   await page.evaluate(() => { Element.prototype.scrollIntoView = window.__originalScrollIntoView; });
   pass("durable jobs: run cards with phases and steps, stop, approval across reload, agent run, task tree, stop all");
 
-  // Archived view retains job history and navigation without restoring its owner.
+  // Archive is presentation-only: history remains available in the transcript,
+  // but live job rows and activity must not leak into the archive tree.
   const archivedJobOwner = page.locator(".tree-row.agent.sel");
   const archivedJobKey = await archivedJobOwner.getAttribute("data-key");
   await archivedJobOwner.hover();
   await archivedJobOwner.getByRole("button", { name: /Archive agent/ }).click();
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
-  await page.getByRole("button", { name: "Archived", exact: true }).click();
-  const archivedJobRow = page.locator(`.tree-row[data-key="${archivedJobKey}"]`);
-  await expect(archivedJobRow).toBeVisible();
-  await expect(revealRow).toBeVisible({ timeout: 15000 });
-  // Reload removes the cached transcript so archived navigation also covers
-  // the fresh-snapshot initial-scroll versus historical-card reveal race.
-  await page.reload();
-  // Archived is a transient sidebar filter, not a persisted preference. Restore
-  // it after reload before asserting cold-snapshot archived navigation.
-  await page.getByRole("button", { name: "Archived", exact: true }).click();
-  await expect(archivedJobRow).toBeVisible();
-  // Expansion is transient too: a cold archived owner is not auto-selected,
-  // so its persisted job history remains behind the collapsed owner row.
-  if (await archivedJobRow.getAttribute('aria-expanded') !== 'true') {
-    await archivedJobRow.locator('button.chev').click();
+  for (const width of [1280, 900]) {
+    await page.setViewportSize({ width, height: 900 });
+    const toggle = page.getByRole("button", { name: "Show archived agents", exact: true });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(toggle).toHaveAttribute("title", "Show archived agents");
+    await expect(toggle).toHaveText("");
+    expect(await toggle.evaluate(el => el.nextElementSibling?.getAttribute("aria-label"))).toBe("Manage devices");
+    await toggle.click();
+    const activeToggle = page.getByRole("button", { name: "Show active agents", exact: true });
+    await expect(activeToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(activeToggle).toHaveAttribute("title", "Show active agents");
+    const sessions = await page.locator(".tree-row.session").count();
+    await expect(page.locator(".tree-head")).toContainText(`Archive (${sessions} sessions)`);
+    await expect(page.locator(".network-device-count")).toHaveCount(0);
+    await expect(page.locator(`.tree-row[data-key="${archivedJobKey}"]`)).toBeVisible();
+    await expect(page.locator(".tree-row .bg-count, .tree-row .dot.work, .tree-row.needsInput, .tree-row [aria-label='Unread completed reply'], .job-link")).toHaveCount(0);
+    await activeToggle.click();
+    await expect(page.locator(".tree-head")).toContainText("NETWORK");
+    await expect(page.locator(".network-device-count")).toContainText("online");
   }
-  await expect(archivedJobRow).toHaveAttribute('aria-expanded', 'true');
-  await expect(revealRow).toBeVisible({ timeout: 15000 });
-  await revealRow.locator(".job-link").click();
-  // The sidebar is newest-first; resolve the clicked run rather than assuming
-  // it is the first agent-started transcript card.
-  const revealedRun = await revealRow.locator(".job-link").getAttribute("data-run-id");
-  await expect(chat().locator(`[data-job-run="${revealedRun}"]`)).toBeInViewport({ timeout: 15000 });
-  await expect(archivedJobRow).toHaveClass(/sel/);
-  await archivedJobRow.hover();
-  await archivedJobRow.getByRole("button", { name: /Unarchive agent/ }).click();
-  await page.getByRole("button", { name: "Active", exact: true }).click();
-  await expect(archivedJobRow).toBeVisible();
-  pass("archived job owner: history navigation without unarchiving");
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.getByRole("button", { name: "Show archived agents", exact: true }).click();
+  const restoredOwner = page.locator(`.tree-row[data-key="${archivedJobKey}"]`);
+  await restoredOwner.hover();
+  await restoredOwner.getByRole("button", { name: /Unarchive agent/ }).click();
+  await page.getByRole("button", { name: "Show active agents", exact: true }).click();
+  await expect(restoredOwner).toBeVisible();
+  // Archiving clears the selected owner. Unarchiving restores the row, not
+  // selection: explicitly restore it before the private-input fixture reload.
+  await restoredOwner.click();
+  await expect(restoredOwner).toHaveClass(/\bsel\b/);
+  await expect(page.locator(".device-chip")).toHaveText("box-b");
+  pass("archive presentation: accessible toggle, session count, hidden live details, desktop/narrow switching");
 
   // Controlled network fixtures exercise actual private form rendering and draft isolation.
   const inputs = [
@@ -1151,7 +1156,7 @@ try {
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
   await expect(agentRowByText("Child 0")).toHaveCount(0, { timeout: 10000 });
   await expect(page.locator(".tree-row.session").filter({ hasText: "archived" }).first()).toBeVisible({ timeout: 10000 });
-  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await page.getByRole("button", { name: "Show archived agents", exact: true }).click();
   const archivedRow = agentRowByText("Child 0");
   await expect(archivedRow).toBeVisible({ timeout: 10000 });
   const archivedKey = await archivedRow.getAttribute("data-key");
@@ -1168,7 +1173,7 @@ try {
   pass("archived input owner: attention navigates to archived owner without unarchiving");
   await archivedRow.hover();
   await archivedRow.getByRole("button", { name: /Unarchive agent/ }).click();
-  await page.getByRole("button", { name: "Active", exact: true }).click();
+  await page.getByRole("button", { name: "Show active agents", exact: true }).click();
   await expect(agentRowByText("Child 0")).toBeVisible({ timeout: 10000 });
   await page.locator(`.tree-row[data-key="${beforeArchivedInput}"]`).click();
   pass("agent archive: hide, archived-only view, unarchive with history intact");

@@ -23,7 +23,6 @@ import {
   ui,
   panelKeys,
   showArchived,
-  archivedCount,
   archiveAgent,
   unarchiveAgent,
   displayTree,
@@ -270,6 +269,7 @@ async function resumeProvisionStatus() {
 const ownerRuns = ref<Record<string, JobRun[]>>({});
 const jobCounts = computed(() => Object.fromEntries(Object.entries(ownerRuns.value).map(([key, runs]) => [key, runs.length])));
 const pollingOwners = computed(() => {
+ if (showArchived.value) return [];
  const owners: TreeNode[] = [];
  const walk = (nodes: TreeNode[]) => { for (const node of nodes) { if (node.type === "agent") owners.push(node); walk(node.children); } };
  walk(displayTree.value); return owners;
@@ -278,10 +278,10 @@ watch(pollingOwners, owners => {
  const keys = new Set(owners.map(owner => owner.key));
  for (const key of Object.keys(ownerRuns.value)) if (!keys.has(key)) delete ownerRuns.value[key];
 });
-const hasChildren = (node: TreeNode) => node.children.length > 0 || (jobCounts.value[node.key] ?? 0) > 0;
+const hasChildren = (node: TreeNode) => node.children.length > 0 || (!showArchived.value && (jobCounts.value[node.key] ?? 0) > 0);
 
 type Row = SidebarRow;
-const rows = computed(() => sidebarRows(displayTree.value, expanded.value, ownerRuns.value));
+const rows = computed(() => sidebarRows(displayTree.value, expanded.value, showArchived.value ? {} : ownerRuns.value));
 const focusKey = ref<string>();
 const list = ref<HTMLElement>();
 
@@ -431,23 +431,24 @@ function keydown(e: KeyboardEvent) {
       </div>
     <template v-if="layout.tree || ui.drawer">
       <header class="tree-head">
-        <span
+        <span v-if="showArchived"
+          ><Archive :size="16" aria-hidden="true" />Archive ({{ network.devices.value.reduce((total, device) => total + (device.tree?.sessions.length ?? 0), 0) }} sessions)</span
+        >
+        <span v-else
           ><Network :size="16" />NETWORK
-          <span
-            class="network-device-count"
-            :title="`${network.devices.value.length} configured devices`"
+          <span class="network-device-count" :title="`${network.devices.value.length} configured devices`"
             >({{ network.devices.value.filter((d) => d.status === "online").length }} online)</span
           ></span
         >
         <button
-          class="small"
+          class="small icon-button"
           type="button"
+          :aria-label="showArchived ? 'Show active agents' : 'Show archived agents'"
           :aria-pressed="showArchived"
           :title="showArchived ? 'Show active agents' : 'Show archived agents'"
           @click="((showArchived = !showArchived), undefined)"
         >
           <ArchiveRestore v-if="showArchived" :size="14" aria-hidden="true" /><Archive v-else :size="14" aria-hidden="true" />
-          {{ showArchived ? "Active" : "Archived" }}
         </button>
         <button
           aria-label="Manage devices"
@@ -748,7 +749,7 @@ function keydown(e: KeyboardEvent) {
         <template v-for="row in rows" :key="row.key">
         <TreeRow v-if="!row.job"
           :node="row.node"
-          :has-job-children="!!jobCounts[row.node.key]"
+          :has-job-children="!showArchived && !!jobCounts[row.node.key]"
           :depth="row.depth"
           :open="expanded.has(row.node.key)"
           :selected="isSelected(row.node)"
