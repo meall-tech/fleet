@@ -582,3 +582,27 @@ img[src$="openai.png"] {padding:1.5px}
   .chat-header .lineage-source { font-size: 8px; line-height: 12px; margin: 2px 4px 0; }
 
 }
+
+/* Let the entire navigation/options strip scroll, not truncated labels. */
+@media (max-width: 760px) {
+  .chat-header .lineage-toolbar,
+  .inspector > .inspector-tabs {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .chat-header .lineage-toolbar::-webkit-scrollbar,
+  .inspector > .inspector-tabs::-webkit-scrollbar { display: none; }
+  .net-workspace .conversation-lineage {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  .lineage-toolbar > button,
+  .inspector > .inspector-tabs button { flex-shrink: 0; }
+  .conversation-lineage .crumb { max-width: none; }
+  .conversation-lineage .crumb-name,
+  .conversation-lineage .device-chip { overflow: visible; text-overflow: clip; }
+}
