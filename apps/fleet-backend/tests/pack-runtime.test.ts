@@ -135,6 +135,7 @@ test("dynamic contributions preserve exact selections, managed identities and re
     const packSession = await host.sessions.resolve(session.id, ctx);
     const managed = await packSession.findAgent("ops-desk", ctx);
     assert.ok(managed);
+    await assert.rejects(() => store.startPeer(target.row, { from: managed.summary.id, key: "managed-peer", cwd: t.work }), /cannot derive peers safely/);
     await assert.rejects(() => store.configure(target.row, managed.conversation, { cwd: t.work }), /assigned working directory/);
     await assert.rejects(() => store.setExtension(target.row, target.c, { name: "runtime-proof.managed", enabled: true }), /managing pack/);
     const inherited = await store.createAgent(target.row, { from: managed.summary.id });

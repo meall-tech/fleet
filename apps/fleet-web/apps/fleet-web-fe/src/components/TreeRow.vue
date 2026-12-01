@@ -17,8 +17,16 @@ import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
 import { ago, showArchived, archivedCount } from "../client/store";
 
+import { inputAttention, inputSessionKey } from "../client/input-attention";
+const needsInput = computed(() => {
+ const n = props.node;
+ if (n.type === "device") return false;
+ const ids = inputAttention.value[inputSessionKey(n.deviceId, n.type === "session" ? n.session.id : n.sessionId)] ?? [];
+ return n.type === "session" ? ids.length > 0 : ids.includes(String(n.agent.id));
+});
 const props = defineProps<{
   node: TreeNode;
+  hasJobChildren?: boolean;
   depth: number;
   open: boolean;
   selected: boolean;
@@ -27,7 +35,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ toggle: []; activate: []; action: [name: string] }>();
 
-const hasChildren = computed(() => props.node.children.length > 0);
+const hasChildren = computed(() => props.node.children.length > 0 || props.hasJobChildren);
 const device = computed(() => (props.node.type === "device" ? props.node.device : undefined));
 const session = computed(() => (props.node.type === "session" ? props.node.session : undefined));
 const agent = computed(() => (props.node.type === "agent" ? props.node.agent : undefined));
@@ -83,7 +91,7 @@ const title = computed(() => {
 <template>
   <div
     class="tree-row"
-    :class="[node.type, { sel: selected, focus: focused, stale: node.stale }]"
+    :class="[node.type, { needsInput, sel: selected, focus: focused, stale: node.stale }]"
     :style="{ '--depth': depth }"
     role="treeitem"
     :aria-level="depth + 1"
@@ -214,3 +222,7 @@ const title = computed(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.tree-row.needsInput { color: #e8be45; background: #e8be4515; }
+</style>
