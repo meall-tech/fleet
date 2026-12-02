@@ -1,0 +1,428 @@
+<script setup lang="ts">
+/**
+ * About + Settings modal (#93). Replaces the former help-only dialog as a
+ * new `ui.dialog` kind "settings"; the header "?"-slot button (now a
+ * gear/about icon) and the `/help` slash command both open it. The old
+ * help content survives as the "Getting started" section.
+ *
+ * Rendered inside the existing dialog system: .modal-backdrop, Escape and
+ * Tab-trap handling live in App.vue; this component owns nothing but its
+ * sections and actions.
+ */
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import FleetButton from "../design/Button.vue";
+import { CircleCheck, Download, Info, Palette, Bell, CircleHelp, ExternalLink, X } from "@lucide/vue";
+import {
+  COLOR_THEMES,
+  getThemeMode,
+  getColorTheme,
+  setThemeMode,
+  setColorTheme,
+  onThemeChange,
+  type ThemeMode,
+  type ColorTheme,
+} from "../design/theme";
+import { appIconUrl } from "../design/appIcon";
+import { appVersionInfo } from "../version";
+import {
+  installUi,
+  notificationUi,
+  versionLabel,
+} from "../pwa/settingsModel";
+import {
+  notificationPermission,
+  requestNotificationAccess,
+  showLocalNotification,
+  type NotificationPermission,
+} from "../pwa/notifications";
+import type { InstallController, InstallState } from "../pwa/install";
+import {
+  APP_REPO_URL,
+  LEARNING_CALLOUT,
+  LEARNING_STEPS,
+  SETTINGS_SECTIONS,
+  type SettingsSection,
+} from "./settingsContent";
+
+const props = defineProps<{
+  /** The shared install controller already connected in App.vue (#89 item 4). */
+  install: InstallController;
+  installState: InstallState;
+  installSteps: string[];
+  installing: boolean;
+  /** Initial active section ("help" when opened by the /help command). */
+  initialSection?: string;
+}>();
+const emit = defineEmits<{ "request-install": []; close: [] }>();
+
+const MODES: Array<{ id: ThemeMode; label: string }> = [
+  { id: "system", label: "System" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+];
+const mode = ref<ThemeMode>(getThemeMode());
+const color = ref<ColorTheme>(getColorTheme());
+const detachTheme = onThemeChange((state) => {
+  mode.value = state.mode;
+  color.value = state.color;
+});
+function pickMode(next: ThemeMode) {
+  setThemeMode(next);
+}
+function pickColor(next: ColorTheme) {
+  setColorTheme(next);
+}
+
+const active = ref<SettingsSection>(isSection(props.initialSection) ? props.initialSection : "about");
+function isSection(value: string | undefined): value is SettingsSection {
+  return SETTINGS_SECTIONS.some((s) => s.id === value);
+}
+function show(id: SettingsSection) {
+  active.value = id;
+}
+
+const version = computed(() => versionLabel(appVersionInfo().version, appVersionInfo().build));
+const installStatus = computed(() => installUi(props.installState));
+const standalone = computed(() => props.installState.installed);
+function openRepo() {
+  window.open(APP_REPO_URL, "_blank", "noopener");
+}
+
+const permission = ref<NotificationPermission>(notificationPermission());
+const notice = ref("");
+const testing = ref(false);
+const notification = computed(() => notificationUi(permission.value));
+async function enable() {
+  if (testing.value) return;
+  testing.value = true;
+  try {
+    permission.value = await requestNotificationAccess();
+    notice.value =
+      permission.value === "granted"
+        ? "Notifications enabled."
+        : permission.value === "no-worker"
+          ? "Permission granted, but the service worker is not active yet. Reload the page."
+          : "Permission request dismissed. Notifications stay off.";
+  } finally {
+    testing.value = false;
+  }
+}
+async function test() {
+  if (!notification.value.canTest || testing.value) return;
+  testing.value = true;
+  try {
+    const sent = await showLocalNotification("Fleet", "Local test notification. Routing works.");
+    notice.value = sent ? "Test notification sent." : "The test notification could not be shown.";
+  } finally {
+    testing.value = false;
+  }
+}
+
+const navEl = ref<HTMLElement>();
+function onKeydown(e: KeyboardEvent) {
+  // Left/Right move between sections; Escape/close and the Tab trap stay in App.vue.
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const index = SETTINGS_SECTIONS.findIndex((s) => s.id === active.value);
+  const delta = e.key === "ArrowRight" ? 1 : -1;
+  const next = SETTINGS_SECTIONS[(index + delta + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length];
+  show(next.id);
+  e.preventDefault();
+  navEl.value?.querySelector<HTMLElement>(`[data-section-id="${next.id}"]`)?.focus();
+}
+onMounted(() => document.addEventListener("keydown", onKeydown));
+onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
+</script>
+
+<template>
+  <div class="modal-backdrop" @click.self="emit('close')">
+    <section class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <header>
+        <div>
+          <span class="eyebrow">FLEET SETTINGS</span>
+          <h2 id="settings-title">About &amp; settings</h2>
+        </div>
+        <FleetButton variant="icon" icon-only aria-label="Close settings" @click="emit('close')">
+          <X :size="18" />
+        </FleetButton>
+      </header>
+
+      <div class="settings-body">
+        <nav ref="navEl" class="settings-nav" role="tablist" aria-label="Settings sections">
+          <FleetButton
+            v-for="section in SETTINGS_SECTIONS"
+            :key="section.id"
+            variant="secondary"
+            role="tab"
+            :data-section-id="section.id"
+            class="settings-nav-item"
+            :aria-selected="active === section.id"
+            :tabindex="active === section.id ? 0 : -1"
+            @click="show(section.id)"
+          >
+            <strong>{{ section.label }}</strong>
+            <small>{{ section.hint }}</small>
+          </FleetButton>
+        </nav>
+
+        <div class="settings-panel" role="tabpanel" :aria-label="active">
+          <!-- About -->
+          <section v-if="active === 'about'" class="settings-section about-section">
+            <img class="settings-logo" :src="appIconUrl" alt="Fleet network of agents" />
+            <div>
+              <h3>MeAll Fleet</h3>
+              <p class="settings-version">{{ version }}</p>
+              <p class="settings-identity">
+                A network of durable agents that run on your devices. This page is only a window
+                into them.
+              </p>
+              <p class="settings-identity">
+                <FleetButton variant="secondary" class="settings-repo" @click="openRepo">
+                  <ExternalLink :size="14" />View on GitHub
+                </FleetButton>
+              </p>
+              <p class="settings-identity" data-test="pwa-standalone">
+                <CircleCheck :size="15" />
+                {{ standalone ? "Running as an installed app." : "Running in a browser tab." }}
+              </p>
+            </div>
+          </section>
+
+          <!-- Appearance -->
+          <section v-else-if="active === 'appearance'" class="settings-section">
+            <h3><Palette :size="16" />Appearance</h3>
+            <div class="settings-row" role="radiogroup" aria-label="Mode">
+              <span class="settings-row-label">Mode</span>
+              <div class="settings-options">
+                <FleetButton
+                  v-for="m in MODES"
+                  :key="m.id"
+                  variant="secondary"
+                  role="radio"
+                  :aria-checked="mode === m.id"
+                  :class="{ active: mode === m.id }"
+                  @click="pickMode(m.id)"
+                >{{ m.label }}</FleetButton>
+              </div>
+            </div>
+            <div class="settings-row" role="radiogroup" aria-label="Color theme">
+              <span class="settings-row-label">Color theme</span>
+              <div class="settings-options">
+                <FleetButton
+                  v-for="c in COLOR_THEMES"
+                  :key="c"
+                  variant="secondary"
+                  role="radio"
+                  :aria-checked="color === c"
+                  :class="{ active: color === c }"
+                  @click="pickColor(c)"
+                >{{ c }}</FleetButton>
+              </div>
+            </div>
+            <p class="settings-note">Changes apply immediately and persist on this device. The header theme picker shows the same choices.</p>
+          </section>
+
+          <!-- PWA install -->
+          <section v-else-if="active === 'pwa'" class="settings-section">
+            <h3><Download :size="16" />Install as an app</h3>
+            <p class="settings-status" data-test="install-status">{{ installStatus.status }}</p>
+            <div v-if="installStatus.showInstall" class="settings-row">
+              <FleetButton variant="primary" :disabled="installing" @click="emit('request-install')">
+                <strong>Install Fleet</strong><small>Run as an app in its own window.</small>
+              </FleetButton>
+            </div>
+            <div v-if="installStatus.showManualSteps" class="settings-manual">
+              <strong>Manual installation</strong>
+              <ol><li v-for="step in installSteps" :key="step">{{ step }}</li></ol>
+            </div>
+            <p v-if="installStatus.installed" class="settings-note">Fleet is installed on this device.</p>
+          </section>
+
+          <!-- Notifications -->
+          <section v-else-if="active === 'notifications'" class="settings-section">
+            <h3><Bell :size="16" />Notifications</h3>
+            <p>
+              <span class="settings-badge" :data-tone="notification.tone" data-test="permission-badge">{{ notification.badge }}</span>
+            </p>
+            <p class="settings-status" data-test="permission-description">{{ notification.description }}</p>
+            <div class="settings-row">
+              <FleetButton
+                v-if="notification.canEnable"
+                variant="primary"
+                data-test="enable-notifications"
+                @click="enable"
+              >Enable notifications</FleetButton>
+              <FleetButton
+                variant="secondary"
+                data-test="test-notification"
+                :disabled="!notification.canTest || testing"
+                @click="test"
+              >Send test notification</FleetButton>
+            </div>
+            <p class="settings-note">
+              Notifications currently cover local tests only. Real push activates once the Fleet
+              backend has a notification source; the routing plumbing is already in place.
+            </p>
+            <p v-if="notice" class="settings-note" role="status" data-test="notification-notice">{{ notice }}</p>
+          </section>
+
+          <!-- Getting started (preserved help content) -->
+          <section v-else class="settings-section help-section">
+            <h3><CircleHelp :size="16" />Getting started</h3>
+            <p class="settings-status">What makes this durable?</p>
+            <ol class="learning-list">
+              <li v-for="step in LEARNING_STEPS" :key="step.n">
+                <span>{{ step.n }}</span>
+                <div><strong>{{ step.title }}</strong><p>{{ step.body }}</p></div>
+              </li>
+            </ol>
+            <div class="callout"><Info :size="18" /><span>{{ LEARNING_CALLOUT }}</span></div>
+          </section>
+        </div>
+      </div>
+      <footer>
+        <FleetButton variant="secondary" data-test="settings-done" @click="emit('close')">Done</FleetButton>
+      </footer>
+    </section>
+  </div>
+</template>
+
+<style>
+.settings-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88vh, 860px);
+  width: min(760px, calc(100vw - 32px));
+}
+.settings-body {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 16px;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.settings-nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md, 10px);
+  padding: 10px 12px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.settings-nav-item:hover {
+  background: var(--neutral-fill);
+}
+.settings-nav-item[aria-selected="true"] {
+  background: var(--neutral-fill);
+  border-color: var(--line);
+}
+.settings-nav-item strong {
+  font-size: 14px;
+}
+.settings-nav-item small {
+  color: var(--muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+  font-size: 12px;
+}
+.settings-panel {
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 4px;
+}
+.settings-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+.about-section {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.settings-logo {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+}
+.settings-version {
+  color: var(--muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+  font-size: 13px;
+  margin: 2px 0 10px;
+}
+.settings-identity {
+  margin: 6px 0;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.settings-row-label {
+  font-size: 13px;
+  color: var(--muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+}
+.settings-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-note,
+.settings-status {
+  font-size: 13px;
+  color: var(--muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+  margin: 8px 0;
+}
+.settings-manual ol {
+  margin: 6px 0 0 20px;
+  padding: 0;
+  font-size: 14px;
+}
+.settings-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  background: var(--neutral-fill);
+}
+.settings-badge[data-tone="positive"] {
+  color: var(--positive-foreground, var(--foreground));
+  border-color: color-mix(in srgb, var(--foreground) 35%, transparent);
+}
+.settings-badge[data-tone="negative"] {
+  color: var(--danger-foreground, var(--foreground));
+  border-color: color-mix(in srgb, var(--foreground) 45%, transparent);
+}
+@media (max-width: 720px) {
+  .settings-body {
+    grid-template-columns: 1fr;
+  }
+  .settings-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .settings-nav-item small {
+    display: none;
+  }
+}
+</style>

@@ -132,7 +132,7 @@ export const commands: SlashCommand[] = [
   {
     name: "help",
     description: "How this works, keys and commands",
-    run: () => (ui.dialog = { kind: "help" }),
+    run: () => (ui.dialog = { kind: "settings", section: "help" }),
   },
 ];
 

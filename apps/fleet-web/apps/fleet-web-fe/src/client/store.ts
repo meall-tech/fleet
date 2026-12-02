@@ -270,7 +270,7 @@ export const ui = reactive({
 export type Dialog =
   | { kind: "new-session"; deviceId?: string }
   | { kind: "models" }
-  | { kind: "help" }
+  | { kind: "settings"; section?: string }
   | { kind: "path"; path: string }
   | { kind: "compaction" }
   | {

@@ -3,10 +3,33 @@ import vue from "@vitejs/plugin-vue";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { generateIcons } from "./scripts/generate-pwa-icons";
 
 const sdk = fileURLToPath(new URL("../../../fleet-sdk/src", import.meta.url));
+
+/**
+ * App identity (#93): package.json version plus the short git SHA of the
+ * working tree, injected as __APP_VERSION__ / __APP_BUILD__ for the About
+ * section. Both fall back gracefully when git or the manifest are unavailable.
+ */
+function appIdentity() {
+  let version = "unknown";
+  try {
+    version = JSON.parse(readFileSync(resolve(fileURLToPath(new URL(".", import.meta.url)), "package.json"), "utf8")).version ?? version;
+  } catch {
+    /* keep the fallback */
+  }
+  let build = "dev";
+  try {
+    build = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim() || build;
+  } catch {
+    /* no git: keep the fallback */
+  }
+  return { version, build };
+}
+const { version: APP_VERSION, build: APP_BUILD } = appIdentity();
 
 /** Generates the maskable/any PWA PNGs into dist after the build. */
 function pwaIcons(): Plugin {
@@ -68,6 +91,10 @@ export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   plugins: [vue(), pwaIcons(), precacheManifest()],
   resolve: { alias: { "@sdk": sdk } },
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __APP_BUILD__: JSON.stringify(APP_BUILD),
+  },
   server: {
     host: "127.0.0.1",
     fs: { allow: [fileURLToPath(new URL("../../../..", import.meta.url))] },

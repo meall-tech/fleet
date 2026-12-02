@@ -3,7 +3,7 @@ import FleetButton from "./design/Button.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 import {
   Check,
-  CircleHelp,
+  Settings,
   Info,
   PanelLeft,
   Menu,
@@ -26,6 +26,7 @@ import {
   type ColorTheme,
 } from "./design/theme";
 import NetworkSidebar from "./components/NetworkSidebar.vue";
+import SettingsModal from "./components/SettingsModal.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
 import OfflinePanel from "./components/OfflinePanel.vue";
@@ -321,11 +322,11 @@ onBeforeUnmount(() => {
         </div>
         <FleetButton variant="icon" icon-only
           class=""
-          title="How this works"
-          aria-label="How this works"
-          @click="ui.dialog = { kind: 'help' }"
+          title="About and settings"
+          aria-label="About and settings"
+          @click="ui.dialog = { kind: 'settings' }"
         >
-          <CircleHelp :size="19" />
+          <Settings :size="19" />
         </FleetButton>
         <FleetButton variant="icon" icon-only
           class="inspector-toggle"
@@ -432,91 +433,16 @@ onBeforeUnmount(() => {
         <footer><FleetButton variant="secondary" class="" @click="ui.dialog = undefined">Close</FleetButton></footer>
       </section>
     </div>
-    <div
-      v-else-if="ui.dialog?.kind === 'help'"
-      class="modal-backdrop"
-      @click.self="ui.dialog = undefined"
-    >
-      <section class="modal help-modal">
-        <header>
-          <div>
-            <span class="eyebrow">LEARN BY DOING</span>
-            <h2>What makes this durable?</h2>
-          </div>
-          <FleetButton variant="icon" icon-only class="" aria-label="Close help" @click="ui.dialog = undefined">
-            <X :size="18" />
-          </FleetButton>
-        </header>
-        <ol class="learning-list">
-          <li>
-            <span>01</span>
-            <div>
-              <strong>Pick a device, start a session</strong>
-              <p>
-                Every device in the tree runs the Fleet backend. A session gets its own SQLite
-                database on that device, in the directory you choose.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>02</span>
-            <div>
-              <strong>Send work, then close the browser</strong>
-              <p>
-                The device owns the run. Reopening restores committed messages, state and live
-                progress.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>03</span>
-            <div>
-              <strong>Change state and fork</strong>
-              <p>
-                Edit App State by hand or through the agent. Every session and fork on a device
-                shares it.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>04</span>
-            <div>
-              <strong>Interrupt deliberately</strong>
-              <p>
-                Interrupt stops foreground work and owned subagents. Background jobs continue. Stop
-                all includes them.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>05</span>
-            <div>
-              <strong>Explore the boundaries</strong>
-              <p>
-                Queue a follow-up, steer after tools, wait for approval, compact context, reset or
-                inspect raw state.
-              </p>
-            </div>
-          </li>
-          <li>
-            <span>06</span>
-            <div>
-              <strong>Restart a device</strong>
-              <p>
-                Its tree dims and shows the restart command. Checkpointed jobs recover on boot.
-                Replay-safe tools may rerun. Other interrupted tools return an error.
-              </p>
-            </div>
-          </li>
-        </ol>
-        <div class="callout">
-          <Info :size="18" /><span
-            >Durable does not mean exactly-once external effects. Checkpoints protect progress.
-            Tools still need their own idempotency.</span
-          >
-        </div>
-      </section>
-    </div>
+    <SettingsModal
+      v-else-if="ui.dialog?.kind === 'settings'"
+      :initial-section="ui.dialog.section"
+      :install="install"
+      :install-state="installState"
+      :install-steps="installSteps"
+      :installing="installing"
+      @request-install="requestInstall"
+      @close="ui.dialog = undefined"
+    />
     <Transition name="toast"
       ><div v-if="ui.toast" class="toast" role="status">
         <Check :size="18" />{{ ui.toast }}
