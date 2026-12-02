@@ -43,8 +43,9 @@ onMounted(() => {
   const fit = () => { if (toolbar.value) fitComposer(toolbar.value); };
   fitObserver = new ResizeObserver(fit);
   fitObserver.observe(toolbar.value!);
+  for (const child of toolbar.value!.children) fitObserver.observe(child);
   fitMutation = new MutationObserver(fit);
-  fitMutation.observe(toolbar.value!, { childList:true, subtree:true, characterData:true });
+  fitMutation.observe(toolbar.value!, { childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:["class", "value"] });
   let width = -1;
   observer = new ResizeObserver(([entry]) => {
     if (entry.contentRect.width !== width) { width = entry.contentRect.width; measure(); }
@@ -193,7 +194,7 @@ function withdraw(id: number) {
         @keydown="keydown"
       />
       <FleetButton variant="icon" icon-only v-if="multiline" type="button" class="draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></FleetButton></div>
-      <div ref="toolbar" class="composer-toolbar"><slot />
+      <div ref="toolbar" class="composer-toolbar" @change="() => toolbar && fitComposer(toolbar)"><slot />
         <div class="send-actions">
           <div class="queue-mode" :style="{ '--mode-width': `${mode === 'steer' ? 5 : mode === 'reject' ? 13 : 9}ch` }">
             <select

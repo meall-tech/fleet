@@ -11,3 +11,7 @@ test('fit hides in priority order and restores on growth, including long model l
   available=width; fitComposer(toolbar as unknown as HTMLElement); assert.deepEqual(hidden,expected);
  }
 });
+test('fit tolerates absent optional controls', () => {
+ const toolbar = { querySelector() { return null; }, clientWidth: 10, scrollWidth: 100 };
+ assert.doesNotThrow(() => fitComposer(toolbar as unknown as HTMLElement));
+});
