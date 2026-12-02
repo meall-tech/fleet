@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fitComposer } from "./composerFit";
 import FleetButton from "../design/Button.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Minimize2, Maximize2, ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
@@ -17,6 +18,9 @@ import {
   ui,
 } from "../client/store";
 
+const toolbar = ref<HTMLElement>();
+let fitObserver: ResizeObserver;
+let fitMutation: MutationObserver;
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
 const collapsed = ref(false);
@@ -36,6 +40,11 @@ function measure() {
 }
 let observer: ResizeObserver;
 onMounted(() => {
+  const fit = () => { if (toolbar.value) fitComposer(toolbar.value); };
+  fitObserver = new ResizeObserver(fit);
+  fitObserver.observe(toolbar.value!);
+  fitMutation = new MutationObserver(fit);
+  fitMutation.observe(toolbar.value!, { childList:true, subtree:true, characterData:true });
   let width = -1;
   observer = new ResizeObserver(([entry]) => {
     if (entry.contentRect.width !== width) { width = entry.contentRect.width; measure(); }
@@ -43,7 +52,7 @@ onMounted(() => {
   observer.observe(editor.value!);
   measure();
 });
-onUnmounted(() => observer.disconnect());
+onUnmounted(() => { observer.disconnect(); fitObserver.disconnect(); fitMutation.disconnect(); });
 watch(() => ui.composer, measure, { flush: 'post' });
 async function toggleSize() {
   collapsed.value = !collapsed.value;
@@ -184,7 +193,7 @@ function withdraw(id: number) {
         @keydown="keydown"
       />
       <FleetButton variant="icon" icon-only v-if="multiline" type="button" class="draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></FleetButton></div>
-      <div class="composer-toolbar"><slot />
+      <div ref="toolbar" class="composer-toolbar"><slot />
         <div class="send-actions">
           <div class="queue-mode" :style="{ '--mode-width': `${mode === 'steer' ? 5 : mode === 'reject' ? 13 : 9}ch` }">
             <select

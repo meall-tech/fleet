@@ -2722,13 +2722,13 @@ textarea::placeholder {
 
 .queue-mode {
   position: relative;
-  min-width: 150px;
+  min-width: 0;
 }
 /* Shared by the queue-mode select and the composer model select (#70 item 5). */
 .queue-mode select {
   appearance: none;
-  width: 100%;
-  max-width: none;
+  width: calc(var(--mode-width, 14ch) + 48px);
+  max-width: 28ch;
   min-height: 40px;
   padding: 7px 36px 7px 12px;
   border: 1px solid var(--line);
@@ -2916,6 +2916,7 @@ textarea::placeholder {
 .mini-usage { flex:1; flex-wrap:nowrap; }
 .mini-usage > :last-child { margin-left:auto; }
 .composer-toolbar select { width:auto; flex:none; }
-@container (max-width: 640px) { .context-info { display:none; } }
-@container (max-width: 480px) { #composer-context-shortcut { display:none; } }
-@container (max-width: 320px) { .mini-usage > :last-child { display:none; } }
+/* Visibility is measured from content, not viewport breakpoints. */
+.composer-toolbar select { width:calc(var(--mode-width, 14ch) + 48px); max-width:28ch; }
+.inspector > .inspector-tabs button { border-radius:0; padding:12px 10px; }
+.inspector > .inspector-tabs button.active { border-radius:0; box-shadow:none; }

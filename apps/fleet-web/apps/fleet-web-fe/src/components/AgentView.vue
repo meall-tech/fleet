@@ -322,7 +322,7 @@ watch(
           >
             <Pencil :size="18" />
           </FleetButton>
-          <FleetButton variant="icon" icon-only
+          <FleetButton variant="ghost" icon-only
             class="conversation-menu-toggle"
             aria-label="Browse conversations"
             aria-haspopup="dialog"
