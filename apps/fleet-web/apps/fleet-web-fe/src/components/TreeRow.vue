@@ -184,7 +184,7 @@ const title = computed(() => {
       <span v-if="agent.kind === 'fork' && agent.forkedAt !== undefined" class="meta"
         >@ #{{ agent.forkedAt }}</span
       >
-      <span v-if="!showArchived && node.type === 'agent' && !busy && !needsInput && unreadReplies.has(replyKey(node.deviceId, node.sessionId, agent.id))" role="img" aria-label="Unread completed reply" title="Unread completed reply" style="color: #22c55e">✓</span>
+      <span v-if="!showArchived && node.type === 'agent' && !busy && !needsInput && unreadReplies.has(replyKey(node.deviceId, node.sessionId, agent.id))" role="img" aria-label="Unread completed reply" title="Unread completed reply" style="color: var(--accent)">✓</span>
       <i v-if="busy" class="dot work" title="Working" />
       <span v-if="!showArchived && background" class="bg-count" :title="`${background} background task(s)`"
         ><i class="dot bg" />{{ background }}</span
@@ -225,5 +225,5 @@ const title = computed(() => {
 </template>
 
 <style scoped>
-.tree-row.needsInput { color: #e8be45; background: #e8be4515; }
+.tree-row.needsInput { color: var(--warn-strong); background: rgb(var(--warn-rgb) / 0.08); }
 </style>

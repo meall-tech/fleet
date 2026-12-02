@@ -390,7 +390,7 @@ watch(
       <template v-else>
 
         <div v-if="!items.length" class="chat-empty">
-          <div class="agent-orb"><img src="/icons/meall-mark.svg" alt="MeAll Fleet" /><i /></div>
+          <div class="agent-orb"><img src="/icons/fleet-network.svg" alt="MeAll Fleet" /><i /></div>
           <span class="eyebrow">YOUR FLEET AGENT IS READY</span>
           <h2>A conversation with continuity.</h2>
           <p>Messages, tools and state live on {{ device?.id }}, beyond this window.</p>

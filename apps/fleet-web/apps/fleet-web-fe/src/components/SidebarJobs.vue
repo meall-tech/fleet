@@ -84,7 +84,7 @@ const stop = (run: JobRun) => attempt(() => deviceClient(props.target.deviceId).
 .phase-dots { display: flex; flex-wrap: wrap; gap: 3px; margin-left: auto; min-width: 0; }
 .tree-row.job:hover > .phase-dots, .tree-row.job.focus > .phase-dots { display: none; }
 i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); opacity: .4; }
-i.done { background: #60bc87; opacity: 1; } i.waiting { background: #e8be45; opacity: 1; } i.running { background: var(--accent); opacity: 1; } i.failed, i.aborted { background: #df7777; opacity: 1; }
+i.done { background: var(--success-dot); opacity: 1; } i.waiting { background: var(--warn-strong); opacity: 1; } i.running { background: var(--accent); opacity: 1; } i.failed, i.aborted { background: var(--danger-muted); opacity: 1; }
 .tree-row.job.offline { opacity: .5; }
 .tree-row.job.offline .busy-pulse { animation: none; }
 </style>

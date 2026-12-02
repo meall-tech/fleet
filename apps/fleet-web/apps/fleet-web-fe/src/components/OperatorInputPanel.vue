@@ -155,7 +155,7 @@ async function cancel(request: OperatorInputRequest) {
 </template>
 
 <style scoped>
-.input-pill { color: #e8be45; border: 1px solid currentColor; border-radius: 999px; padding: 5px 12px; justify-self: start; }
+.input-pill { color: var(--warn-strong); border: 1px solid currentColor; border-radius: 999px; padding: 5px 12px; justify-self: start; }
 .operator-input-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .operator-input-unavailable { margin: 10px 20px; color: var(--muted); font-size: 13px; }
 .operator-inputs { display: grid; gap: 10px; padding-block: 12px; border-top: 1px solid var(--line); }
@@ -165,7 +165,7 @@ async function cancel(request: OperatorInputRequest) {
 .operator-input-card p { margin: 8px 0; white-space: pre-wrap; }
 .operator-input-card fieldset { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .operator-input-card button { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
-.operator-input-card :focus-visible { outline: 2px solid var(--accent, #8ab4ff); outline-offset: 2px; }
+.operator-input-card :focus-visible { outline: var(--focus-ring); outline-offset: var(--ring-offset); }
 .operator-input-card input, .operator-input-card select { min-width: 0; flex: 1; }
 @media (max-width: 640px) { .operator-input-card form { flex-wrap: wrap; } }
 </style>
