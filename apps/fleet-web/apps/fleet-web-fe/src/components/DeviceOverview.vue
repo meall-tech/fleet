@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import {
   ArrowUpRight, CircleAlert, Copy, ExternalLink, Eye, EyeOff, HardDrive,
@@ -222,14 +223,14 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
       </div>
       <p class="docker-description">Open the device's desktop in a new tab, or manage its runtime from this hub.</p>
       <div class="docker-actions">
-        <a v-if="desktopUrl" class="primary action-link" :href="desktopUrl" target="_blank" rel="noopener noreferrer"><ExternalLink :size="16" />Open desktop</a>
-        <button v-else class="primary" type="button" disabled><ExternalLink :size="16" />{{ desktopBusy ? 'Loading desktop…' : 'Desktop unavailable' }}</button>
-        <button class="secondary" type="button" :disabled="desktopBusy || paused || !desktopUrl || passwordAvailable === false" @click="revealed ? hidePassword() : revealPassword()">
+        <a v-if="desktopUrl" class="action-link" :href="desktopUrl" target="_blank" rel="noopener noreferrer"><ExternalLink :size="16" />Open desktop</a>
+        <FleetButton variant="primary" v-else class="" type="button" disabled><ExternalLink :size="16" />{{ desktopBusy ? 'Loading desktop…' : 'Desktop unavailable' }}</FleetButton>
+        <FleetButton variant="secondary" class="" type="button" :disabled="desktopBusy || paused || !desktopUrl || passwordAvailable === false" @click="revealed ? hidePassword() : revealPassword()">
           <EyeOff v-if="revealed" :size="16" /><Eye v-else :size="16" />{{ revealed ? 'Hide password' : 'Reveal password' }}
-        </button>
-        <button v-if="revealed && desktopPassword" class="secondary" type="button" @click="copyPassword"><Copy :size="16" />Copy password</button>
-        <button v-if="!paused" class="secondary power-button" type="button" :disabled="powerBusy || !online" @click="changePower(true)"><Pause :size="16" />{{ powerBusy ? 'Pausing…' : 'Pause' }}</button>
-        <button v-else class="secondary power-button" type="button" :disabled="powerBusy" @click="changePower(false)"><Play :size="16" />{{ powerBusy ? 'Resuming…' : 'Resume' }}</button>
+        </FleetButton>
+        <FleetButton variant="secondary" v-if="revealed && desktopPassword" class="" type="button" @click="copyPassword"><Copy :size="16" />Copy password</FleetButton>
+        <FleetButton variant="secondary" v-if="!paused" class="power-button" type="button" :disabled="powerBusy || !online" @click="changePower(true)"><Pause :size="16" />{{ powerBusy ? 'Pausing…' : 'Pause' }}</FleetButton>
+        <FleetButton variant="secondary" v-else class="power-button" type="button" :disabled="powerBusy" @click="changePower(false)"><Play :size="16" />{{ powerBusy ? 'Resuming…' : 'Resume' }}</FleetButton>
       </div>
       <p v-if="revealed && desktopPassword" class="password"><span>Password</span><code>{{ desktopPassword }}</code></p>
       <p v-else-if="passwordAvailable === false" class="muted password-note">No desktop password is available for this device.</p>
@@ -247,7 +248,7 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
       </details>
       <div class="delete-zone">
         <div><strong>Delete this device</strong><p class="muted">Permanently remove this container, its workspaces, conversations, credentials and desktop data.</p></div>
-        <button class="secondary delete-button" type="button" :disabled="powerBusy" @click="openDeletion">Delete device permanently…</button>
+        <FleetButton variant="secondary" class="delete-button" type="button" :disabled="powerBusy" @click="openDeletion">Delete device permanently…</FleetButton>
       </div>
       <Teleport to="body">
         <dialog ref="deletionDialog" class="device-delete-dialog" aria-labelledby="delete-device-title" @cancel.prevent="closeDeletion">
@@ -260,7 +261,7 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
             </label>
             <p v-if="deletionError" class="delete-error" role="alert">{{ deletionError }}</p>
             <p v-if="deleting" role="status">Stopping the container and deleting its data. Keep this window open.</p>
-            <footer><button type="button" class="secondary" :disabled="deleting" @click="closeDeletion">Cancel</button><button type="submit" class="secondary delete-button" :disabled="deleting || confirmation !== device.id">{{ deleting ? 'Deleting…' : 'Delete permanently' }}</button></footer>
+            <footer><FleetButton variant="secondary" type="button" class="" :disabled="deleting" @click="closeDeletion">Cancel</FleetButton><FleetButton variant="secondary" type="submit" class="delete-button" :disabled="deleting || confirmation !== device.id">{{ deleting ? 'Deleting…' : 'Delete permanently' }}</FleetButton></footer>
           </form>
         </dialog>
       </Teleport>
@@ -318,7 +319,7 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
     <section class="card sessions-card">
       <div class="sessions-heading">
         <div><p class="eyebrow">DEVICE ACTIVITY</p><h2>Sessions <span>{{ sessions.length }}</span></h2></div>
-        <button class="primary" type="button" :disabled="!online" @click="emit('new-session')"><Plus :size="17" />New session</button>
+        <FleetButton variant="primary" class="" type="button" :disabled="!online" @click="emit('new-session')"><Plus :size="17" />New session</FleetButton>
       </div>
       <p v-if="!sessions.length" class="empty">{{ online ? 'No sessions on this device yet.' : 'No session list is available while this device is offline.' }}</p>
       <div v-else class="session-list">
@@ -330,9 +331,9 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
             <p v-if="session.error" class="session-error">{{ session.error }}</p>
           </div>
           <div class="agent-list">
-            <button v-for="agent in session.agents" :key="agent.id" class="agent-button" type="button" @click="selectSession(session, agent.id)">
+            <FleetButton variant="secondary" v-for="agent in session.agents" :key="agent.id" class="agent-button" type="button" @click="selectSession(session, agent.id)">
               <span>{{ sessionAgentLabel(session, agent.id) }}</span><ArrowUpRight :size="15" />
-            </button>
+            </FleetButton>
           </div>
         </article>
       </div>

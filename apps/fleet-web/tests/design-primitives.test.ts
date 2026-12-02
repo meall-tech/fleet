@@ -134,8 +134,27 @@ test('the replaced app mark is a swarm constellation, not the old radial spokes'
   assert.ok(icon.includes('fleet-node'), 'gradient stays on the token-compatible Fleet green');
   assert.match(icon, /aria-label="Fleet swarm of agents"/);
   for (const consumer of [indexHtml, read('src/App.vue'), read('src/components/AgentView.vue')]) {
-    assert.ok(consumer.includes('/icons/fleet-network.svg'), 'mark referenced consistently');
+    assert.ok(consumer.includes('/icons/fleet-network.svg') || consumer.includes('appIconUrl'),
+      'mark referenced consistently (static green default or reactive resolution)');
   }
   assert.match(icon, /stop-color="#00e591"/, 'Fleet green preserved');
   assert.doesNotMatch(icon, /stop-color="#(?!00e591|00b56b")[0-9a-fA-F]{3,8}"/, 'palette stays on the approved gradient greens');
+});
+
+test('#70: per-theme icon variants exist and components resolve them reactively', () => {
+  for (const theme of ['green', 'amber', 'violet']) {
+    const variant = read(`public/icons/fleet-network-${theme}.svg`);
+    assert.match(variant, /<circle/, 'nodes motif per theme');
+    assert.match(variant, /fleet-node/, 'theme-local gradient id');
+  }
+  assert.match(read('public/icons/fleet-network-amber.svg'), /stop-color="#fbbf24"/);
+  assert.match(read('public/icons/fleet-network-violet.svg'), /stop-color="#a78bfa"/);
+  const appIcon = read('src/design/appIcon.ts');
+  assert.match(appIcon, /APP_ICON_FILES/, 'per-theme file map');
+  assert.match(appIcon, /applyAppIcon/, 'runtime favicon/theme-color swap');
+  const app = read('src/App.vue');
+  assert.match(app, /appIconUrl/, 'brandmark/welcome resolve reactively');
+  const agentView = read('src/components/AgentView.vue');
+  assert.match(agentView, /appIconUrl/, 'agent orb resolves reactively');
+  assert.match(read('src/main.ts'), /initAppIcon/, 'runtime icon swap installed at boot');
 });

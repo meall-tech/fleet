@@ -3,6 +3,7 @@
 let activeReveal = 0;
 </script>
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { nextTick, ref, watch } from 'vue';
 import { Workflow, Square, ChevronDown, ChevronRight, Archive, ArchiveRestore } from '@lucide/vue';
 import { JOB_RUNS_DOC, type JobRun } from '@sdk/jobs';
@@ -63,17 +64,17 @@ const stop = (run: JobRun) => attempt(() => deviceClient(props.target.deviceId).
     :title="item.title"
     @click="navigate(item)"
   >
-    <button v-if="workers" class="chev" tabindex="-1" :aria-label="open ? `Collapse ${item.title}` : `Expand ${item.title}`" @click.stop="emit('toggle')">
+    <FleetButton variant="secondary" v-if="workers" class="chev" tabindex="-1" :aria-label="open ? `Collapse ${item.title}` : `Expand ${item.title}`" @click.stop="emit('toggle')">
       <ChevronDown v-if="open" :size="16" /><ChevronRight v-else :size="16" />
-    </button>
+    </FleetButton>
     <span v-else class="chev" />
     <Workflow class="ico" :size="16" />
     <span class="name">{{ item.title }}</span>
     <span class="phase-dots"><i role="img" v-for="phase in item.phases" :key="phase.id" :class="[phase.status, { 'busy-pulse': phase.status === 'running' && online }]" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span>
     <span class="acts" @click.stop>
-      <button v-if="!archived && running(item)" class="icon-button" :disabled="!online" :aria-label="`Stop ${item.title}`" title="Stop this run" @click="stop(item)"><Square :size="14" /></button>
-      <button v-if="!archived" class="icon-button" :disabled="!online" aria-label="Archive this run (stops its work and hides it; nothing is deleted)" title="Archive run" @click="emit('archive')"><Archive :size="14" /></button>
-      <button v-else class="icon-button" :disabled="!online" aria-label="Restore this run (its history and worker become visible again)" title="Restore run" @click="emit('restore')"><ArchiveRestore :size="14" /></button>
+      <FleetButton variant="icon" icon-only v-if="!archived && running(item)" class="" :disabled="!online" :aria-label="`Stop ${item.title}`" title="Stop this run" @click="stop(item)"><Square :size="14" /></FleetButton>
+      <FleetButton variant="icon" icon-only v-if="!archived" class="" :disabled="!online" aria-label="Archive this run (stops its work and hides it; nothing is deleted)" title="Archive run" @click="emit('archive')"><Archive :size="14" /></FleetButton>
+      <FleetButton variant="icon" icon-only v-else class="" :disabled="!online" aria-label="Restore this run (its history and worker become visible again)" title="Restore run" @click="emit('restore')"><ArchiveRestore :size="14" /></FleetButton>
     </span>
   </div>
 </template>

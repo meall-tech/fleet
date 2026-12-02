@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import type { HarnessExtensionInfo } from "@sdk/api";
 defineProps<{ extension: HarnessExtensionInfo; disabled: boolean }>();
 const emit = defineEmits<{ set: [patch: { name: string; enabled: boolean } | { prompt: string; enabled: boolean }] }>();
@@ -8,7 +9,7 @@ const emit = defineEmits<{ set: [patch: { name: string; enabled: boolean } | { p
   <article class="ext-member" :class="{ on: extension.enabled }" :data-extension="extension.name">
     <div class="ext-head">
       <div class="ext-identity"><strong>{{ extension.title }}</strong><code>{{ extension.name }}</code></div>
-      <button class="switch" role="switch" :class="{ on: extension.enabled }" :aria-checked="extension.enabled" :aria-label="extension.title" :disabled="disabled" @click="emit('set', { name: extension.name, enabled: !extension.enabled })"><span /></button>
+      <FleetButton variant="secondary" class="switch" role="switch" :class="{ on: extension.enabled }" :aria-checked="extension.enabled" :aria-label="extension.title" :disabled="disabled" @click="emit('set', { name: extension.name, enabled: !extension.enabled })"><span /></FleetButton>
     </div>
     <p class="ext-description">{{ extension.description }}</p>
     <ul v-if="extension.prompts?.length" class="ext-prompts" :class="{ off: !extension.enabled }">

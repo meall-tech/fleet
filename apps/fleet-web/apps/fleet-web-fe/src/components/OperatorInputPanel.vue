@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { OperatorInputRequest } from "@sdk/operator-input";
 import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "../client/operator-input";
@@ -117,7 +118,7 @@ async function cancel(request: OperatorInputRequest) {
     This core does not advertise operator input support. Update the core to use operator prompts.
   </p>
   <section v-if="otherAgents.length || (supported && (ownRequests.length || errors._list))" class="operator-inputs" aria-label="Operator input requests">
-    <button v-for="id in otherAgents" :key="id.key" class="input-pill" @click="select(id)">✋ Agent #{{ id.agentId }} needs input</button>
+    <FleetButton variant="secondary" v-for="id in otherAgents" :key="id.key" class="input-pill" @click="select(id)">✋ Agent #{{ id.agentId }} needs input</FleetButton>
     <article v-for="request in ownRequests" :key="request.id" class="operator-input-card">
       <header><strong>{{ request.title }}</strong><span>Agent #{{ request.agentId }}</span></header>
       <p>{{ request.prompt }}</p>
@@ -127,7 +128,7 @@ async function cancel(request: OperatorInputRequest) {
       <form @submit.prevent="answer(request)">
         <fieldset :disabled="busy[request.id]" :aria-busy="busy[request.id] || undefined">
         <template v-if="request.choices?.length && request.choices.length <= 3 && !request.secret">
-          <button v-for="choice in request.choices" :key="choice" type="button" @click="answer(request, choice)">{{ choice }}</button>
+          <FleetButton variant="secondary" v-for="choice in request.choices" :key="choice" type="button" @click="answer(request, choice)">{{ choice }}</FleetButton>
         </template>
         <select v-else-if="request.choices?.length && !request.secret" v-model="replies[request.id]" required aria-label="Choose a reply">
           <option disabled value="">Choose an option</option>
@@ -142,8 +143,8 @@ async function cancel(request: OperatorInputRequest) {
           :aria-label="request.secret ? 'Secret reply' : 'Reply'"
           required
         />
-        <button v-if="!request.choices?.length || request.choices.length > 3 || request.secret" type="submit"><span aria-hidden="true">↑</span> Send reply</button>
-        <button type="button" class="secondary" @click="cancel(request)"><span aria-hidden="true">×</span> Cancel request</button>
+        <FleetButton variant="secondary" v-if="!request.choices?.length || request.choices.length > 3 || request.secret" type="submit"><span aria-hidden="true">↑</span> Send reply</FleetButton>
+        <FleetButton variant="secondary" type="button" class="" @click="cancel(request)"><span aria-hidden="true">×</span> Cancel request</FleetButton>
         <span v-if="busy[request.id]" role="status">Working…</span>
         </fieldset>
       </form>

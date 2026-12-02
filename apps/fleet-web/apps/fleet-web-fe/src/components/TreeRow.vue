@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed } from "vue";
 import {
   ChevronDown,
@@ -101,7 +102,7 @@ const title = computed(() => {
     :title="title"
     @click="emit('activate')"
   >
-    <button
+    <FleetButton variant="secondary"
       v-if="hasChildren"
       class="chev"
       tabindex="-1"
@@ -109,7 +110,7 @@ const title = computed(() => {
       @click.stop="emit('toggle')"
     >
       <ChevronDown v-if="open" :size="16" /><ChevronRight v-else :size="16" />
-    </button>
+    </FleetButton>
     <span v-else class="chev" />
     <template v-if="device">
       <i class="dot" :class="dot" />
@@ -118,22 +119,22 @@ const title = computed(() => {
       <span class="badge">{{ device.kind }}</span>
       <span class="meta" :class="{ err: dot === 'err' }">{{ statusText }}</span>
       <span class="acts" @click.stop>
-        <button
-          class="icon-button"
+        <FleetButton variant="icon" icon-only
+          class=""
           :disabled="!online"
           :aria-label="`New session on ${label}`"
           title="New session on this device"
           @click="emit('action', 'new-session')"
         >
-          <Plus :size="16" /></button
-        ><button
-          class="icon-button"
+          <Plus :size="16" /></FleetButton>
+        ><FleetButton variant="icon" icon-only
+          class=""
           :aria-label="`Check ${label}`"
           title="Check connection now"
           @click="emit('action', 'check')"
         >
           <RefreshCw :size="16" />
-        </button>
+        </FleetButton>
       </span>
     </template>
     <template v-else-if="session">
@@ -149,31 +150,31 @@ const title = computed(() => {
         ><i class="dot bg" />{{ background }} bg</span
       >
       <span class="acts" @click.stop>
-        <button
-          class="icon-button"
+        <FleetButton variant="icon" icon-only
+          class=""
           :disabled="!online"
           :aria-label="`New agent in ${label}`"
           title="New agent in this session"
           @click="emit('action', 'new-agent')"
         >
-          <Plus :size="16" /></button
-        ><button
-          class="icon-button"
+          <Plus :size="16" /></FleetButton>
+        ><FleetButton variant="icon" icon-only
+          class=""
           :disabled="!online"
           :aria-label="`Rename session ${label}`"
           title="Rename session"
           @click="emit('action', 'rename')"
         >
-          <Pencil :size="16" /></button
-        ><button
-          class="icon-button"
+          <Pencil :size="16" /></FleetButton>
+        ><FleetButton variant="icon" icon-only
+          class=""
           :disabled="!online"
           :aria-label="`Archive session ${label}`"
           title="Archive session"
           @click="emit('action', 'archive')"
         >
           <Archive :size="16" />
-        </button>
+        </FleetButton>
       </span>
     </template>
     <template v-else-if="agent">
@@ -190,35 +191,35 @@ const title = computed(() => {
         ><i class="dot bg" />{{ background }}</span
       >
       <span class="acts" @click.stop>
-        <button
+        <FleetButton variant="icon" icon-only
           v-if="agent.archived || agent.hiddenByCascade"
-          class="icon-button"
+          class=""
           :disabled="!online"
           :aria-label="`Unarchive agent ${label}`"
           :title="agent.hiddenByCascade ? 'Unarchive the archived parent agent' : 'Unarchive agent (nothing was deleted)'"
           @click="emit('action', 'unarchive-agent')"
         >
           <ArchiveRestore :size="16" />
-        </button>
-        <button
+        </FleetButton>
+        <FleetButton variant="icon" icon-only
           v-else
-          class="icon-button"
+          class=""
           :disabled="!online"
           :aria-label="`Archive agent ${label}`"
           title="Archive agent (stops its work, hides it, deletes nothing)"
           @click="emit('action', 'archive-agent')"
         >
           <Archive :size="16" />
-        </button>
-        <button
-          class="icon-button"
+        </FleetButton>
+        <FleetButton variant="icon" icon-only
+          class=""
           :disabled="!online"
           :aria-label="`Rename agent ${label}`"
           title="Rename agent"
           @click="emit('action', 'rename')"
         >
           <Pencil :size="16" />
-        </button>
+        </FleetButton>
       </span>
     </template>
   </div>

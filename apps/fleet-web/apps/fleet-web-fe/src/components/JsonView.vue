@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref } from "vue";
 import { parseJson, jsonTokens, exceedsJsonDepth } from "../client/jsonPresentation";
 const props = defineProps<{ text: string; depth?: number }>();
@@ -27,14 +28,14 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
 <template>
   <section class="json-view">
     <div v-if="parsed && !depth" role="group" aria-label="JSON view">
-      <button
+      <FleetButton variant="secondary"
         v-for="tab in rows.length ? ['Tree', 'Raw', 'Table'] : ['Tree', 'Raw']"
         :key="tab"
         :aria-pressed="mode === tab"
         @click="mode = tab"
       >
         {{ tab }}
-      </button>
+      </FleetButton>
     </div>
     <p v-if="!parsed && text.length > 200000">
       Large payload: raw view only (200,000 character limit).

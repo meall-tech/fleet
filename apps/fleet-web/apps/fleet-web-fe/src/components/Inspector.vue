@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref, watch } from "vue";
 import { devicePacks, loadDevicePacks, loadPackUi, packUiAvailable } from "../client/packRuntime";
 import {
@@ -268,15 +269,15 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
 <template>
   <aside class="inspector" :class="{ collapsed: !inspectorExpanded, overlay: ui.inspectorOverlay }">
     <div v-if="!inspectorExpanded" class="panel-rail" aria-label="Inspector (collapsed)">
-      <button
-        class="icon-button panel-toggle"
+      <FleetButton variant="icon" icon-only
+        class="panel-toggle"
         aria-label="Expand inspector"
         :title="`Expand inspector (${panelKeys.inspector})`"
         @click="showInspector()"
       >
         <PanelLeftOpen :size="18" />
-      </button>
-      <button
+      </FleetButton>
+      <FleetButton variant="secondary"
         v-for="t in tabs"
         :key="t.id"
         class="rail-tab"
@@ -290,7 +291,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           class="count"
           >{{ tasks.length }}</span
         >
-      </button>
+      </FleetButton>
     </div>
     <template v-else>
       <div
@@ -299,7 +300,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
         aria-label="Session details"
         @keydown="navigateTabs"
       >
-        <button
+        <FleetButton variant="secondary"
           v-for="t in tabs"
           :id="`inspector-tab-${t.id}`"
           :key="t.id"
@@ -313,15 +314,15 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
         >
           <component :is="t.icon" :size="18" /><span class="tab-label">{{ t.label }}</span>
           <span v-if="t.id === 'tasks' && tasks.length" class="count">{{ tasks.length }}</span>
-        </button>
-        <button
-          class="icon-button panel-toggle"
+        </FleetButton>
+        <FleetButton variant="icon" icon-only
+          class="panel-toggle"
           aria-label="Collapse inspector"
           :title="`Collapse inspector (${panelKeys.inspector})`"
           @click="hideInspector()"
         >
           <PanelLeftClose :size="18" />
-        </button>
+        </FleetButton>
       </div>
       <div
         id="inspector-panel"
@@ -334,16 +335,16 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           <section class="session-heading">
             <h1>
               <span>{{ sessionSummary?.name ?? "Loading session" }}</span
-              ><button
-                class="icon-button"
+              ><FleetButton variant="icon" icon-only
+                class=""
                 title="Rename session"
                 aria-label="Rename session"
                 @click="renameSession"
               >
                 <Pencil :size="18" />
-              </button>
+              </FleetButton>
             </h1>
-            <button
+            <FleetButton variant="secondary"
               class="path cwd-button"
               :title="sessionSummary?.cwd"
               aria-label="Show full working directory"
@@ -352,7 +353,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
               <FolderOpen :size="18" /><span class="cwd-trail" dir="rtl"
                 ><bdi dir="ltr">{{ sessionSummary?.cwd }}</bdi></span
               >
-            </button>
+            </FleetButton>
             <div class="session-status">
               <span class="status-pill" :class="{ working: busy }"
                 ><i />{{ busy ? "Working" : "Idle" }}</span
@@ -364,7 +365,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             <div class="section-label">
               <span>AGENT</span>
             </div>
-            <button class="model-button" @click="ui.dialog = { kind: 'models' }">
+            <FleetButton variant="secondary" class="model-button" @click="ui.dialog = { kind: 'models' }">
               <img :src="icon(agentState.agent.model?.modelId)" alt="" />
               <div>
                 <strong>{{
@@ -376,7 +377,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
                 >
               </div>
               <ChevronDown :size="18" />
-            </button>
+            </FleetButton>
             <div class="thinking-row">
               <span>Thinking</span
               ><select
@@ -448,9 +449,9 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             and persist across closed browsers, interrupted agents and backend restarts.
           </p>
           <div class="state-mode-tabs" role="tablist" aria-label="App State mode" @keydown="navigateTabs">
-            <button
+            <FleetButton variant="secondary"
               role="tab"
-              class="secondary small"
+              class=""
               v-for="mode in ['Raw JSON', 'Visualizer', 'Editor']"
               :key="mode"
               :aria-selected="stateMode === mode"
@@ -458,7 +459,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
               @click="stateMode = mode"
             >
               {{ mode }}
-            </button>
+            </FleetButton>
           </div>
           <p v-if="stateDirty" class="hint">Unsaved draft</p>
           <JsonView v-if="stateMode === 'Visualizer'" :text="stateDraft" />
@@ -471,22 +472,22 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             <span v-if="stateConflict" class="hint"
               >State changed elsewhere. Load the latest JSON before saving.</span
             >
-            <button
+            <FleetButton variant="secondary"
               v-if="stateDirty"
-              class="secondary"
+              class=""
               :disabled="stateSaving"
               @click="resetStateDraft"
             >
               {{ stateConflict ? "Load latest" : "Reset" }}
-            </button>
-            <button
+            </FleetButton>
+            <FleetButton variant="primary" size="sm"
               v-if="stateMode === 'Raw JSON'"
-              class="primary small"
+              class=""
               :disabled="!stateDirty || stateSaving || stateConflict"
               @click="saveStateJson"
             >
               {{ stateSaving ? "Saving…" : "Save JSON" }}
-            </button>
+            </FleetButton>
           </div>
           <p v-if="stateError" class="message-error" role="alert">{{ stateError }}</p>
           <StateEditor
@@ -520,7 +521,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
           <div class="hook-card">
             <div>
               <ShieldCheck :size="18" /><strong>Read only</strong
-              ><button
+              ><FleetButton variant="secondary"
                 class="switch"
                 role="switch"
                 :aria-checked="readOnly"
@@ -536,7 +537,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
                 "
               >
                 <span />
-              </button>
+              </FleetButton>
             </div>
             <p>
               Offers this agent only tools that read. Tools that create, update or delete leave its

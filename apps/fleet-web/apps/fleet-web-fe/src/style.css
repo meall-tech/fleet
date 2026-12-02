@@ -196,39 +196,6 @@ svg {
 .muted {
   color: var(--muted);
 }
-.icon-button {
-  width: 29px;
-  height: 29px;
-  padding: 4px;
-  color: var(--muted);
-  border-radius: 5px;
-}
-.icon-button:hover {
-  background: rgb(var(--border-rgb) / 0.03);
-  color: var(--foreground);
-}
-.primary {
-  padding: 12px 18px;
-  background: var(--accent);
-  color: var(--foreground);
-  border: 1px solid var(--accent);
-  font-weight: 650;
-  border-radius: 7px;
-  box-shadow: var(--shadow-1);
-  white-space: nowrap;
-}
-.primary.small {
-  padding: 8px 12px;
-  font-size: 16px;
-}
-.secondary {
-  border: 1px solid var(--line);
-  background: var(--elevated);
-  padding: 8px 12px;
-  border-radius: 6px;
-  font-size: 16px;
-  font-weight: 500;
-}
 .connection {
   display: flex;
   align-items: center;
@@ -843,15 +810,6 @@ svg {
 .approval button {
   font-size: 16px;
   padding: 6px 10px;
-}
-.text-button {
-  color: var(--accent);
-  font-size: 16px;
-  margin-top: 12px;
-  padding: 0;
-}
-.danger {
-  color: var(--foreground);
 }
 .inspector-footer {
   height: 39px;

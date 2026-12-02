@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { ref, shallowRef, watch } from "vue";
 import type { PackProposal } from "@sdk/pack-workflow";
 import { listPackProposals } from "../client/packReviews";
@@ -50,7 +51,7 @@ watch(() => [props.deviceId, props.online] as const, ([deviceId, online], _old, 
     <p class="hint">Device-wide operator inbox. Each review retains its original session and agent target, including entries inherited by forks.</p>
     <div class="review-controls">
       <slot name="navigation" />
-      <button class="secondary" :disabled="!online || loading" @click="refresh?.()">Refresh reviews</button>
+      <FleetButton variant="secondary" class="" :disabled="!online || loading" @click="refresh?.()">Refresh reviews</FleetButton>
     </div>
     <p v-if="!online" class="hint">Connect to this device to review proposals.</p>
     <p v-else-if="loading && !proposals.length" role="status">Loading reviews…</p>

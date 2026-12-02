@@ -460,9 +460,6 @@
   margin-top: 10px;
   font-size: 16px;
 }
-.job-def-last .text-button {
-  margin-top: 0;
-}
 .job-def-run {
   margin-top: 12px;
 }
@@ -498,9 +495,6 @@
   font-family: "IBM Plex Mono", monospace;
   font-size: 16px;
   color: var(--secondary);
-}
-.task-row .text-button {
-  margin-top: 0;
 }
 .task-phase {
   font-family: "IBM Plex Mono", monospace;

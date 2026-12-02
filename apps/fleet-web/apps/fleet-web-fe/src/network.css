@@ -320,15 +320,6 @@
 .tree-row.focus .acts {
   display: inline-flex;
 }
-.tree-row:hover .acts ~ *,
-.tree-row .acts .icon-button {
-  width: 26px;
-  height: 26px;
-}
-.tree-row .acts .icon-button:disabled {
-  opacity: 0.35;
-  background: none;
-}
 .tree-row .bg-count {
   display: inline-flex;
   align-items: center;
@@ -564,10 +555,7 @@
 .device-result:not(.online) {
   border-color: rgb(var(--danger-rgb) / 0.47);
 }
-.primary.danger {
-  background: var(--danger-deep);
-  border-color: var(--danger-deep);
-}
+/* .primary.danger is absorbed by the FleetButton danger variant (#70) */
 
 /* ---------------------------------------------------------------- offline panel */
 .offline-panel .chat-empty {

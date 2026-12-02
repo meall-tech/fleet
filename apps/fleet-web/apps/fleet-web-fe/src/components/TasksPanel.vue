@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref } from "vue";
 import {
   Clock3,
@@ -110,20 +111,20 @@ const outcomes = computed(() =>
               in {{ latest.get(def.id)!.phases.find((p) => p.id === latest.get(def.id)!.phase)?.label }}</template
             ></span
           >
-          <button class="text-button" @click="revealRun(latest.get(def.id)!.id)">Show in chat</button>
+          <FleetButton variant="ghost" class="" @click="revealRun(latest.get(def.id)!.id)">Show in chat</FleetButton>
           <template v-if="latest.get(def.id)!.approval === 'pending'">
-            <button class="primary small" :disabled="!!pending" @click="decide(latest.get(def.id)!, true)">Approve</button>
-            <button class="secondary" :disabled="!!pending" @click="decide(latest.get(def.id)!, false)">Decline</button>
+            <FleetButton variant="primary" size="sm" class="" :disabled="!!pending" @click="decide(latest.get(def.id)!, true)">Approve</FleetButton>
+            <FleetButton variant="secondary" class="" :disabled="!!pending" @click="decide(latest.get(def.id)!, false)">Decline</FleetButton>
           </template>
         </div>
         <p v-if="!packEnabled(def.packId)" class="hint">Activate {{ def.packId }} in Extend before running this job.</p>
-        <button
-          class="secondary job-def-run"
+        <FleetButton variant="secondary"
+          class="job-def-run"
           :disabled="!!pending || !agentHandle || !packEnabled(def.packId)"
           @click="startJob(def)"
         >
           <Play :size="16" />Run {{ def.title }}
-        </button>
+        </FleetButton>
       </article>
     </section>
 

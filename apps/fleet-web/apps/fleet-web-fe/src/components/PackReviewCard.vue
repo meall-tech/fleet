@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { ref, shallowRef, watch } from "vue";
 import type { PackProposal } from "@sdk/pack-workflow";
 import { decidePackProposal, getPackProposal } from "../client/packReviews";
@@ -114,11 +115,11 @@ async function decide(approved: boolean) {
       <p v-if="proposal.note">Decision note: {{ proposal.note }}</p>
       <div v-if="proposal.status === 'pending'" class="review-decision">
         <label :for="`review-note-${proposalId}`">Optional decision note</label><textarea :id="`review-note-${proposalId}`" v-model="note" :disabled="deciding" maxlength="2000" rows="2" />
-        <div class="artifact-actions" role="group" aria-label="Pack review decision"><button class="primary" :disabled="!authoritative || loading || deciding" @click="decide(true)">Approve exact archive</button><button class="secondary" :disabled="!authoritative || loading || deciding" @click="decide(false)">Decline</button></div>
+        <div class="artifact-actions" role="group" aria-label="Pack review decision"><FleetButton variant="primary" class="" :disabled="!authoritative || loading || deciding" @click="decide(true)">Approve exact archive</FleetButton><FleetButton variant="secondary" class="" :disabled="!authoritative || loading || deciding" @click="decide(false)">Decline</FleetButton></div>
       </div>
       <p v-else-if="proposal.status === 'applying' || proposal.status === 'approved'" role="status">Approved archive is being applied. Status updates automatically.</p>
     </template>
     <p v-if="error" class="message-error" role="alert">{{ error }}</p>
-    <button class="secondary" :disabled="loading || deciding" @click="active?.refresh()">Refresh proposal</button>
+    <FleetButton variant="secondary" class="" :disabled="loading || deciding" @click="active?.refresh()">Refresh proposal</FleetButton>
   </section>
 </template>

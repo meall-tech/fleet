@@ -122,7 +122,10 @@ test('the MeAll two-triangle mark is fully replaced by the network-of-agents ico
   assert.match(icon, /stroke/, 'edges motif');
   for (const f of ['src/App.vue', 'src/components/AgentView.vue', 'index.html']) {
     const src = readFileSync(new URL(f, fe), 'utf8');
-    assert.match(src, /fleet-network\.svg/, `${f} references the new icon`);
+    assert.ok(
+      /fleet-network(-[a-z]+)?\.svg|appIconUrl/.test(src),
+      `${f} references the new icon (static default or reactive resolution)`,
+    );
     assert.doesNotMatch(src, /meall-mark\.svg/, `${f} no longer references the old mark`);
   }
 });

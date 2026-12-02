@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { nextTick, onMounted, ref } from "vue";
 import { X } from "@lucide/vue";
 import { message } from "../client/hub";
@@ -41,15 +42,15 @@ onMounted(() => void nextTick(() => (input.value?.focus(), input.value?.select()
     >
       <header>
         <h2 id="prompt-title">{{ dialog.title }}</h2>
-        <button
+        <FleetButton variant="icon" icon-only
           type="button"
-          class="icon-button"
+          class=""
           aria-label="Close dialog"
           :disabled="busy"
           @click="emit('close')"
         >
           <X :size="18" />
-        </button>
+        </FleetButton>
       </header>
       <p v-if="dialog.hint" class="hint">{{ dialog.hint }}</p>
       <label v-if="hasInput"
@@ -73,16 +74,16 @@ onMounted(() => void nextTick(() => (input.value?.focus(), input.value?.select()
       /></label>
       <p v-if="error" class="message-error" role="alert">{{ error }}</p>
       <footer>
-        <button type="button" class="secondary" :disabled="busy" @click="emit('close')">
+        <FleetButton variant="secondary" type="button" class="" :disabled="busy" @click="emit('close')">
           Cancel
-        </button>
-        <button
-          class="primary"
+        </FleetButton>
+        <FleetButton variant="primary"
+          class=""
           :class="{ danger: dialog.danger }"
           :disabled="busy || (hasInput && !dialog.optional && !value.trim())"
         >
           {{ busy ? "Working…" : dialog.submit }}
-        </button>
+        </FleetButton>
       </footer>
     </form>
   </div>

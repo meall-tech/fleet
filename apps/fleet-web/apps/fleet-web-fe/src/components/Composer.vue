@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Minimize2, Maximize2, ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
 import type { WhenBusy } from "@sdk/api";
@@ -149,14 +150,14 @@ function withdraw(id: number) {
         <Clock3 :size="18" /><span
           >{{ item.mode === "steer" ? "Steer" : "Queued" }}:
           {{ item.content ?? "Context update" }}</span
-        ><button
-          class="icon-button"
+        ><FleetButton variant="icon" icon-only
+          class=""
           :aria-label="`Withdraw submission ${item.id}`"
           title="Withdraw queued input"
           @click="withdraw(item.id)"
         >
           <X :size="18" />
-        </button>
+        </FleetButton>
       </div>
     </div>
     <div class="composer">
@@ -182,16 +183,16 @@ function withdraw(id: number) {
         aria-label="Message your agent"
         @keydown="keydown"
       />
-      <button v-if="multiline" type="button" class="icon-button draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></button></div>
+      <FleetButton variant="icon" icon-only v-if="multiline" type="button" class="draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></FleetButton></div>
       <div class="composer-toolbar"><slot />
-          <button
+          <FleetButton variant="danger"
             v-if="busy"
             class="interrupt"
             :disabled="!busy || interrupting"
             title="Stop foreground work and owned subagents (Escape). Background jobs continue."
             @click="interrupt"
           >
-            <Octagon :size="24" class="stop-sign" fill="currentColor" />Abort</button>
+            <Octagon :size="24" class="stop-sign" fill="currentColor" />Abort</FleetButton>
         <div class="send-actions">
           <div class="queue-mode" :style="{ '--mode-width': `${mode === 'steer' ? 5 : mode === 'reject' ? 13 : 9}ch` }">
             <select
@@ -204,14 +205,14 @@ function withdraw(id: number) {
               <option value="reject">Reject if busy</option></select
             ><ChevronDown :size="24" aria-hidden="true" />
           </div>
-          <button
+          <FleetButton variant="primary"
             class="send"
             aria-label="Send message"
             :disabled="!ui.composer.trim() || pending || !agentState.ready || !online"
             @click="send"
           >
             <ArrowUp :size="20" />
-          </button>
+          </FleetButton>
         </div>
       </div>
     </div>
