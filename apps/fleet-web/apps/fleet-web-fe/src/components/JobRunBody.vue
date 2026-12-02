@@ -54,7 +54,7 @@ const phaseTime = (p: JobPhaseRun) =>
   p.startedAt ? seconds((p.endedAt ?? (p.status === "running" || p.status === "waiting" ? now.value : p.startedAt)) - p.startedAt) : "";
 // Inline conversation card: phases are collapsed by default (the chat view stays
 // compact); the details overlay expands everything.
-const phaseOpen = () => !!props.expand;
+const phaseOpen = (_p: JobPhaseRun) => !!props.expand;
 const approvalPhase = computed(() => props.run.phases.find((p) => p.status === "waiting"));
 </script>
 
