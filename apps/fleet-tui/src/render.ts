@@ -11,6 +11,7 @@ import type { ToolCallView, TranscriptItem } from "../../fleet-sdk/src/transcrip
 import type { WireImage } from "../../fleet-sdk/src/api.ts";
 import { ArtifactCache, artifactReferences, terminalText } from "./artifacts.ts";
 import { c, markdownTheme } from "./theme.ts";
+import { parseHarnessMessage, parseFleetNotice, type HarnessLevel, type FleetNotice } from "./notices.ts";
 
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 /** Advanced by the app while a tool runs; running tool rows read it at render time. */
@@ -68,22 +69,76 @@ export class ToolRow implements Component {
     const parent = this.call.parentCallId ? c.muted(` ↳ parent ${this.call.parentCallId}`) : "";
     const head = truncateToWidth(`${icon} ${c.bold(this.call.name)} ${c.muted(argsPreview(this.call))}${parent}`, width);
     const body = (this.call.result ?? this.call.output ?? "").replace(/\s+$/, "");
-    const all = body ? body.split("\n") : [];
-    if (this.call.details !== undefined) all.push(`Details: ${terminalText(JSON.stringify(this.call.details))}`);
-    if (this.call.diagnostics?.length) all.push(`Diagnostics: ${terminalText(JSON.stringify(this.call.diagnostics))}`);
+    const harness = parseHarnessMessage(body);
+    const bodyLines = body ? body.split("\n") : [];
+    // A harness block becomes a distinct styled segment: level icon + message,
+    // with the surrounding output rendered raw (marker stripped).
+    const harnessSegment = (level: HarnessLevel, message: string) =>
+      level === "error" ? c.err(`✗ ${message}`) :
+      level === "warning" ? c.warn(`⚠ ${message}`) :
+      c.secondary(`ℹ ${message}`);
+    const all: { text: string; styled?: boolean }[] = harness
+      ? [
+          ...(harness.remainder.trim() ? harness.remainder.replace(/^\s*\n/, "").split("\n").map((text) => ({ text })) : []),
+          { text: harnessSegment(harness.level, harness.message), styled: true },
+        ]
+      : bodyLines.map((text) => ({ text }));
+    if (this.call.details !== undefined) all.push({ text: `Details: ${terminalText(JSON.stringify(this.call.details))}` });
+    if (this.call.diagnostics?.length) all.push({ text: `Diagnostics: ${terminalText(JSON.stringify(this.call.diagnostics))}` });
     if (this.call.droppedBytes || this.call.droppedLines)
-      all.push(`Output omitted: ${this.call.droppedBytes ?? 0} bytes, ${this.call.droppedLines ?? 0} lines`);
-    if (this.call.summary?.error) all.push(`Error: ${terminalText(this.call.summary.error)}`);
+      all.push({ text: `Output omitted: ${this.call.droppedBytes ?? 0} bytes, ${this.call.droppedLines ?? 0} lines` });
+    if (this.call.summary?.error) all.push({ text: `Error: ${terminalText(this.call.summary.error)}` });
     if (!all.length) return [head];
     const shown = this.expand ? all : all.slice(-TAIL);
     const gutter = c.muted("  │ ");
-    const lines = this.expand
-      ? shown.flatMap((l) => (l ? wrapTextWithAnsi(l, Math.max(1, width - 4)) : [""]))
-      : shown;
-    const out = [head, ...lines.map((l) => truncateToWidth(gutter + (s === "error" ? c.err(l) : l), width))];
+    const rendered: { text: string; styled?: boolean }[] = [];
+    const lines: string[] = [];
+    for (const row of shown) {
+      if (this.expand) {
+        for (const wrapped of row.text ? wrapTextWithAnsi(row.text, Math.max(1, width - 4)) : [""]) {
+          rendered.push(row);
+          lines.push(wrapped);
+        }
+      } else {
+        rendered.push(row);
+        lines.push(row.text);
+      }
+    }
+    const out = [
+      head,
+      ...lines.map((l, i) =>
+        truncateToWidth(gutter + (rendered[i].styled ? l : s === "error" ? c.err(l) : l), width),
+      ),
+    ];
     if (all.length > shown.length)
       out.splice(1, 0, truncateToWidth(c.muted(`  │ … ${all.length - shown.length} earlier lines (ctrl+o)`), width));
     return out;
+  }
+  invalidate() {}
+}
+
+/** Fleet system notice card: a compact boxed key/value card, not agent chat. */
+export class FleetNoticeRow implements Component {
+  constructor(
+    private notice: FleetNotice,
+    private expand: boolean,
+  ) {}
+  render(width: number) {
+    const head = truncateToWidth(
+      `${c.secondary("▣")} ${c.bold("Fleet notice")} ${c.secondary(`· ${this.notice.kind}`)}`,
+      width,
+    );
+    const rows = this.expand
+      ? [...this.notice.fields, ["boilerplate", this.notice.boilerplate] as [string, string]]
+      : this.notice.fields;
+    return [
+      head,
+      ...rows.flatMap(([key, value]) =>
+        wrapTextWithAnsi(`${key}: ${terminalText(value)}`, Math.max(1, width - 4)).map((l, i) =>
+          truncateToWidth(`  ${i === 0 ? c.muted(key) : ""}${i === 0 ? l.slice(key.length) : l}`, width),
+        ),
+      ),
+    ];
   }
   invalidate() {}
 }
@@ -136,6 +191,13 @@ class AssistantView extends Stack {
     const parts: Component[] = [new Line("")];
     item.blocks.forEach((block, i) => {
       if (block.type === "text") {
+        // Fleet system notices (completion follow-ups / job results) arrive as
+        // plain text blocks; render them as a card instead of agent Markdown.
+        const notice = parseFleetNotice(block.text);
+        if (notice) {
+          parts.push(new FleetNoticeRow(notice, expand));
+          return;
+        }
         let md = this.markdown.get(i);
         if (!md) {
           md = new Markdown(block.text, 0, 0, markdownTheme);
@@ -149,7 +211,9 @@ class AssistantView extends Stack {
             ? new Wrapped(block.text, c.muted("∴ "), (s) => c.italic(c.muted(s)))
             : new Line(c.italic(c.muted(`∴ ${block.text.replace(/\s+/g, " ")}`))),
         );
-      } else parts.push(toolComponent(block.call, expand, this.media));
+      } else if (block.type === "tool") {
+        parts.push(toolComponent(block.call, expand, this.media));
+      }
     });
     if (item.streaming && !item.blocks.length) parts.push(new Line(c.muted("…")));
     if (item.error) parts.push(new Line(c.err(`! ${item.error}`)));
