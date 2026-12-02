@@ -315,7 +315,7 @@
 }
 .tree-row:is(:hover, :focus-within, .focus) .acts { opacity:1; pointer-events:auto; }
 .tree-row .acts .fleet-btn { background:transparent; border-color:transparent; box-shadow:none; }
-.tree-row .acts .fleet-btn:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.tree-row .acts .fleet-btn:focus-visible { outline:var(--focus-ring); outline-offset:-2px; }
 .tree-row .bg-count {
   display: inline-flex;
   align-items: center;

@@ -98,6 +98,7 @@ test('every focusable control class is covered by a visible focus treatment', ()
   ]) {
     assert.ok(focusSources.some((s) => s.includes(selector)), `${selector} has a visible-focus rule`);
   }
+  assert.match(network, /\.tree-row \.acts \.fleet-btn:focus-visible \{\s*outline:\s*var\(--focus-ring\);\s*outline-offset:\s*-2px;/, 'tree action focus ring stays inset');
   // No focus rule hardcodes its own outline color/width anymore.
   for (const [f, src] of stylesheets) {
     for (const line of src.split('\n')) {
