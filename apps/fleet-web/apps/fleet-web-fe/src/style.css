@@ -165,7 +165,8 @@ svg {
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 14px;
   padding: 0 26px 0 17px;
   background: var(--surface);
   z-index: 10;
@@ -175,6 +176,9 @@ svg {
   display: flex;
   align-items: center;
   gap: 14px;
+}
+.top-actions {
+  margin-left: auto;
 }
 .brand strong {
   font-size: 16px;
@@ -2375,9 +2379,6 @@ button:disabled {
   .topbar {
     min-height: 68px;
     height: 68px;
-  }
-  .top-actions .fleet-btn--icon {
-    display: none;
   }
   .brand strong {
     font-size: 16px;
