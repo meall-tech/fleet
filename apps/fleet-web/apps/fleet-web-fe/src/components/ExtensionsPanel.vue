@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
+import Badge from "../design/Badge.vue";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { Puzzle } from "@lucide/vue";
 import type { AgentExtensions, HarnessExtensionInfo } from "@sdk/api";
@@ -161,18 +163,18 @@ async function setCorePack(id: string, active: boolean) {
     <section class="ext-section optional-packs" aria-label="Optional packs">
       <div class="ext-section-heading"><h3>Optional packs</h3><span class="hint">{{ packs.length }} installed</span></div>
       <p class="hint">Device-wide packs affect everyone on this device. Per-agent packs group optional extensions for the selected agent.</p>
-      <div v-if="packError" class="ext-notice" role="alert"><p>{{ packError }}</p><button class="secondary" @click="device && loadDevicePacks(device.id)">Retry packs</button></div>
+      <div v-if="packError" class="ext-notice" role="alert"><p>{{ packError }}</p><FleetButton variant="secondary" class="" @click="device && loadDevicePacks(device.id)">Retry packs</FleetButton></div>
       <p v-else-if="!packsLoaded" class="task-empty" role="status">Loading installed packs…</p>
       <p v-else-if="!packs.length" class="task-empty">No optional packs installed. Fleet core is ready without them.</p>
       <div class="ext-pack-grid">
         <article v-for="pack in packs" :key="pack.id" class="ext-card ext-pack" :class="{ on: packActive(pack), partial: packPartial(pack) }" :data-pack="pack.id" :aria-busy="!!pending[`pack:${pack.id}`] || !!pending[`device:${pack.id}`]">
           <header class="ext-head">
             <div class="ext-identity"><strong>{{ pack.title }}</strong><code>{{ pack.id }} · v{{ pack.version }}</code></div>
-            <button v-if="pack.activation === 'core'" class="switch" role="switch" :class="{ on: packActive(pack) }" :aria-checked="packActive(pack)" :aria-label="`${packActive(pack) ? 'Deactivate' : 'Activate'} ${pack.title} device-wide`" :disabled="!online || !!pending[`device:${pack.id}`] || pack.lifecycle === 'draining' || (!packActive(pack) && packActivationBlocked(pack))" @click="setCorePack(pack.id, !packActive(pack))"><span /></button>
-            <button v-else-if="packState(pack.id) && members(pack.id).length" class="switch" role="checkbox" :class="{ on: packSelected(pack), partial: packPartial(pack) }" :aria-checked="packPartial(pack) ? 'mixed' : packActive(pack)" :aria-label="`${packSelected(pack) ? 'Disable' : 'Enable'} ${pack.title}`" :disabled="unavailable(`pack:${pack.id}`)" @click="setPack(pack.id, !packSelected(pack))"><span /></button>
+            <FleetButton variant="secondary" v-if="pack.activation === 'core'" class="switch" role="switch" :class="{ on: packActive(pack) }" :aria-checked="packActive(pack)" :aria-label="`${packActive(pack) ? 'Deactivate' : 'Activate'} ${pack.title} device-wide`" :disabled="!online || !!pending[`device:${pack.id}`] || pack.lifecycle === 'draining' || (!packActive(pack) && packActivationBlocked(pack))" @click="setCorePack(pack.id, !packActive(pack))"><span /></FleetButton>
+            <FleetButton variant="secondary" v-else-if="packState(pack.id) && members(pack.id).length" class="switch" role="checkbox" :class="{ on: packSelected(pack), partial: packPartial(pack) }" :aria-checked="packPartial(pack) ? 'mixed' : packActive(pack)" :aria-label="`${packSelected(pack) ? 'Disable' : 'Enable'} ${pack.title}`" :disabled="unavailable(`pack:${pack.id}`)" @click="setPack(pack.id, !packSelected(pack))"><span /></FleetButton>
           </header>
           <div class="ext-badges">
-            <span class="ext-badge">{{ pack.activation === 'core' ? 'Device-wide' : 'Per agent' }}</span>
+            <Badge tone="accent">{{ pack.activation === 'core' ? 'Device-wide' : 'Per agent' }}</Badge>
             <span class="ext-status" :class="{ partial: packPartial(pack) }">{{ packStatus(pack) }}</span>
             <span v-if="pack.builtIn" class="hint">Built in</span>
           </div>
@@ -182,7 +184,7 @@ async function setCorePack(id: string, active: boolean) {
           <p v-if="pack.lifecycle === 'draining'" class="hint" role="status">Draining: new work is disabled while existing work and decisions finish. The runtime remains available for recovery.</p>
           <ul v-if="pack.compatibilityDiagnostics?.length" class="message-error" aria-label="Compatibility diagnostics"><li v-for="diagnostic in pack.compatibilityDiagnostics" :key="diagnostic">{{ diagnostic }}</li></ul>
           <details v-if="pack.compatibility"><summary>Compatibility requirements</summary><pre class="review-report">{{ JSON.stringify(pack.compatibility, null, 2) }}</pre></details>
-          <div v-if="members(pack.id).length" class="ext-member-heading"><span>{{ memberCount(pack.id) }} · per agent</span><button v-if="packPartial(pack)" class="ext-enable-all" :disabled="unavailable(`pack:${pack.id}`)" :aria-label="`Enable all ${pack.title} extensions`" @click="setPack(pack.id, true)">Enable all</button></div>
+          <div v-if="members(pack.id).length" class="ext-member-heading"><span>{{ memberCount(pack.id) }} · per agent</span><FleetButton variant="secondary" v-if="packPartial(pack)" class="ext-enable-all" :disabled="unavailable(`pack:${pack.id}`)" :aria-label="`Enable all ${pack.title} extensions`" @click="setPack(pack.id, true)">Enable all</FleetButton></div>
           <div v-if="members(pack.id).length" class="ext-members">
             <ExtensionRow v-for="ext in members(pack.id)" :key="ext.name" :extension="ext" :disabled="unavailable(scope(ext))" @set="set(ext, $event)" />
           </div>
@@ -193,7 +195,7 @@ async function setCorePack(id: string, active: boolean) {
       </div>
     </section>
 
-    <div v-if="loadError" class="ext-notice" role="alert"><p>Could not load agent extensions: {{ loadError }}</p><button class="secondary" :disabled="!online || loading" @click="load">Retry extensions</button></div>
+    <div v-if="loadError" class="ext-notice" role="alert"><p>Could not load agent extensions: {{ loadError }}</p><FleetButton variant="secondary" class="" :disabled="!online || loading" @click="load">Retry extensions</FleetButton></div>
     <p v-else-if="!online" class="task-empty">Connect to this device to configure agent extensions.</p>
     <p v-else-if="!agentHandle" class="task-empty">Select an agent to configure optional extensions.</p>
     <p v-else-if="loading && !data" class="task-empty" role="status">Loading agent extensions…</p>
@@ -212,11 +214,11 @@ async function setCorePack(id: string, active: boolean) {
       </div>
     </section>
     <p v-if="data && !data.extensions.length" class="task-empty">No optional agent extensions are available. Fleet core remains always on.</p>
-    <button ref="navigationTarget" class="secondary" @click="navigateReviews(true)">Pack Reviews</button>
+    <FleetButton variant="secondary" ref="navigationTarget" class="" @click="navigateReviews(true)">Pack Reviews</FleetButton>
     </template>
     <section v-else aria-label="Pack reviews">
       <PackReviewsPanel :device-id="device?.id ?? ''" :online="!!device && online">
-        <template #navigation><button ref="navigationTarget" class="secondary" @click="navigateReviews(false)">Back to packs</button></template>
+        <template #navigation><FleetButton variant="secondary" ref="navigationTarget" class="" @click="navigateReviews(false)">Back to packs</FleetButton></template>
       </PackReviewsPanel>
       <p v-if="!device" class="hint" role="status">Select a device to review pack proposals.</p>
     </section>

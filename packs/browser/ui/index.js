@@ -1,3 +1,4 @@
+import fleetTokens from "./fleet-tokens.js";
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 class FleetBrowserStatus extends HTMLElement {
   static observedAttributes = ["device-id"];
@@ -50,8 +51,9 @@ class FleetBrowserStatus extends HTMLElement {
   #render() {
     const status = this.#status;
     this.shadowRoot.innerHTML = `<style>
-      :host{display:block;color:inherit;font:inherit;min-width:0}*{box-sizing:border-box}section,form{display:grid;gap:.8rem}section{padding:1rem;border:1px solid var(--border,#777);border-radius:.5rem}h2,p{margin:0}label{display:grid;gap:.3rem}input,button{font:inherit;color:inherit;background:var(--surface,transparent);border:1px solid var(--border,#777);padding:.5rem;border-radius:.3rem;max-width:100%}button{cursor:pointer;justify-self:start}input[type=checkbox]{margin-right:.4rem}.check{display:block}.hint{font-size:.9em;opacity:.8;overflow-wrap:anywhere}.error{color:var(--danger,#d44)}
-    </style><section aria-label="Browser connection"><h2>Browser</h2>
+${fleetTokens}
+      :host{display:block;font:inherit;min-width:0}*{box-sizing:border-box}section,form{display:grid;gap:.8rem}section{padding:1rem;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-1)}h2,p{margin:0}h2{color:var(--foreground)}label{display:grid;gap:.3rem;color:var(--muted-foreground)}input{max-width:100%}input[type=checkbox]{margin-right:.4rem}.check{display:block}.hint{font-size:.9em;color:var(--muted-foreground);overflow-wrap:anywhere}.error{color:var(--danger)}
+    </style><section class="fleet-pack" aria-label="Browser connection"><h2>Browser</h2>
       ${this.#error ? `<p class="error" role="alert">${escapeHtml(this.#error)}</p>` : ""}
       <p>${escapeHtml(status?.mode ?? "Unknown")} · ${escapeHtml(status?.connections ?? 0)} active connection(s)${status?.draining ? " · draining" : ""}</p>
       ${status?.endpoint ? `<p class="hint">${escapeHtml(status.endpoint)}</p>` : ""}

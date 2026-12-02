@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "./design/Button.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 import {
   Check,
@@ -13,7 +14,17 @@ import {
   GitFork,
   Activity,
   Wrench,
+  Palette,
 } from "@lucide/vue";
+import {
+  initTheme,
+  setThemeMode,
+  setColorTheme,
+  getThemeMode,
+  getColorTheme,
+  type ThemeMode,
+  type ColorTheme,
+} from "./design/theme";
 import NetworkSidebar from "./components/NetworkSidebar.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
@@ -48,6 +59,26 @@ import {
   toggleTree,
   toggleInspector,
 } from "./client/store";
+import { appIconUrl, ensureIconReactivity } from "./design/appIcon";
+
+initTheme();
+const themeMode = ref<ThemeMode>(getThemeMode());
+const themeColor = ref<ColorTheme>(getColorTheme());
+// #70 item 1: per-theme app icon, reactive to the color theme.
+ensureIconReactivity();
+const brandIcon = appIconUrl;
+const themeMenu = ref(false);
+function pickThemeMode(next: ThemeMode) {
+  setThemeMode(next);
+  themeMode.value = getThemeMode();
+}
+function pickThemeColor(next: ColorTheme) {
+  setColorTheme(next);
+  themeColor.value = getColorTheme();
+}
+function dismissThemeMenu(e: PointerEvent) {
+  if (!(e.target instanceof Element) || !e.target.closest(".theme-picker")) themeMenu.value = false;
+}
 
 const onlineCount = computed(
   () => network.devices.value.filter((d) => d.status === "online").length,
@@ -173,12 +204,14 @@ function resizeInspector(e: PointerEvent) {
 onMounted(() => {
   document.addEventListener("keydown", keydown);
   document.addEventListener("pointerdown", dismissCreationMenu);
+  document.addEventListener("pointerdown", dismissThemeMenu);
   void boot();
 });
 onBeforeUnmount(() => {
   stream.stop();
   document.removeEventListener("keydown", keydown);
   document.removeEventListener("pointerdown", dismissCreationMenu);
+  document.removeEventListener("pointerdown", dismissThemeMenu);
 });
 </script>
 
@@ -186,36 +219,60 @@ onBeforeUnmount(() => {
   <div class="shell">
     <header class="topbar">
       <div class="brand">
-        <button
-          class="icon-button tree-toggle"
+        <FleetButton variant="icon" icon-only
+          class="tree-toggle"
           aria-label="Toggle network"
           :aria-expanded="ui.drawer"
           title="Network"
           @click="ui.drawer = !ui.drawer"
         >
-          <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></button
-        ><img class="brandmark" src="/icons/meall-mark.svg" alt="MeAll" /><strong
+          <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></FleetButton>
+        <img class="brandmark" :src="brandIcon" alt="Fleet network of agents" /><strong
           >MeAll Fleet</strong
         >
         <div class="creation-menu-wrap">
-          <button ref="creationTrigger" class="icon-button creation-trigger" aria-controls="header-creation-actions" aria-label="Create new session or agent" :aria-expanded="creationMenu" @click="creationMenu = !creationMenu"><Plus :size="20" /></button>
+          <FleetButton variant="icon" icon-only ref="creationTrigger" class="creation-trigger" aria-controls="header-creation-actions" aria-label="Create new session or agent" :aria-expanded="creationMenu" @click="creationMenu = !creationMenu"><Plus :size="20" /></FleetButton>
           <div v-if="creationMenu" id="header-creation-actions" class="creation-menu" role="group" aria-label="Create">
-            <button @click="closeCreationMenu(); openNewSession()"><strong>New Session</strong><small>Start a separate conversation space.</small></button>
-            <button :disabled="!selected || !online || creatingAgent" @click="closeCreationMenu(); newAgent()"><strong>New Agent</strong><small>Create an agent in the selected session.</small></button>
+            <FleetButton variant="secondary" @click="closeCreationMenu(); openNewSession()"><strong>New Session</strong><small>Start a separate conversation space.</small></FleetButton>
+            <FleetButton variant="secondary" :disabled="!selected || !online || creatingAgent" @click="closeCreationMenu(); newAgent()"><strong>New Agent</strong><small>Create an agent in the selected session.</small></FleetButton>
           </div>
         </div>
       </div>
       <div class="top-actions">
-        <button
-          class="icon-button"
+        <div class="theme-picker">
+          <FleetButton variant="icon" icon-only class="theme-trigger" aria-controls="theme-picker-menu" aria-label="Theme settings" :aria-expanded="themeMenu" title="Theme settings" @click="themeMenu = !themeMenu"><Palette :size="19" /></FleetButton>
+          <div v-if="themeMenu" id="theme-picker-menu" class="theme-menu" role="group" aria-label="Theme">
+            <div class="theme-group" role="radiogroup" aria-label="Appearance">
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeMode === 'system'" :class="{ active: themeMode === 'system' }" @click="pickThemeMode('system')">System</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeMode === 'light'" :class="{ active: themeMode === 'light' }" @click="pickThemeMode('light')">Light</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeMode === 'dark'" :class="{ active: themeMode === 'dark' }" @click="pickThemeMode('dark')">Dark</FleetButton>
+            </div>
+            <div class="theme-group" role="radiogroup" aria-label="Color theme">
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'green'" :class="{ active: themeColor === 'green' }" @click="pickThemeColor('green')">Fleet Green</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'amber'" :class="{ active: themeColor === 'amber' }" @click="pickThemeColor('amber')">Amber</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'violet'" :class="{ active: themeColor === 'violet' }" @click="pickThemeColor('violet')">Violet</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'blue'" @click="pickThemeColor('blue')">Blue</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'cyan'" @click="pickThemeColor('cyan')">Cyan</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'teal'" @click="pickThemeColor('teal')">Teal</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'rose'" @click="pickThemeColor('rose')">Rose</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'pink'" @click="pickThemeColor('pink')">Pink</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'orange'" @click="pickThemeColor('orange')">Orange</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'indigo'" @click="pickThemeColor('indigo')">Indigo</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'slate'" @click="pickThemeColor('slate')">Slate</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'red'" @click="pickThemeColor('red')">Red</FleetButton>
+            </div>
+          </div>
+        </div>
+        <FleetButton variant="icon" icon-only
+          class=""
           title="How this works"
           aria-label="How this works"
           @click="ui.dialog = { kind: 'help' }"
         >
           <CircleHelp :size="19" />
-        </button>
-        <button
-          class="icon-button inspector-toggle"
+        </FleetButton>
+        <FleetButton variant="icon" icon-only
+          class="inspector-toggle"
           aria-label="Toggle inspector"
           :aria-expanded="ui.inspectorOverlay"
           title="Inspector"
@@ -223,12 +280,12 @@ onBeforeUnmount(() => {
           @click="ui.inspectorOverlay ? hideInspector() : showInspector()"
         >
           <PanelRight class="desktop-panel-icon" :size="19" /><X v-if="ui.inspectorOverlay" class="mobile-panel-icon" :size="19" /><Wrench v-else class="mobile-panel-icon" :size="19" />
-        </button>
+        </FleetButton>
       </div>
     </header>
     <div v-if="ui.error" class="error-banner" role="alert">
       <Info :size="18" /><span>{{ ui.error }}</span
-      ><button class="icon-button" aria-label="Dismiss error" @click="ui.error = ''">×</button>
+      ><FleetButton variant="icon" icon-only class="" aria-label="Dismiss error" @click="ui.error = ''">×</FleetButton>
     </div>
     <main
       class="net-workspace"
@@ -266,15 +323,15 @@ onBeforeUnmount(() => {
       </template>
       <OfflinePanel v-else-if="selected && device" :device="device" />
       <section v-else class="welcome">
-        <img class="welcome-symbol" src="/icons/meall-mark.svg" alt="MeAll Fleet" />
+        <img class="welcome-symbol" :src="brandIcon" alt="Fleet network of agents" />
         <span class="eyebrow">MEALL FLEET NETWORK</span>
         <h1>Close the tab.<br />The work continues.</h1>
         <p>Agents run on your devices. This page is only a window into them.</p>
-        <button class="primary" :disabled="!onlineCount" @click="openNewSession">
+        <FleetButton variant="primary" class="" :disabled="!onlineCount" @click="openNewSession">
           <Plus :size="18" />{{
             network.devices.value.length ? "Create a session" : "Add a device to fleet-network.yaml"
           }}
-        </button>
+        </FleetButton>
         <div class="welcome-features">
           <span><Database :size="18" />SQLite on each device</span
           ><span><GitFork :size="18" />Branch any agent</span
@@ -307,16 +364,16 @@ onBeforeUnmount(() => {
       >
         <header>
           <h2 id="path-title">Working directory</h2>
-          <button
-            class="icon-button"
+          <FleetButton variant="icon" icon-only
+            class=""
             aria-label="Close working directory"
             @click="ui.dialog = undefined"
           >
             <X :size="18" />
-          </button>
+          </FleetButton>
         </header>
         <code class="full-directory">{{ ui.dialog.path }}</code>
-        <footer><button class="secondary" @click="ui.dialog = undefined">Close</button></footer>
+        <footer><FleetButton variant="secondary" class="" @click="ui.dialog = undefined">Close</FleetButton></footer>
       </section>
     </div>
     <div
@@ -330,9 +387,9 @@ onBeforeUnmount(() => {
             <span class="eyebrow">LEARN BY DOING</span>
             <h2>What makes this durable?</h2>
           </div>
-          <button class="icon-button" aria-label="Close help" @click="ui.dialog = undefined">
+          <FleetButton variant="icon" icon-only class="" aria-label="Close help" @click="ui.dialog = undefined">
             <X :size="18" />
-          </button>
+          </FleetButton>
         </header>
         <ol class="learning-list">
           <li>

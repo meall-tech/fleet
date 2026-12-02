@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref, watch } from "vue";
 import { Plus, X } from "@lucide/vue";
 import DirBrowser from "./DirBrowser.vue";
@@ -62,14 +63,14 @@ async function create() {
           <span class="eyebrow">A PERSISTENT WORKSPACE</span>
           <h2>New session</h2>
         </div>
-        <button
+        <FleetButton variant="icon" icon-only
           type="button"
-          class="icon-button"
+          class=""
           aria-label="Close new session"
           @click="emit('close')"
         >
           <X :size="18" />
-        </button>
+        </FleetButton>
       </header>
       <p v-if="!devices.length" class="message-error">
         No device is online. Start one with npm --prefix apps/fleet-backend start or npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;, then try again.
@@ -103,10 +104,10 @@ async function create() {
       </template>
       <p v-if="error" class="message-error" role="alert">{{ error }}</p>
       <footer>
-        <button type="button" class="secondary" @click="emit('close')">Cancel</button
-        ><button class="primary" :disabled="pending || !draft.model || !draft.cwd || !device">
+        <FleetButton variant="secondary" type="button" class="" @click="emit('close')">Cancel</FleetButton>
+        ><FleetButton variant="primary" class="" :disabled="pending || !draft.model || !draft.cwd || !device">
           <Plus :size="18" />{{ pending ? "Creating…" : "Create session" }}
-        </button>
+        </FleetButton>
       </footer>
     </form>
   </div>

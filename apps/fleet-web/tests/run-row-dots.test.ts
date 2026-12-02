@@ -38,7 +38,7 @@ const baseProps = {
   depth: 2, item: run, workers: true, online: true, focused: false, rowKey: "a1/job/7",
 };
 
-async function renderRow(open: boolean) {
+async function renderRow(open: boolean, item = run) {
   const root = componentRoot;
   const server: ViteDevServer = await createServer({
     configFile: join(root, "vite.config.ts"), root, logLevel: "error",
@@ -48,7 +48,7 @@ async function renderRow(open: boolean) {
     const mod = (await server.ssrLoadModule("/src/components/SidebarJobs.vue")) as { default: unknown };
     const { h, createSSRApp } = await import("vue");
     const { renderToString } = await import("vue/server-renderer");
-    return await renderToString(createSSRApp({ render: () => h(mod.default, { ...baseProps, open }) }));
+    return await renderToString(createSSRApp({ render: () => h(mod.default, { ...baseProps, open, item }) }));
   } finally {
     await server.close();
   }
@@ -69,21 +69,21 @@ test("run rows keep identical phase dots collapsed and expanded (no runopen/hove
   assert.match(collapsed[1]!, /aria-label="Build: running"/, "dot labels carry phase status");
 });
 
-test("the scoped stylesheet keeps .phase-dots visible collapsed and expanded; only hover/focus actions hide them (source review)", async () => {
+test("the scoped stylesheet keeps phase dots right-aligned, single-line and hover-hidden (source review)", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(join(componentRoot, "src/components/SidebarJobs.vue"), "utf8");
   const style = source.slice(source.indexOf("<style"));
-  // Any display:none on .phase-dots must be confined to a hover/focus rule: dot visibility
-  // may depend on pointer presence (while action icons show) but never on the run's expanded state.
-  const hideRules = [...style.matchAll(/[^{}]+\.phase-dots[^{}]*\{[^}]*display:\s*none[^}]*\}/g)].map((m) => m[0]);
-  for (const rule of hideRules) {
-    assert.match(rule, /:hover|\.focus/, "phase dots are hidden only while hover/focus action icons show");
-    assert.doesNotMatch(rule, /runopen/, "the state-dependent runopen presentation class stays gone");
-  }
   const baseRule = style.match(/\.phase-dots\s*\{[^}]*\}/);
   assert.ok(baseRule, "a base .phase-dots rule exists");
   assert.match(baseRule![0], /display:\s*flex/, "phase dots render by default in every row state");
-  assert.match(style, /flex-wrap:\s*wrap/, "expanded rows reflow instead of hiding state information");
+  assert.match(baseRule![0], /margin-left:\s*auto/, "phase dots align to the row's far edge");
+  assert.match(baseRule![0], /flex-wrap:\s*nowrap/, "status stays on a single line, never wrapping");
+  assert.match(baseRule![0], /overflow:\s*hidden/, "narrow rows clip (hide) dots instead of wrapping them");
+  const hoverRule = [...style.matchAll(/[^{}]*\.phase-dots[^{}]*\{[^}]*display:\s*none[^}]*\}/g)].map(m => m[0]);
+  assert.ok(hoverRule.length, "a state rule hides dots when action icons show");
+  for (const r of hoverRule) assert.match(r, /:hover|:focus-within|\.focus/, "dots hide only on hover/focus, never in the resting state");
+  const actsRule = style.match(/\.tree-row\.job \.acts\s*\{[^}]*\}/);
+  assert.ok(actsRule && /margin-left:\s*0/.test(actsRule[0]), "actions follow the dots at the edge; dots own the right alignment");
   assert.doesNotMatch(source, /runopen/, "the state-dependent runopen presentation class is gone");
 });
 
@@ -97,4 +97,15 @@ test("agent/subagent running dots hide on hover only while action icons show (so
   for (const r of rule) assert.match(r, /:hover|\.focus/, "the running dot hides only on hover/focus, never in the resting state");
   // The base .dot rule (the resting-state presentation) must not itself set display:none.
   assert.doesNotMatch(css.match(/\.dot\s*\{[^}]*\}/)![0], /display:\s*none/, "running dots render by default");
+});
+
+test('ordered phase labels coexist with Stop only for active runs', async () => {
+  for(const [status, phases, labels, stop] of [
+    ['running',run.phases,['Plan: completed','Build: running','Report: failed'],true],
+    ['waiting',[],[],true], ['failed',run.phases,['Plan: completed','Build: running','Report: failed'],false], ['done',[],[],false],
+  ] as const) for(const open of [false,true]) {
+    const html = await renderRow(open,{...run,status,phases:[...phases],title:'Long job title '.repeat(12)});
+    assert.deepEqual(dots(html).map(tag=>tag.match(/aria-label="([^"]+)"/)?.[1]),labels);
+    assert.equal(html.includes('aria-label="Stop Long job title'),stop);
+  }
 });

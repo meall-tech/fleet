@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 // One durable job run, live: its named phases as a stepper, every step each phase took (commands, a subagent's
 // tool calls, App State writes, checkpoints), the approval when it waits, and how it is owned.
 import { computed, h, type FunctionalComponent } from "vue";
@@ -132,13 +133,13 @@ const approvalPhase = computed(() => props.run.phases.find((p) => p.status === "
               <pre>{{ step.detail }}</pre>
             </details>
             <div v-else class="job-step-line"><JobStepLine :step="step" /></div>
-            <button
+            <FleetButton variant="ghost"
               v-if="step.kind === 'agent' && step.conversationId"
-              class="text-button job-step-link"
+              class="job-step-link"
               @click="openAgent(step.conversationId)"
             >
               Open subagent #{{ step.conversationId }}
-            </button>
+            </FleetButton>
           </li>
         </ul>
         <p v-else-if="phase.status === 'pending'" class="job-phase-empty">Not started yet.</p>
@@ -152,8 +153,8 @@ const approvalPhase = computed(() => props.run.phases.find((p) => p.status === "
         checkpoint: close the browser or restart the device and the decision will still be waiting.
       </p>
       <div class="job-approval-buttons">
-        <button class="primary small" :disabled="!!pending" @click="decide(run, true)"><Check :size="18" />Approve &amp; continue</button>
-        <button class="secondary" :disabled="!!pending" @click="decide(run, false)">Decline</button>
+        <FleetButton variant="primary" size="sm" class="" :disabled="!!pending" @click="decide(run, true)"><Check :size="18" />Approve &amp; continue</FleetButton>
+        <FleetButton variant="secondary" class="" :disabled="!!pending" @click="decide(run, false)">Decline</FleetButton>
       </div>
     </div>
     <p v-if="run.error && run.status !== 'aborted'" class="message-error">{{ run.error }}</p>
@@ -165,7 +166,7 @@ const approvalPhase = computed(() => props.run.phases.find((p) => p.status === "
           : "Owned by this tool call: Interrupt stops it."
       }}
         Each phase saves a checkpoint, so a restart resumes the current phase.</span>
-      <button v-if="!done" class="secondary danger" :disabled="!!pending" @click="stopRun(run)"><Octagon :size="16" />Stop</button>
+      <FleetButton variant="secondary" v-if="!done" class="" :disabled="!!pending" @click="stopRun(run)"><Octagon :size="16" />Stop</FleetButton>
     </footer>
   </article>
 </template>

@@ -3,6 +3,7 @@
 let activeReveal = 0;
 </script>
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { nextTick, ref, watch } from 'vue';
 import { Workflow, Square, ChevronDown, ChevronRight, Archive, ArchiveRestore } from '@lucide/vue';
 import { JOB_RUNS_DOC, type JobRun } from '@sdk/jobs';
@@ -63,28 +64,30 @@ const stop = (run: JobRun) => attempt(() => deviceClient(props.target.deviceId).
     :title="item.title"
     @click="navigate(item)"
   >
-    <button v-if="workers" class="chev" tabindex="-1" :aria-label="open ? `Collapse ${item.title}` : `Expand ${item.title}`" @click.stop="emit('toggle')">
+    <FleetButton variant="ghost" v-if="workers" class="chev" tabindex="-1" :aria-label="open ? `Collapse ${item.title}` : `Expand ${item.title}`" @click.stop="emit('toggle')">
       <ChevronDown v-if="open" :size="16" /><ChevronRight v-else :size="16" />
-    </button>
+    </FleetButton>
     <span v-else class="chev" />
     <Workflow class="ico" :size="16" />
     <span class="name">{{ item.title }}</span>
     <span class="phase-dots"><i role="img" v-for="phase in item.phases" :key="phase.id" :class="[phase.status, { 'busy-pulse': phase.status === 'running' && online }]" :title="`${phase.label}: ${phaseStatus(phase.status)}`" :aria-label="`${phase.label}: ${phaseStatus(phase.status)}`" /></span>
     <span class="acts" @click.stop>
-      <button v-if="!archived && running(item)" class="icon-button" :disabled="!online" :aria-label="`Stop ${item.title}`" title="Stop this run" @click="stop(item)"><Square :size="14" /></button>
-      <button v-if="!archived" class="icon-button" :disabled="!online" aria-label="Archive this run (stops its work and hides it; nothing is deleted)" title="Archive run" @click="emit('archive')"><Archive :size="14" /></button>
-      <button v-else class="icon-button" :disabled="!online" aria-label="Restore this run (its history and worker become visible again)" title="Restore run" @click="emit('restore')"><ArchiveRestore :size="14" /></button>
+      <FleetButton variant="icon" icon-only v-if="!archived && running(item)" class="" :disabled="!online" :aria-label="`Stop ${item.title}`" title="Stop this run" @click="stop(item)"><Square :size="14" /></FleetButton>
+      <FleetButton variant="icon" icon-only v-if="!archived" class="" :disabled="!online" aria-label="Archive this run (stops its work and hides it; nothing is deleted)" title="Archive run" @click="emit('archive')"><Archive :size="14" /></FleetButton>
+      <FleetButton variant="icon" icon-only v-else class="" :disabled="!online" aria-label="Restore this run (its history and worker become visible again)" title="Restore run" @click="emit('restore')"><ArchiveRestore :size="14" /></FleetButton>
     </span>
   </div>
 </template>
 <style scoped>
-/* Phase dots stay visible in every row state (collapsed and expanded, hovered or not): hiding
-   them when a run was expanded made run status state-dependent. Expanded rows reflow instead.
-   Only while hover/focus action icons appear do the dots give way, so alignment stays stable. */
-.phase-dots { display: flex; flex-wrap: wrap; gap: 3px; margin-left: auto; min-width: 0; }
-.tree-row.job:hover > .phase-dots, .tree-row.job.focus > .phase-dots { display: none; }
+/* Round-6 revert (#75 follow-up): dots right-aligned at the row edge, hidden on hover/focus
+   when action icons show; they never wrap — when the row is too narrow they shrink and clip
+   (effectively hidden) instead of breaking to a second line. Pure CSS, no measurement. */
+.phase-dots { display:flex; flex:0 1 auto; flex-wrap:nowrap; gap:3px; margin-left:auto; min-width:0; overflow:hidden; }
+.tree-row.job:is(:hover,:focus-within,.focus) > .phase-dots { display:none; }
+.tree-row.job .acts { margin-left:0; }
+.tree-row.job .name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); opacity: .4; }
-i.done { background: #60bc87; opacity: 1; } i.waiting { background: #e8be45; opacity: 1; } i.running { background: var(--accent); opacity: 1; } i.failed, i.aborted { background: #df7777; opacity: 1; }
+i.done { background: var(--success-dot); opacity: 1; } i.waiting { background: var(--warn-strong); opacity: 1; } i.running { background: var(--accent); opacity: 1; } i.failed, i.aborted { background: var(--danger-muted); opacity: 1; }
 .tree-row.job.offline { opacity: .5; }
 .tree-row.job.offline .busy-pulse { animation: none; }
 </style>

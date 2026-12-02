@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { composerAction } from "./composerAction";
+import { fitComposer } from "./composerFit";
+import FleetButton from "../design/Button.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Minimize2, Maximize2, ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
 import type { WhenBusy } from "@sdk/api";
@@ -16,8 +19,12 @@ import {
   ui,
 } from "../client/store";
 
+const toolbar = ref<HTMLElement>();
+let fitObserver: ResizeObserver;
+let fitMutation: MutationObserver;
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
+const action = computed(() => composerAction({ draft: ui.composer, busy: busy.value, pending: pending.value, interrupting: interrupting.value, ready: agentState.value.ready, online: online.value }));
 const collapsed = ref(false);
 const multiline = ref(false);
 const editor = ref<HTMLTextAreaElement>();
@@ -35,6 +42,22 @@ function measure() {
 }
 let observer: ResizeObserver;
 onMounted(() => {
+  const fit = () => { if (toolbar.value) fitComposer(toolbar.value); };
+  fitObserver = new ResizeObserver(fit);
+  fitObserver.observe(toolbar.value!);
+  for (const child of toolbar.value!.children) fitObserver.observe(child);
+  fitMutation = new MutationObserver((records) => {
+    // Slot roots can be replaced when the active conversation changes. Stop
+    // retaining detached roots, and observe the new ones before fitting.
+    if (records.some(record => record.type === 'childList')) {
+      fitObserver.disconnect();
+      fitObserver.observe(toolbar.value!);
+      for (const child of toolbar.value!.children) fitObserver.observe(child);
+    }
+    fit();
+  });
+  fitMutation.observe(toolbar.value!, { childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:["class", "value"] });
+  fit();
   let width = -1;
   observer = new ResizeObserver(([entry]) => {
     if (entry.contentRect.width !== width) { width = entry.contentRect.width; measure(); }
@@ -42,7 +65,7 @@ onMounted(() => {
   observer.observe(editor.value!);
   measure();
 });
-onUnmounted(() => observer.disconnect());
+onUnmounted(() => { observer.disconnect(); fitObserver.disconnect(); fitMutation.disconnect(); });
 watch(() => ui.composer, measure, { flush: 'post' });
 async function toggleSize() {
   collapsed.value = !collapsed.value;
@@ -149,14 +172,14 @@ function withdraw(id: number) {
         <Clock3 :size="18" /><span
           >{{ item.mode === "steer" ? "Steer" : "Queued" }}:
           {{ item.content ?? "Context update" }}</span
-        ><button
-          class="icon-button"
+        ><FleetButton variant="icon" icon-only
+          class=""
           :aria-label="`Withdraw submission ${item.id}`"
           title="Withdraw queued input"
           @click="withdraw(item.id)"
         >
           <X :size="18" />
-        </button>
+        </FleetButton>
       </div>
     </div>
     <div class="composer">
@@ -182,16 +205,8 @@ function withdraw(id: number) {
         aria-label="Message your agent"
         @keydown="keydown"
       />
-      <button v-if="multiline" type="button" class="icon-button draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></button></div>
-      <div class="composer-toolbar"><slot />
-          <button
-            v-if="busy"
-            class="interrupt"
-            :disabled="!busy || interrupting"
-            title="Stop foreground work and owned subagents (Escape). Background jobs continue."
-            @click="interrupt"
-          >
-            <Octagon :size="24" class="stop-sign" fill="currentColor" />Abort</button>
+      <FleetButton variant="icon" icon-only v-if="multiline" type="button" class="draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></FleetButton></div>
+      <div ref="toolbar" class="composer-toolbar" @change="() => toolbar && fitComposer(toolbar)"><slot />
         <div class="send-actions">
           <div class="queue-mode" :style="{ '--mode-width': `${mode === 'steer' ? 5 : mode === 'reject' ? 13 : 9}ch` }">
             <select
@@ -204,14 +219,15 @@ function withdraw(id: number) {
               <option value="reject">Reject if busy</option></select
             ><ChevronDown :size="24" aria-hidden="true" />
           </div>
-          <button
+          <FleetButton :variant="action.kind === 'abort' ? 'danger' : 'primary'" icon-only
             class="send"
-            aria-label="Send message"
-            :disabled="!ui.composer.trim() || pending || !agentState.ready || !online"
-            @click="send"
+            :aria-label="action.kind === 'abort' ? 'Abort foreground work' : 'Send message'"
+            :disabled="action.disabled"
+            @click="action.kind === 'abort' ? interrupt() : send()"
           >
-            <ArrowUp :size="20" />
-          </button>
+            <Octagon v-if="action.kind === 'abort'" :size="20" />
+            <ArrowUp v-else :size="20" />
+          </FleetButton>
         </div>
       </div>
     </div>

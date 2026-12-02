@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { ref, watch } from "vue";
 import { CornerLeftUp, Folder, FolderOpen, Home } from "@lucide/vue";
 import type { DirListing } from "@sdk/api";
@@ -57,15 +58,15 @@ watch(
         autocomplete="off"
         @keydown.enter.prevent="open(cwd)"
       />
-      <button type="button" class="secondary small" :disabled="loading || !cwd" @click="open(cwd)">
+      <FleetButton variant="secondary" type="button" class="" :disabled="loading || !cwd" @click="open(cwd)">
         Go
-      </button>
+      </FleetButton>
     </div>
     <div class="dir-list" role="listbox" aria-label="Directories" :aria-busy="loading">
-      <button type="button" class="dir-item" title="Start directories" @click="open('')">
+      <FleetButton variant="secondary" type="button" class="dir-item" title="Start directories" @click="open('')">
         <Home :size="16" /><span>Start dirs</span>
-      </button>
-      <button
+      </FleetButton>
+      <FleetButton variant="secondary"
         v-if="listing?.parent"
         type="button"
         class="dir-item"
@@ -73,8 +74,8 @@ watch(
         @click="open(listing.parent)"
       >
         <CornerLeftUp :size="16" /><span>..</span>
-      </button>
-      <button
+      </FleetButton>
+      <FleetButton variant="secondary"
         v-for="d in listing?.dirs"
         :key="d.path"
         type="button"
@@ -87,7 +88,7 @@ watch(
         <FolderOpen v-if="d.path === cwd" :size="16" /><Folder v-else :size="16" /><span>{{
           d.name
         }}</span>
-      </button>
+      </FleetButton>
       <p v-if="listing && !listing.dirs.length" class="hint">No subdirectories.</p>
     </div>
     <p v-if="error" class="message-error" role="alert">{{ error }}</p>

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const component = (name: string) => readFileSync(new URL(`../apps/fleet-web-fe/src/components/${name}.vue`, import.meta.url), 'utf8');
 test('archive toggle is icon-only, accessible and adjacent to management', () => {
  const source = component('NetworkSidebar');
- const button = source.slice(source.indexOf('<button', source.indexOf('<header class="tree-head">')), source.indexOf('aria-label="Manage devices"'));
+ const button = source.slice(source.indexOf('<FleetButton', source.indexOf('<header class="tree-head">')), source.indexOf('aria-label="Manage devices"'));
  assert.match(button, /:aria-pressed="showArchived"/);
  assert.match(button, /:aria-label="showArchived \?/);
  assert.match(button, /:title="showArchived \?/);
