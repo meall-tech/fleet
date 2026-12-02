@@ -1,17 +1,54 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fitComposer } from '../apps/fleet-web-fe/src/components/composerFit';
-test('fit hides in priority order and restores on growth, including long model labels', () => {
- const widths = [80, 60, 300];
- const hidden = [false,false,false];
- const items = widths.map((_, i) => ({ style: { removeProperty() { hidden[i]=false; }, set display(value:string) { hidden[i]=value==='none'; } } }));
- let available = 600;
- const toolbar = { querySelector(selector:string) { return items[['.context-info','#composer-context-shortcut','.model-select'].indexOf(selector)]; }, get clientWidth() { return available; }, get scrollWidth() { return 100 + widths.reduce((sum,w,i)=>sum+(hidden[i]?0:w),0); } };
- for (const [width, expected] of [[600,[false,false,false]],[500,[true,false,false]],[430,[true,true,false]],[200,[true,true,true]],[600,[false,false,false]]] as const) {
-  available=width; fitComposer(toolbar as unknown as HTMLElement); assert.deepEqual(hidden,expected);
- }
+
+// Layout adapter: widths represent intrinsic content, not copied fitting logic.
+// Calls the production fitter with live scrollWidth after each display change.
+function toolbar(width: number, widths = [80, 40, 160], required = 100) {
+  const selectors = ['.context-info', '#composer-context-shortcut', '.model-select'];
+  const items = widths.map(size => ({ size, style: {
+    display: '',
+    removeProperty(name: string) { if (name === 'display') this.display = ''; },
+  } }));
+  const element = {
+    clientWidth: width,
+    get scrollWidth() { return Math.max(this.clientWidth, required + items.reduce((sum, item) => sum + (item.style.display === 'none' ? 0 : item.size), 0)); },
+    querySelector(selector: string) { return items[selectors.indexOf(selector)] ?? null; },
+  };
+  return { element: element as unknown as HTMLElement, items,
+    hidden: () => items.map(item => item.style.display === 'none') };
+}
+
+test('production fitter hides only as much as required, in priority order', () => {
+  for (const [width, expected] of [
+    [380, [false, false, false]], [379, [true, false, false]],
+    [300, [true, false, false]], [299, [true, true, false]],
+    [260, [true, true, false]], [259, [true, true, true]],
+    [0, [true, true, true]],
+  ] as const) {
+    const fixture = toolbar(width);
+    fitComposer(fixture.element);
+    assert.deepEqual(fixture.hidden(), expected, `width ${width}`);
+  }
 });
-test('fit tolerates absent optional controls', () => {
- const toolbar = { querySelector() { return null; }, clientWidth: 10, scrollWidth: 100 };
- assert.doesNotThrow(() => fitComposer(toolbar as unknown as HTMLElement));
+
+test('growth and model label changes restore controls without stale hiding', () => {
+  const fixture = toolbar(259);
+  fitComposer(fixture.element);
+  Object.assign(fixture.element, { clientWidth: 380 });
+  fitComposer(fixture.element);
+  assert.deepEqual(fixture.hidden(), [false, false, false]);
+  fixture.items[2].size = 400;
+  fitComposer(fixture.element);
+  assert.deepEqual(fixture.hidden(), [true, true, true]);
+  fixture.items[2].size = 80;
+  fitComposer(fixture.element);
+  assert.deepEqual(fixture.hidden(), [false, false, false]);
+  fitComposer(fixture.element);
+  assert.deepEqual(fixture.hidden(), [false, false, false]);
+});
+
+test('missing optional controls and unavoidable required overflow do not throw', () => {
+  const fixture = toolbar(20, [], 100);
+  assert.doesNotThrow(() => fitComposer(fixture.element));
 });

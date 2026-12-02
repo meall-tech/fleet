@@ -2914,7 +2914,12 @@ textarea::placeholder {
 .composer { container-type:inline-size; }
 .composer-toolbar { flex-wrap:nowrap; }
 .mini-usage { flex:1; flex-wrap:nowrap; }
+/* Keep optional controls at their bounded intrinsic width while measuring.
+   Otherwise flex shrinking can conceal overflow before the priority fitter runs. */
+.mini-usage > * { flex-shrink:0; }
 .mini-usage > :last-child { margin-left:auto; }
+.mini-usage #composer-context-shortcut { max-width:none; white-space:nowrap; }
+.composer-toolbar > .send-actions { flex-shrink:0; }
 .composer-toolbar select { width:auto; flex:none; }
 /* Visibility is measured from content, not viewport breakpoints. */
 .composer-toolbar select { width:calc(var(--mode-width, 14ch) + 48px); max-width:28ch; }

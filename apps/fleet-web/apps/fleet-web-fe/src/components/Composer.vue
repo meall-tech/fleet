@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { composerAction } from "./composerAction";
 import { fitComposer } from "./composerFit";
 import FleetButton from "../design/Button.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
@@ -23,6 +24,7 @@ let fitObserver: ResizeObserver;
 let fitMutation: MutationObserver;
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
+const action = computed(() => composerAction({ draft: ui.composer, busy: busy.value, pending: pending.value, interrupting: interrupting.value, ready: agentState.ready, online: online.value }));
 const collapsed = ref(false);
 const multiline = ref(false);
 const editor = ref<HTMLTextAreaElement>();
@@ -44,8 +46,18 @@ onMounted(() => {
   fitObserver = new ResizeObserver(fit);
   fitObserver.observe(toolbar.value!);
   for (const child of toolbar.value!.children) fitObserver.observe(child);
-  fitMutation = new MutationObserver(fit);
+  fitMutation = new MutationObserver((records) => {
+    // Slot roots can be replaced when the active conversation changes. Stop
+    // retaining detached roots, and observe the new ones before fitting.
+    if (records.some(record => record.type === 'childList')) {
+      fitObserver.disconnect();
+      fitObserver.observe(toolbar.value!);
+      for (const child of toolbar.value!.children) fitObserver.observe(child);
+    }
+    fit();
+  });
   fitMutation.observe(toolbar.value!, { childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:["class", "value"] });
+  fit();
   let width = -1;
   observer = new ResizeObserver(([entry]) => {
     if (entry.contentRect.width !== width) { width = entry.contentRect.width; measure(); }
@@ -207,13 +219,13 @@ function withdraw(id: number) {
               <option value="reject">Reject if busy</option></select
             ><ChevronDown :size="24" aria-hidden="true" />
           </div>
-          <FleetButton :variant="busy && !ui.composer.trim() ? 'danger' : 'primary'" icon-only
+          <FleetButton :variant="action.kind === 'abort' ? 'danger' : 'primary'" icon-only
             class="send"
-            :aria-label="busy && !ui.composer.trim() ? 'Abort foreground work' : 'Send message'"
-            :disabled="busy && !ui.composer.trim() ? interrupting : !ui.composer.trim() || pending || !agentState.ready || !online"
-            @click="busy && !ui.composer.trim() ? interrupt() : send()"
+            :aria-label="action.kind === 'abort' ? 'Abort foreground work' : 'Send message'"
+            :disabled="action.disabled"
+            @click="action.kind === 'abort' ? interrupt() : send()"
           >
-            <Octagon v-if="busy && !ui.composer.trim()" :size="20" />
+            <Octagon v-if="action.kind === 'abort'" :size="20" />
             <ArrowUp v-else :size="20" />
           </FleetButton>
         </div>

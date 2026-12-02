@@ -18,8 +18,8 @@ test("all nine added palettes retain canonical icon geometry and distinct gradie
 });
 test("draft precedence and interrupt protections remain wired to one action", () => {
  const s=read("src/components/Composer.vue");
- assert.ok(s.includes("busy && !ui.composer.trim() ? interrupt() : send()"));
- assert.ok(s.includes("? interrupting : !ui.composer.trim() || pending || !agentState.ready || !online"));
+ assert.ok(s.includes("action.kind === 'abort' ? interrupt() : send()"));
+ assert.ok(s.includes("const action = computed(() => composerAction("));
  assert.ok(s.includes("dpi.pending-send"));
  assert.ok(s.includes("ui.composer ="));
 });
