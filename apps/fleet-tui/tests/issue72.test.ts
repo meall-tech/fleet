@@ -158,3 +158,20 @@ test("#72.5: assistant text-block notices render as cards in the transcript; ord
   assert.ok(plainRendered.includes("Just some"), "ordinary text kept");
   assert.ok(!plainRendered.includes("Fleet notice"), "no card for ordinary text");
 });
+
+test("#72.6: user-kind queued follow-up notices render as cards, not YOU text", () => {
+  const noticeItem: TranscriptItem = {
+    kind: "user",
+    id: 20,
+    text: NOTICE,
+  } as unknown as TranscriptItem;
+  const rendered = stripAnsi(itemComponent(noticeItem, false).render(80).join("\n"));
+  assert.ok(rendered.includes("Fleet notice"), "card head rendered instead of user bubble");
+  assert.ok(rendered.includes("taskId"), "card fields rendered");
+  assert.ok(!rendered.includes("Read the complete result"), "boilerplate collapsed");
+  // Real operator text still renders as the user bubble.
+  const plain: TranscriptItem = { kind: "user", id: 21, text: "please deploy to mbp13" } as unknown as TranscriptItem;
+  const plainRendered = stripAnsi(itemComponent(plain, false).render(80).join("\n"));
+  assert.ok(plainRendered.includes("› please deploy to mbp13"), "operator user text unchanged");
+  assert.ok(!plainRendered.includes("Fleet notice"), "no card for ordinary user text");
+});

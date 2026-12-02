@@ -186,3 +186,14 @@ test("#72.4: assistant text blocks render notice cards; no call.status semantics
  assert.match(source, /statusLabel\(b\.call\)/);
  assert.ok(!source.includes("harnessMessage(b.call.status"), "harness level never derived from call.status");
 });
+
+test("#72.7: user-kind queued follow-up notices render as cards, not YOU text", () => {
+  const source = read("src/components/TranscriptItem.vue");
+  // The user template branches on the parsed notice before the plain bubble.
+  assert.match(source, /<FleetNoticeCard v-if="systemNotice\(item\.text\)"/);
+  assert.match(source, /<div v-else class="user-message">/, "operator user text keeps the plain bubble");
+  // The notice helper covers both assistant and user kinds.
+  assert.match(source, /props\.item\.kind === "assistant" \|\| props\.item\.kind === "user"/);
+  // Ordinary user rendering stays untouched elsewhere.
+  assert.match(source, /class="user-message">\{\{ item\.text \}\}</);
+});

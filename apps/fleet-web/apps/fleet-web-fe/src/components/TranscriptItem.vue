@@ -39,7 +39,9 @@ const emit = defineEmits<{ fork: [entryId: number] }>();
 // Fleet system notices (completion follow-ups / job results) arrive as plain
 // message text; render them as an in-conversation card instead of agent chat.
 const systemNotice = (text: string): FleetNotice | null =>
-  props.item.kind === "assistant" ? parseFleetNotice(text) : null;
+  // Completion follow-ups / job results also arrive queued as user-kind turns
+  // (rendered "YOU"), never written by the human operator.
+  props.item.kind === "assistant" || props.item.kind === "user" ? parseFleetNotice(text) : null;
 const anchoredJob = computed(() => {
   const item = props.item;
   if (item.kind !== "event" || item.entryKind !== "demo.job") return;
@@ -127,7 +129,8 @@ const entryClass = (item: TranscriptItem) =>
   <article class="entry" :class="entryClass(item)">
     <template v-if="item.kind === 'user'"
       ><div class="message-label">YOU <span>#{{ item.id }}</span></div>
-      <div class="user-message">{{ item.text }}</div>
+      <FleetNoticeCard v-if="systemNotice(item.text)" :notice="systemNotice(item.text)!" />
+      <div v-else class="user-message">{{ item.text }}</div>
       <ImageBlocks :images="item.images" label="User image"
     /></template>
     <template v-else-if="item.kind === 'assistant'"

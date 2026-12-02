@@ -223,8 +223,13 @@ class AssistantView extends Stack {
 
 export function itemComponent(item: TranscriptItem, expand: boolean, media?: ArtifactCache): Component {
   switch (item.kind) {
-    case "user":
+    case "user": {
+      // Fleet system notices can arrive queued as user-kind turns ("YOU"),
+      // never written by the human operator; render them as a card.
+      const userNotice = parseFleetNotice(item.text);
+      if (userNotice) return new Stack([new Line(""), new FleetNoticeRow(userNotice, expand)]);
       return new Stack([new Line(""), new Wrapped(item.text, c.user("› "), c.user), ...(item.images ?? []).map((image) => new WireImageSlot(media, image)), ...referenceComponents(item.text, media)]);
+    }
     case "assistant": {
       const view = new AssistantView(media);
       view.update(item, expand);
