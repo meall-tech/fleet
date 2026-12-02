@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref, watch } from "vue";
 import { Activity, Braces, Check, GitFork, Info, Layers, Wrench } from "@lucide/vue";
 import type { TranscriptItem, ToolCallView } from "@sdk/transcript";
@@ -128,7 +129,7 @@ const entryClass = (item: TranscriptItem) =>
         AGENT
         <span v-if="item.streaming" class="streaming">Working</span
         ><span v-else>#{{ item.id }}</span
-        ><button
+        ><FleetButton variant="secondary"
           v-if="!item.streaming"
           class="fork-button"
           :aria-label="`Fork at entry ${item.id}`"
@@ -136,7 +137,7 @@ const entryClass = (item: TranscriptItem) =>
           @click="emit('fork', item.id as number)"
         >
           <GitFork :size="18" />Fork
-        </button>
+        </FleetButton>
       </div>
       <JsonView v-if="pureAnswer" :text="answer" /><template v-for="(b, j) in item.blocks" :key="j"
         ><div
@@ -177,7 +178,7 @@ const entryClass = (item: TranscriptItem) =>
           <template v-if="b.call.result !== undefined">
             <div class="tool-section-label">
               <span>Result</span>
-              <button
+              <FleetButton variant="secondary"
                 v-if="b.call.resultEntryId !== undefined"
                 class="fork-button"
                 :aria-label="`Fork at entry ${b.call.resultEntryId}`"
@@ -185,7 +186,7 @@ const entryClass = (item: TranscriptItem) =>
                 @click="emit('fork', b.call.resultEntryId!)"
               >
                 <GitFork :size="18" />Fork
-              </button>
+              </FleetButton>
             </div>
             <JsonView :text="b.call.result ?? ''" />
           </template>
@@ -230,13 +231,13 @@ const entryClass = (item: TranscriptItem) =>
             item.name
           }}</strong
           ><span>{{ item.isError ? "error" : "result" }}</span
-          ><button
+          ><FleetButton variant="secondary"
             class="fork-button"
             :aria-label="`Fork at entry ${item.id}`"
             @click.prevent="emit('fork', item.id)"
           >
             <GitFork :size="18" />Fork
-          </button>
+          </FleetButton>
         </summary>
         <JsonView :text="item.text ?? ''" />
       </details>
@@ -307,13 +308,13 @@ const entryClass = (item: TranscriptItem) =>
           v-else
           :size="18"
         /><span>{{ item.text }}</span
-        ><button
+        ><FleetButton variant="secondary"
           class="fork-button"
           :aria-label="`Fork at entry ${item.id}`"
           @click="emit('fork', item.id)"
         >
           <GitFork :size="18" />Fork
-        </button>
+        </FleetButton>
       </div>
       <details v-if="item.note" class="raw">
         <summary>Context note</summary>

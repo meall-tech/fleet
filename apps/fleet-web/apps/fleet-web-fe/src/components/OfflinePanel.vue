@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref } from "vue";
 import { Copy, RefreshCw, ShieldAlert, WifiOff, Loader } from "@lucide/vue";
 import type { NetworkDevice } from "@sdk/api";
@@ -98,18 +99,18 @@ async function copy(text: string) {
       <p v-if="device.error" class="hint offline-error">{{ device.error }}</p>
       <div v-if="fix.command" class="offline-command">
         <code>{{ fix.command }}</code>
-        <button class="icon-button" aria-label="Copy command" @click="copy(fix.command)">
+        <FleetButton variant="icon" icon-only class="" aria-label="Copy command" @click="copy(fix.command)">
           <Copy :size="18" />
-        </button>
+        </FleetButton>
       </div>
       <p v-if="fix.command" class="hint">Run it in this repo's terminal, then press Check now.</p>
       <p v-if="fix.alt" class="hint">
         Never deployed or rebuilt? <code>{{ fix.alt }}</code> provisions it from scratch.
       </p>
       <div class="offline-actions">
-        <button class="secondary" :disabled="busy" @click="check()">
+        <FleetButton variant="secondary" class="" :disabled="busy" @click="check()">
           <RefreshCw :size="18" />{{ busy ? "Checking…" : "Check now" }}
-        </button>
+        </FleetButton>
       </div>
       <p v-if="error" class="message-error" role="alert">{{ error }}</p>
     </div>

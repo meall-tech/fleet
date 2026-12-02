@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref } from "vue";
 import { parseJson, jsonTokens, exceedsJsonDepth } from "../client/jsonPresentation";
 const props = defineProps<{ text: string; depth?: number }>();
@@ -27,14 +28,14 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
 <template>
   <section class="json-view">
     <div v-if="parsed && !depth" role="group" aria-label="JSON view">
-      <button
+      <FleetButton variant="secondary"
         v-for="tab in rows.length ? ['Tree', 'Raw', 'Table'] : ['Tree', 'Raw']"
         :key="tab"
         :aria-pressed="mode === tab"
         @click="mode = tab"
       >
         {{ tab }}
-      </button>
+      </FleetButton>
     </div>
     <p v-if="!parsed && text.length > 200000">
       Large payload: raw view only (200,000 character limit).
@@ -95,14 +96,14 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
   margin: 0.4rem 0;
 }
 .scalar-row { display: grid; grid-template-columns: minmax(5rem, 1fr) 5rem minmax(0, 2fr); gap: 0; overflow-wrap: anywhere; }
-.key { color: #86d993; }
-.type-string { color: #e8b87a; }
-.type-number { color: #8bc7ff; }
-.type-boolean { color: #d7a1f9; }
-.type-null { color: #b6becb; }
-.type-object { color: #7edbd1; }
-.type-array { color: #f0a4bc; }
-.scalar-value { color: var(--text-primary, #f3f4f6); }
+.key { color: var(--syntax-string); }
+.type-string { color: var(--syntax-string-2); }
+.type-number { color: var(--info); }
+.type-boolean { color: var(--syntax-boolean); }
+.type-null { color: var(--faint-foreground); }
+.type-object { color: var(--syntax-object); }
+.type-array { color: var(--syntax-array); }
+.scalar-value { color: var(--text-primary); }
 .column-headings { font-weight: 600; }
 summary { display: grid; grid-template-columns: minmax(5rem, 1fr) 5rem minmax(0, 2fr); gap: 0; }
 summary { list-style: none; }

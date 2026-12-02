@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref } from "vue";
 import { Activity, Bot, Layers, Octagon, ShieldCheck, Workflow, Wrench } from "@lucide/vue";
 import type { TaskNode } from "@sdk/api";
@@ -104,16 +105,16 @@ async function stopAll() {
             >#{{ task.id }} {{ kindOf(task).what }}, agent #{{ task.conversationId
             }}{{ task.effectiveBackground ? ", background" : "" }}</small
           >
-          <button v-for="cid in task.conversations" :key="cid" class="text-button" @click="openAgent(cid)">
+          <FleetButton variant="ghost" v-for="cid in task.conversations" :key="cid" class="" @click="openAgent(cid)">
             Open agent #{{ cid }}
-          </button>
+          </FleetButton>
         </li>
       </ul>
       </div>
       <p class="hint">Interrupt or Esc stops foreground work and what it owns. Stop all also stops background runs.</p>
-      <button class="secondary danger" :disabled="!agentHandle || !tasks.length || stopping" @click="stopAll">
+      <FleetButton variant="secondary" class="" :disabled="!agentHandle || !tasks.length || stopping" @click="stopAll">
         <Octagon :size="18" />Stop all
-      </button>
+      </FleetButton>
     </section>
 
 </template>

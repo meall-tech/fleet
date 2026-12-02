@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, nextTick, ref, watch } from "vue";
 import {
   Activity,
@@ -22,9 +23,11 @@ import DeviceIcon from "./DeviceIcon.vue";
 import Composer from "./Composer.vue";
 import { used } from "../client/contextUsage";
 import OperatorInputPanel from "./OperatorInputPanel.vue";
+import ModelDropdown from "./ModelDropdown.vue";
+import { appIconUrl as brandIcon } from "../design/appIcon";
 import {
   detail,
-  inspectorExpanded, showInspector, icon,
+  inspectorExpanded, showInspector,
   currentModel,
   usage,
   activeLineage,
@@ -247,26 +250,26 @@ watch(
             class="crumbs conversation-lineage"
             aria-label="Conversation lineage"
           >
-            <button class="crumb" :title="`${device?.name} · ${device?.url}`" @click="revealDevice">
+            <FleetButton variant="ghost" class="crumb" :title="`${device?.name} · ${device?.url}`" @click="revealDevice">
               <span class="crumb-kind">device</span>
               <span class="crumb-main"
                 ><DeviceIcon :device="device" :size="18" /><span class="device-chip">{{
                   device?.id
                 }}</span></span
               >
-            </button>
+            </FleetButton>
             <ChevronRight class="crumb-sep" :size="18" aria-hidden="true" />
-            <button class="crumb" :title="sessionSummary?.cwd" @click="openWorkspace">
+            <FleetButton variant="ghost" class="crumb" :title="sessionSummary?.cwd" @click="openWorkspace">
               <span class="crumb-kind">workspace</span>
               <span class="crumb-main"
                 ><FolderOpen :size="18" aria-hidden="true" /><span class="crumb-name">{{
                   sessionSummary?.name
                 }}</span></span
               >
-            </button>
+            </FleetButton>
             <template v-for="c in activeLineage" :key="c.id">
               <ChevronRight class="crumb-sep" :size="18" aria-hidden="true" />
-              <button
+              <FleetButton variant="ghost"
                 class="crumb"
                 :class="{ current: c.id === selected?.agentId }"
                 :aria-current="c.id === selected?.agentId ? 'page' : undefined"
@@ -288,20 +291,20 @@ watch(
                     >{{ c.name }}</span
                   ></span
                 >
-              </button>
+              </FleetButton>
             </template>
           </nav>
-          <button
-            class="icon-button"
+          <FleetButton variant="icon" icon-only
+            class=""
             v-if="isArchived"
             aria-label="Unarchive agent"
             title="Unarchive agent (restores it to the tree; nothing was deleted)"
             @click="unarchiveCurrent"
           >
             <ArchiveRestore :size="18" />
-          </button>
-          <button
-            class="icon-button"
+          </FleetButton>
+          <FleetButton variant="icon" icon-only
+            class=""
             v-else
             aria-label="Archive agent"
             title="Archive agent (stops its work, hides it, deletes nothing)"
@@ -309,18 +312,18 @@ watch(
             @click="archiveCurrent"
           >
             <Archive :size="18" />
-          </button>
-          <button
-            class="icon-button"
+          </FleetButton>
+          <FleetButton variant="icon" icon-only
+            class=""
             aria-label="Rename agent"
             title="Rename this agent"
             :disabled="!current"
             @click="renameAgent"
           >
             <Pencil :size="18" />
-          </button>
-          <button
-            class="icon-button conversation-menu-toggle"
+          </FleetButton>
+          <FleetButton variant="ghost" icon-only
+            class="conversation-menu-toggle"
             aria-label="Browse conversations"
             aria-haspopup="dialog"
             :aria-expanded="picker"
@@ -329,11 +332,11 @@ watch(
             @click="picker = !picker"
           >
             <ChevronDown :size="18" />
-          </button>
+          </FleetButton>
         </div>
 
         <template v-if="picker">
-          <button
+          <FleetButton variant="secondary"
             class="conversation-menu-dismiss"
             aria-label="Close conversation picker"
             @click="picker = false"
@@ -345,7 +348,7 @@ watch(
             aria-label="Choose conversation"
           >
             <div class="conversation-picker-heading">Roots &amp; forks</div>
-            <button
+            <FleetButton variant="secondary"
               v-for="c in choices"
               :key="c.id"
               class="conversation-choice"
@@ -368,7 +371,7 @@ watch(
               <Check v-if="c.id === selected?.agentId" :size="18" aria-hidden="true" />
               <GitFork v-else-if="c.kind === 'fork'" :size="18" aria-hidden="true" />
               <MessageSquare v-else :size="18" aria-hidden="true" />
-            </button>
+            </FleetButton>
           </section>
         </template>
       </div>
@@ -376,7 +379,7 @@ watch(
     <div v-if="current?.kind === 'subagent' && current.ownerAgentId != null" class="ownership-bar">
       <CornerDownRight :size="16" aria-hidden="true" />
       <span>Subagent Spawned and Owned by</span>
-      <button class="ownership-link" @click="choose(current.ownerAgentId)">agent #{{ current.ownerAgentId }}</button>
+      <FleetButton variant="ghost" class="ownership-link" @click="choose(current.ownerAgentId)">agent #{{ current.ownerAgentId }}</FleetButton>
     </div>
     <div class="chat-viewport">
     <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">
@@ -390,12 +393,12 @@ watch(
       <template v-else>
 
         <div v-if="!items.length" class="chat-empty">
-          <div class="agent-orb"><img src="/icons/meall-mark.svg" alt="MeAll Fleet" /><i /></div>
+          <div class="agent-orb"><img :src="brandIcon" alt="MeAll Fleet" /><i /></div>
           <span class="eyebrow">YOUR FLEET AGENT IS READY</span>
           <h2>A conversation with continuity.</h2>
           <p>Messages, tools and state live on {{ device?.id }}, beyond this window.</p>
           <div class="starter-grid">
-            <button
+            <FleetButton variant="secondary"
               @click="
                 preset(
                   'Inspect this directory using your tools and give me a brief overview. Do not modify any files.',
@@ -403,8 +406,8 @@ watch(
               "
             >
               <FolderOpen :size="18" /><strong>Explore this directory</strong
-              ><span>See coding tools in action</span><ArrowUpRight :size="18" /></button
-            ><button
+              ><span>See coding tools in action</span><ArrowUpRight :size="18" /></FleetButton>
+            ><FleetButton variant="secondary"
               @click="
                 preset(
                   'Use read_state, then update_state to add a field called progress with value 1 and a boolean called ready with value false.',
@@ -413,7 +416,7 @@ watch(
             >
               <Braces :size="18" /><strong>Make a state change</strong
               ><span>Watch the workspace update</span><ArrowUpRight :size="18" />
-            </button>
+            </FleetButton>
           </div>
         </div>
         <TranscriptItem v-for="item in items" :key="item.id" :item="item" @fork="fork" />
@@ -434,17 +437,17 @@ watch(
           <p v-if="agentState.runFailure.detail" class="message-error">
             {{ agentState.runFailure.detail }}
           </p>
-          <button
+          <FleetButton variant="secondary"
             v-if="
               agentState.runFailure.reason !== 'nothing_to_answer' &&
               device?.info?.capabilities?.includes('continue')
             "
-            class="secondary"
+            class=""
             :disabled="continuing || agentState.running"
             @click="continueRun"
           >
             Continue without a new message
-          </button>
+          </FleetButton>
         </div>
         <p v-if="agentState.compactionFailure" class="message-error" role="alert">
           Context compaction failed: {{ agentState.compactionFailure.error }}
@@ -452,7 +455,7 @@ watch(
         <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
       </template>
     </div>
-        <button
+        <FleetButton variant="ghost"
           v-if="agentState.ready && !pinned && items.length"
           class="jump-latest"
           data-testid="jump-latest"
@@ -461,7 +464,7 @@ watch(
           @click="jumpToLatest"
         >
           <ChevronDown :size="16" aria-hidden="true" /><span>Jump to latest</span>
-        </button>
+        </FleetButton>
     </div>
     <OperatorInputPanel
       :device-id="selected?.deviceId"
@@ -469,9 +472,9 @@ watch(
       :supported="device?.status === 'online' && !!device?.info?.capabilities?.includes('operator-input')"
     />
     <Composer>
-      <div v-if="!(inspectorExpanded && ui.tab === 'session')" class="mini-usage">
-        <button id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" />{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</button>
-        <button id="composer-model-shortcut" type="button" class="mini-model" :aria-label="`Choose model: ${currentModel?.name ?? 'Unavailable'}`" @click="showInspector('session'); ui.dialog = { kind: 'models' }"><img v-if="currentModel" :src="icon(currentModel.id)" alt=""/><span>{{ currentModel?.name ?? currentModel?.id ?? 'Model unavailable' }}</span><ChevronDown :size="14"/></button>
+      <div class="mini-usage">
+        <FleetButton variant="ghost" id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" /><span class="context-info">{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</span></FleetButton>
+        <ModelDropdown />
       </div>
     </Composer>
   </section>

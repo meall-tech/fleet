@@ -1,0 +1,131 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+
+const fe = new URL('../apps/fleet-web-fe/', import.meta.url);
+const tokens = readFileSync(new URL('src/design/tokens.css', fe), 'utf8');
+const app = readFileSync(new URL('src/App.vue', fe), 'utf8');
+const themeTs = readFileSync(new URL('src/design/theme.ts', fe), 'utf8');
+const style = readFileSync(new URL('src/style.css', fe), 'utf8');
+
+// Source files covered by the "no hardcoded colors outside the token file" gate.
+const stylesheetFiles = [
+  'src/style.css', 'src/network.css', 'src/jobs.css', 'src/mobile.css', 'src/extensions.css',
+  'src/App.vue', 'src/components/DeviceOverview.vue', 'src/components/JsonView.vue',
+  'src/components/NetworkSidebar.vue', 'src/components/OperatorInputPanel.vue',
+  'src/components/SidebarJobs.vue', 'src/components/TreeRow.vue',
+];
+
+test('theme token file defines dark default, light mode and extra color themes', () => {
+  assert.match(tokens, /:root \{/, 'dark is the default token set');
+  assert.match(tokens, /:root\[data-theme-mode="light"\] \{/, 'light mode override exists');
+  assert.match(tokens, /:root\[data-theme="amber"\] \{/, 'amber color theme exists');
+  assert.match(tokens, /:root\[data-theme="violet"\] \{/, 'violet color theme exists');
+  assert.match(tokens, /:root\[data-theme="amber"\]\[data-theme-mode="light"\] \{/, 'amber themes light mode too');
+  assert.match(tokens, /:root\[data-theme="violet"\]\[data-theme-mode="light"\] \{/, 'violet themes light mode too');
+  assert.match(tokens, /--accent-rgb: 0 216 127/, "Fleet green #00d87f preserved as dark default accent");
+  for (const token of ['--background', '--foreground', '--card', '--border', '--accent', '--muted-foreground', '--primary', '--font-sans', '--radius']) {
+    assert.match(tokens, new RegExp(token.replace(/[-]/g, '\\-') + ':'), `${token} defined`);
+  }
+});
+
+test('every color in component stylesheets resolves to a theme token', () => {
+  const offenders: string[] = [];
+  for (const f of stylesheetFiles) {
+    const src = readFileSync(new URL(f, fe), 'utf8');
+    for (const match of src.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) offenders.push(`${f}: ${match[0]}`);
+  }
+  assert.deepEqual(offenders, [], `hardcoded hex colors outside tokens.css: ${offenders.join(', ')}`);
+});
+
+test('dark-only color-scheme hardcode is gone; mode is token-driven', () => {
+  assert.doesNotMatch(style, /color-scheme:\s*dark/);
+  assert.match(tokens, /color-scheme: dark/, 'dark default declared in tokens');
+  assert.match(tokens, /color-scheme: light/, 'light color-scheme declared in tokens');
+});
+
+test('theme engine persists mode and color theme in local storage', () => {
+  assert.match(themeTs, /localStorage\.setItem\(MODE_KEY/);
+  assert.match(themeTs, /localStorage\.setItem\(COLOR_KEY/);
+  assert.match(themeTs, /"fleet:theme-mode"/);
+  assert.match(themeTs, /"fleet:theme-color"/);
+  assert.match(themeTs, /prefers-color-scheme: dark/, 'system default follows OS preference');
+  assert.match(themeTs, /addEventListener\("change", apply\)/, 'system mode tracks OS changes live');
+});
+
+test('header theme picker selects mode and color theme without reload', () => {
+  assert.match(app, /aria-label="Theme settings"/);
+  assert.match(app, /role="radiogroup" aria-label="Appearance"/);
+  assert.match(app, /role="radiogroup" aria-label="Color theme"/);
+  for (const mode of ['system', 'light', 'dark']) {
+    assert.match(app, new RegExp(`pickThemeMode\\('${mode}'\\)`));
+  }
+  for (const color of ['green', 'amber', 'violet']) {
+    assert.match(app, new RegExp(`pickThemeColor\\('${color}'\\)`));
+  }
+  assert.match(app, /dismissThemeMenu/, 'picker closes on outside pointerdown like the creation menu');
+});
+
+test('theme engine applies resolved mode and color to <html> attributes', async () => {
+  const store = new Map<string, string>();
+  const attrs = new Map<string, string>();
+  const element = {
+    dataset: {} as Record<string, string>,
+    style: { colorScheme: '' },
+    setAttribute: (n: string, v: string) => attrs.set(n, v),
+  };
+  const savedDocument = globalThis.document;
+  const savedLS = globalThis.localStorage;
+  const savedMM = globalThis.matchMedia;
+  // @ts-expect-error test stubs
+  globalThis.document = { documentElement: element };
+  // @ts-expect-error test stubs
+  globalThis.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  // @ts-expect-error test stubs
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  try {
+    const { initTheme, setThemeMode, setColorTheme, getThemeMode, getColorTheme } = await import(
+      '../apps/fleet-web-fe/src/design/theme.ts'
+    );
+    const state = initTheme();
+    assert.equal(state.mode, 'system');
+    assert.equal(state.color, 'green');
+    assert.equal(element.dataset.themeMode, 'light', 'system mode resolves to light when OS is light');
+    assert.equal(element.dataset.theme, 'green');
+
+    store.set('fleet:theme-mode', 'dark');
+    store.set('fleet:theme-color', 'amber');
+    const restored = initTheme();
+    assert.equal(restored.mode, 'dark');
+    assert.equal(restored.color, 'amber');
+
+    setThemeMode('light');
+    setColorTheme('violet');
+    assert.equal(getThemeMode(), 'light');
+    assert.equal(getColorTheme(), 'violet');
+    assert.equal(store.get('fleet:theme-mode'), 'light');
+    assert.equal(store.get('fleet:theme-color'), 'violet');
+    assert.equal(element.dataset.themeMode, 'light');
+    assert.equal(element.dataset.theme, 'violet');
+  } finally {
+    globalThis.document = savedDocument;
+    globalThis.localStorage = savedLS;
+    globalThis.matchMedia = savedMM;
+  }
+});
+
+test('the MeAll two-triangle mark is fully replaced by the network-of-agents icon', () => {
+  assert.equal(existsSync(new URL('public/icons/meall-mark.svg', fe).pathname), false, 'old mark removed');
+  assert.equal(existsSync(new URL('public/icons/fleet-network.svg', fe).pathname), true, 'new icon exists');
+  const icon = readFileSync(new URL('public/icons/fleet-network.svg', fe), 'utf8');
+  assert.match(icon, /<circle/, 'nodes motif');
+  assert.match(icon, /stroke/, 'edges motif');
+  for (const f of ['src/App.vue', 'src/components/AgentView.vue', 'index.html']) {
+    const src = readFileSync(new URL(f, fe), 'utf8');
+    assert.ok(
+      /fleet-network(-[a-z]+)?\.svg|appIconUrl/.test(src),
+      `${f} references the new icon (static default or reactive resolution)`,
+    );
+    assert.doesNotMatch(src, /meall-mark\.svg/, `${f} no longer references the old mark`);
+  }
+});
