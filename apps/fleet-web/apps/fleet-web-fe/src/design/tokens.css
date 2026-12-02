@@ -115,7 +115,7 @@
   --foreground-soft: #e8ecec;
   --foreground-soft-2: #d4c7ca;
   --muted-foreground: #9ca59f;
-  --faint-foreground: #8d7778;
+  --faint-foreground: #8c938e; /* neutral gray, works on dark and light */
 
   --card: #151515;
   --surface: #171a1b;
@@ -202,7 +202,7 @@
   --foreground-soft: #39403b;
   --foreground-soft-2: #4d544f;
   --muted-foreground: #5f6863;
-  --faint-foreground: #8a918b;
+  --faint-foreground: #8c938e; /* same neutral gray as dark theme */
 
   --card: #ffffff;
   --surface: #fbfcfb;
