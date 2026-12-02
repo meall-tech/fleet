@@ -227,8 +227,17 @@ watch(
   () => (agentState.value.ready ? agentState.value.snapshotEpoch : 0),
   (epoch, was) => {
     if (!agentState.value.ready || (epoch === was && was !== 0)) return;
+    const el = chat.value;
+    // A reader who scrolled away is not yanked back down: re-snapshots (reconnects,
+    // device restarts) must not fight the reader every couple of seconds. Land at
+    // the bottom only when the reader is already there or the view is empty; the
+    // Jump-to-latest control offers the way down otherwise.
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight > 120) {
+      pinned.value = false;
+      return;
+    }
     pinned.value = true;
-    void nextTick(() => chat.value && settleToBottom(chat.value));
+    void nextTick(() => el && settleToBottom(el));
   },
 );
 watch(
