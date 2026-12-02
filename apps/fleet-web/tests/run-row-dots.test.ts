@@ -69,21 +69,15 @@ test("run rows keep identical phase dots collapsed and expanded (no runopen/hove
   assert.match(collapsed[1]!, /aria-label="Build: running"/, "dot labels carry phase status");
 });
 
-test("the scoped stylesheet keeps .phase-dots visible collapsed and expanded; only hover/focus actions hide them (source review)", async () => {
+test("the scoped stylesheet keeps .phase-dots visible collapsed and expanded; including when actions appear (source review)", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(join(componentRoot, "src/components/SidebarJobs.vue"), "utf8");
   const style = source.slice(source.indexOf("<style"));
-  // Any display:none on .phase-dots must be confined to a hover/focus rule: dot visibility
-  // may depend on pointer presence (while action icons show) but never on the run's expanded state.
-  const hideRules = [...style.matchAll(/[^{}]+\.phase-dots[^{}]*\{[^}]*display:\s*none[^}]*\}/g)].map((m) => m[0]);
-  for (const rule of hideRules) {
-    assert.match(rule, /:hover|\.focus/, "phase dots are hidden only while hover/focus action icons show");
-    assert.doesNotMatch(rule, /runopen/, "the state-dependent runopen presentation class stays gone");
-  }
+  assert.doesNotMatch(style, /[^{}]*\.phase-dots[^{}]*\{[^}]*display:\s*none/, "actions never replace status");
   const baseRule = style.match(/\.phase-dots\s*\{[^}]*\}/);
   assert.ok(baseRule, "a base .phase-dots rule exists");
   assert.match(baseRule![0], /display:\s*flex/, "phase dots render by default in every row state");
-  assert.match(style, /flex-wrap:\s*wrap/, "expanded rows reflow instead of hiding state information");
+  assert.match(style, /flex-wrap:\s*nowrap/, "status stays on a single line");
   assert.doesNotMatch(source, /runopen/, "the state-dependent runopen presentation class is gone");
 });
 

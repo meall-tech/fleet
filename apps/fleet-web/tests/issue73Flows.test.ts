@@ -38,3 +38,14 @@ test('all Settings sections clear secrets and restore heading focus on navigatio
  }
  assert.equal(focused, 6);
 });
+
+test('inspector navigation selects and focuses the same tab, wrapping at both ends', () => {
+ const c = functions('Inspector',['navigateTabs'],{});
+ let selected = -1, focused = -1;
+ const tabs = Array.from({length:4}, (_,i) => ({scrollIntoView:()=>{},click:()=>{ selected=i; },focus:()=>{ focused=i; }}));
+ for (const [key,index,expected] of [['ArrowLeft',0,3],['ArrowRight',3,0],['Home',2,0],['End',1,3],['Escape',1,-1]] as const) {
+  selected=focused=-1; let prevented=false;
+  c.navigateTabs({key,target:tabs[index],currentTarget:{querySelectorAll:()=>tabs},preventDefault:()=>{prevented=true;}});
+  assert.deepEqual([selected,focused,prevented],[expected,expected,expected!==-1]);
+ }
+});

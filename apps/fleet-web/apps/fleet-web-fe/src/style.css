@@ -1096,8 +1096,6 @@ svg {
 .send {
   width: 33px;
   height: 33px;
-  background: var(--accent);
-  color: var(--foreground);
   border-radius: 7px;
 }
 .composer-footnote {
@@ -2157,14 +2155,12 @@ textarea.app-state-json {
 
 /* High-contrast provision: primary/send controls keep the accent treatment;
    .fleet-btn--primary is now the fleet-btn--primary variant (#70 button primitive). */
-.fleet-btn--primary,
-.send {
+.fleet-btn--primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.fleet-btn--primary:hover:not(:disabled),
-.send:hover {
+.fleet-btn--primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
 .model-button img,
@@ -2925,3 +2921,7 @@ textarea::placeholder {
 .composer-toolbar select { width:calc(var(--mode-width, 14ch) + 48px); max-width:28ch; }
 .inspector > .inspector-tabs button { border-radius:0; padding:12px 10px; }
 .inspector > .inspector-tabs button.active { border-radius:0; box-shadow:none; }
+
+.inspector > .inspector-tabs { padding-inline-start:0; }
+.inspector > .inspector-tabs > [role="tab"]:first-child { border-inline-start:0; }
+.send.fleet-btn--danger:focus-visible { outline-color:var(--danger); }

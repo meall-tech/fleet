@@ -79,11 +79,8 @@ const stop = (run: JobRun) => attempt(() => deviceClient(props.target.deviceId).
   </div>
 </template>
 <style scoped>
-/* Phase dots stay visible in every row state (collapsed and expanded, hovered or not): hiding
-   them when a run was expanded made run status state-dependent. Expanded rows reflow instead.
-   Only while hover/focus action icons appear do the dots give way, so alignment stays stable. */
-.phase-dots { display: flex; flex-wrap: wrap; gap: 3px; margin-left: auto; min-width: 0; }
-.tree-row.job:hover > .phase-dots, .tree-row.job.focus > .phase-dots { display: none; }
+.phase-dots { display:flex; flex:none; flex-wrap:nowrap; gap:3px; margin-left:auto; }
+.tree-row.job .name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); opacity: .4; }
 i.done { background: var(--success-dot); opacity: 1; } i.waiting { background: var(--warn-strong); opacity: 1; } i.running { background: var(--accent); opacity: 1; } i.failed, i.aborted { background: var(--danger-muted); opacity: 1; }
 .tree-row.job.offline { opacity: .5; }

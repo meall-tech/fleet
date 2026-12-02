@@ -52,3 +52,19 @@ test('missing optional controls and unavoidable required overflow do not throw',
   const fixture = toolbar(20, [], 100);
   assert.doesNotThrow(() => fitComposer(fixture.element));
 });
+
+test('toolbar content budget keeps twelve pixels clear before overflow', t => {
+  const f = toolbar(304);
+  const visible = (i: number) => f.items[i].style.display !== 'none';
+  const box = (width: () => number) => ({ getBoundingClientRect: () => ({width:width()}) });
+  const usage = {children:[box(() => visible(1) ? 40 + (visible(0) ? 50 : 0) : 0), box(() => visible(2) ? 80 : 0)]};
+  const find = f.element.querySelector.bind(f.element);
+  Object.assign(f.element, {querySelector:(s:string) => s === '.mini-usage' ? usage : s === '.send-actions' ? box(() => 100) : find(s)});
+  Object.defineProperty(f.element, 'scrollWidth', {get:() => f.element.clientWidth});
+  Object.defineProperty(globalThis,'getComputedStyle',{configurable:true,value:() => ({paddingLeft:'8px',paddingRight:'8px',columnGap:'6px'})});
+  t.after(() => Reflect.deleteProperty(globalThis,'getComputedStyle'));
+  for (const [width, count] of [[304,0],[303,1],[254,1],[253,2],[208,2],[207,3],[304,0]]) {
+    Object.assign(f.element,{clientWidth:width}); fitComposer(f.element);
+    assert.equal(f.hidden().filter(Boolean).length,count,`width ${width}`);
+  }
+});
