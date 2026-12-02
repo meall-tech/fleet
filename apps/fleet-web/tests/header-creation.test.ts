@@ -89,17 +89,17 @@ test("desktop keeps the + button directly after the title with right-aligned act
   assert.ok(baseActions, "desktop .top-actions stays pushed to the right edge");
 });
 
-test("at ≤760px top-actions precedes the creation button, pushing + to the far right (#90)", () => {
+test("at ≤760px the creation button precedes top-actions: + first, then theme/help/sidebar (#90)", () => {
   const mobile = readFileSync(
     new URL("../apps/fleet-web-fe/src/mobile.css", import.meta.url),
     "utf8",
   );
-  assert.match(mobile, /\.top-actions \{order:1\}/);
-  assert.match(mobile, /\.creation-menu-wrap \{order:2\}/);
+  assert.match(mobile, /\.top-actions \{order:2\}/);
+  assert.match(mobile, /\.creation-menu-wrap \{order:1;margin-left:auto\}/);
   assert.match(
     mobile,
-    /\.top-actions \{margin-left:auto;gap:4px\}/,
-    "mobile keeps margin-left:auto so the ordered group hugs the right edge",
+    /\.top-actions \{margin-left:0\}/,
+    "the creation group gets margin-left:auto instead, so both groups hug the right edge",
   );
 });
 

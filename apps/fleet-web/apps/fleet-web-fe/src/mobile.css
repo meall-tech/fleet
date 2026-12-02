@@ -334,8 +334,9 @@ img[src$="openai.png"] {padding-block:1.5px 1.5px}
 .chat-header-actions {gap:4px}
 .topbar {gap:6px;padding-block:6px 6px}
 .top-actions {margin-left:auto;gap:4px}
-.top-actions {order:1}
-.creation-menu-wrap {order:2}
+.top-actions {order:2}
+.creation-menu-wrap {order:1;margin-left:auto}
+.top-actions {margin-left:0}
 @media ((min-width:481px) and (max-width:760px)) {.creation-menu {right:0;left:auto}}
 .draft-field #message-editor {padding-block:5px 5px}
 .composer-toolbar,.mini-usage {gap:2px}
