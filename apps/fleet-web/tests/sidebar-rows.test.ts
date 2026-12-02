@@ -106,4 +106,7 @@ test("tree rows: no stray '>' text nodes between action icons, solid icon backgr
   const css = readFileSync("apps/fleet-web-fe/src/network.css", "utf8");
   const rule = css.match(/\.tree-row \.acts \.fleet-btn \{[^}]*\}/);
   assert.ok(rule && /background:\s*var\(--panel\)/.test(rule[0]), "action icons sit on an opaque surface, not transparent-over-text");
+  assert.ok(rule && /padding:\s*1px 3px/.test(rule[0]), "icon tiles are slightly smaller than the row: breathing room, not edge-to-edge");
+  const hoverRule = css.match(/\.tree-row:hover \.acts \.fleet-btn[^{]*\{[^}]*\}/);
+  assert.ok(hoverRule && /linear-gradient\(var\(--hover\), var\(--hover\)\) var\(--panel\)/.test(hoverRule[0]), "hover icon tile matches the row hover background exactly");
 });

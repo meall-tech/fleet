@@ -319,8 +319,13 @@
 }
 .tree-row:is(:hover, :focus-within, .focus) .acts { opacity:1; pointer-events:auto; }
 /* Solid icon background: hovering/selected rows overlap the title text, so the
-   bare icons must sit on an opaque surface instead of transparent-over-text. */
-.tree-row .acts .fleet-btn { background: var(--panel); border-color:transparent; box-shadow:none; border-radius:6px; padding-inline:3px; }
+   bare icons must sit on an opaque surface instead of transparent-over-text.
+   The icon tile matches the row's current background (row rest vs row hover) and
+   sits slightly smaller than the row so it reads as inside it, not edge-to-edge. */
+.tree-row .acts .fleet-btn { background: var(--panel); border-color:transparent; box-shadow:none; border-radius:6px; padding:1px 3px; margin-block:-1px; }
+/* --hover is translucent; composite it over the panel color so the icon tile
+   exactly matches the hovered row's effective background (no double-apply). */
+.tree-row:hover .acts .fleet-btn, .tree-row:focus-within .acts .fleet-btn, .tree-row.focus .acts .fleet-btn { background: linear-gradient(var(--hover), var(--hover)) var(--panel); }
 .tree-row .acts .fleet-btn:focus-visible { outline:var(--focus-ring); outline-offset:-2px; }
 .tree-row .bg-count {
   display: inline-flex;
