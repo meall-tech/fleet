@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref, watch } from "vue";
 import type { ArtifactMetadata } from "@sdk/artifacts";
 import { artifactText, artifactUrl, passivePresentation, type ArtifactContext } from "../client/artifacts";
@@ -49,7 +50,7 @@ watch(() => [url.value, source.value, retry.value] as const, async ([contentUrl,
       <video v-else-if="presentation === 'video'" :src="url" controls preload="metadata" playsinline :aria-label="artifact.name" @error="error = 'Video preview unavailable; the complete file is available below.'" />
       <audio v-else-if="presentation === 'audio'" :src="url" controls preload="metadata" :aria-label="artifact.name" @error="error = 'Audio preview unavailable; the complete file is available below.'" />
       <template v-else-if="presentation === 'pdf'">
-        <button class="secondary" :aria-expanded="showPdf" @click="showPdf = !showPdf">{{ showPdf ? 'Hide PDF viewer' : 'Show PDF viewer' }}</button>
+        <FleetButton variant="secondary" class="" :aria-expanded="showPdf" @click="showPdf = !showPdf">{{ showPdf ? 'Hide PDF viewer' : 'Show PDF viewer' }}</FleetButton>
         <iframe v-if="showPdf" class="artifact-pdf" :src="url" :title="`PDF viewer: ${artifact.name}`" referrerpolicy="no-referrer" />
         <p class="hint">Native browser PDF viewer, isolated from Fleet. If unavailable in this browser, use Open or Download.</p>
       </template>
@@ -60,11 +61,11 @@ watch(() => [url.value, source.value, retry.value] as const, async ([contentUrl,
       <p v-if="truncated" class="hint">Preview limited to 128 KiB. Download for the complete file.</p>
       <template v-if="activeSource && !loading && !error">
         <p class="hint">Active content is shown as source. Optional preview has an opaque origin, no scripts, forms, external resources, or Fleet access.</p>
-        <button class="secondary" :aria-expanded="showSandbox" @click="showSandbox = !showSandbox">{{ showSandbox ? 'Hide isolated preview' : 'Show isolated preview' }}</button>
+        <FleetButton variant="secondary" class="" :aria-expanded="showSandbox" @click="showSandbox = !showSandbox">{{ showSandbox ? 'Hide isolated preview' : 'Show isolated preview' }}</FleetButton>
         <iframe v-if="showSandbox" class="artifact-sandbox" sandbox="" :srcdoc="sandboxDocument" :title="`Isolated source preview: ${artifact.name}`" referrerpolicy="no-referrer" />
       </template>
     </template>
-    <p v-if="error" class="message-error" role="alert">{{ error }} <button v-if="source" class="secondary" @click="retry++">Retry preview</button></p>
+    <p v-if="error" class="message-error" role="alert">{{ error }} <FleetButton variant="secondary" v-if="source" class="" @click="retry++">Retry preview</FleetButton></p>
     <footer class="artifact-actions">
       <a v-if="!activeSource" :href="url" target="_blank" rel="noopener noreferrer" :aria-label="`Open ${artifact.name}`">Open</a>
       <a :href="download" :download="artifact.name" :aria-label="`Download ${artifact.name}`">Download</a>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { OperatorInputRequest } from "@sdk/operator-input";
 import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "../client/operator-input";
@@ -117,7 +118,7 @@ async function cancel(request: OperatorInputRequest) {
     This core does not advertise operator input support. Update the core to use operator prompts.
   </p>
   <section v-if="otherAgents.length || (supported && (ownRequests.length || errors._list))" class="operator-inputs" aria-label="Operator input requests">
-    <button v-for="id in otherAgents" :key="id.key" class="input-pill" @click="select(id)">✋ Agent #{{ id.agentId }} needs input</button>
+    <FleetButton variant="secondary" v-for="id in otherAgents" :key="id.key" class="input-pill" @click="select(id)">✋ Agent #{{ id.agentId }} needs input</FleetButton>
     <article v-for="request in ownRequests" :key="request.id" class="operator-input-card">
       <header><strong>{{ request.title }}</strong><span>Agent #{{ request.agentId }}</span></header>
       <p>{{ request.prompt }}</p>
@@ -127,7 +128,7 @@ async function cancel(request: OperatorInputRequest) {
       <form @submit.prevent="answer(request)">
         <fieldset :disabled="busy[request.id]" :aria-busy="busy[request.id] || undefined">
         <template v-if="request.choices?.length && request.choices.length <= 3 && !request.secret">
-          <button v-for="choice in request.choices" :key="choice" type="button" @click="answer(request, choice)">{{ choice }}</button>
+          <FleetButton variant="secondary" v-for="choice in request.choices" :key="choice" type="button" @click="answer(request, choice)">{{ choice }}</FleetButton>
         </template>
         <select v-else-if="request.choices?.length && !request.secret" v-model="replies[request.id]" required aria-label="Choose a reply">
           <option disabled value="">Choose an option</option>
@@ -142,8 +143,8 @@ async function cancel(request: OperatorInputRequest) {
           :aria-label="request.secret ? 'Secret reply' : 'Reply'"
           required
         />
-        <button v-if="!request.choices?.length || request.choices.length > 3 || request.secret" type="submit"><span aria-hidden="true">↑</span> Send reply</button>
-        <button type="button" class="secondary" @click="cancel(request)"><span aria-hidden="true">×</span> Cancel request</button>
+        <FleetButton variant="secondary" v-if="!request.choices?.length || request.choices.length > 3 || request.secret" type="submit"><span aria-hidden="true">↑</span> Send reply</FleetButton>
+        <FleetButton variant="secondary" type="button" class="" @click="cancel(request)"><span aria-hidden="true">×</span> Cancel request</FleetButton>
         <span v-if="busy[request.id]" role="status">Working…</span>
         </fieldset>
       </form>
@@ -155,7 +156,7 @@ async function cancel(request: OperatorInputRequest) {
 </template>
 
 <style scoped>
-.input-pill { color: #e8be45; border: 1px solid currentColor; border-radius: 999px; padding: 5px 12px; justify-self: start; }
+.input-pill { color: var(--warn-strong); border: 1px solid currentColor; border-radius: 999px; padding: 5px 12px; justify-self: start; }
 .operator-input-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .operator-input-unavailable { margin: 10px 20px; color: var(--muted); font-size: 13px; }
 .operator-inputs { display: grid; gap: 10px; padding-block: 12px; border-top: 1px solid var(--line); }
@@ -165,7 +166,7 @@ async function cancel(request: OperatorInputRequest) {
 .operator-input-card p { margin: 8px 0; white-space: pre-wrap; }
 .operator-input-card fieldset { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .operator-input-card button { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
-.operator-input-card :focus-visible { outline: 2px solid var(--accent, #8ab4ff); outline-offset: 2px; }
+.operator-input-card :focus-visible { outline: var(--focus-ring); outline-offset: var(--ring-offset); }
 .operator-input-card input, .operator-input-card select { min-width: 0; flex: 1; }
 @media (max-width: 640px) { .operator-input-card form { flex-wrap: wrap; } }
 </style>

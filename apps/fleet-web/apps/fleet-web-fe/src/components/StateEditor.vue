@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, ref, watch } from "vue";
 import { Plus, Minus, Trash2 } from "@lucide/vue";
 import { statePath, type JsonValue, type StateChange } from "@sdk/app-state";
@@ -73,15 +74,15 @@ function add() {
       >
         <option v-for="type in types" :key="type" :value="type">{{ type }}</option>
       </select>
-      <button
-        class="icon-button"
+      <FleetButton variant="icon" icon-only
+        class=""
         :aria-label="`Delete ${path}`"
         title="Delete field"
         :disabled="disabled"
         @click="change('delete')"
       >
         <Trash2 :size="18" />
-      </button>
+      </FleetButton>
     </div>
     <template v-if="container">
       <StateEditor
@@ -109,30 +110,30 @@ function add() {
         >
           <option v-for="type in types" :key="type" :value="type">{{ type }}</option>
         </select>
-        <button class="secondary small" :disabled="disabled || (kind !== 'array' && !key.trim())">
+        <FleetButton variant="secondary" class="" :disabled="disabled || (kind !== 'array' && !key.trim())">
           Add
-        </button>
-        <button type="button" class="text-button" @click="adding = false">Cancel</button>
+        </FleetButton>
+        <FleetButton variant="ghost" type="button" class="" @click="adding = false">Cancel</FleetButton>
       </form>
-      <button
+      <FleetButton variant="ghost"
         v-else-if="kind === 'array'"
-        class="text-button state-add-button"
+        class="state-add-button"
         :disabled="disabled"
         :aria-label="`Add ${kind === 'array' ? 'item' : 'field'} to ${path || '/'}`"
         @click="adding = true"
       >
         <Plus :size="18" />{{ kind === "array" ? "Add item" : "Add field" }}
-      </button>
+      </FleetButton>
     </template>
     <div v-else-if="kind === 'number'" class="state-number">
-      <button
-        class="secondary"
+      <FleetButton variant="secondary"
+        class=""
         :aria-label="`Decrement ${path}`"
         :disabled="disabled"
         @click="change('increment', -1)"
       >
         <Minus :size="18" />
-      </button>
+      </FleetButton>
       <input
         v-model="draft"
         type="number"
@@ -143,17 +144,17 @@ function add() {
         @blur="save"
         @keydown.enter="($event.target as HTMLInputElement).blur()"
       />
-      <button
-        class="secondary"
+      <FleetButton variant="secondary"
+        class=""
         :aria-label="`Increment ${path}`"
         :disabled="disabled"
         @click="change('increment', 1)"
       >
         <Plus :size="18" />
-      </button>
+      </FleetButton>
     </div>
     <div v-else-if="kind === 'boolean'" class="state-boolean">
-      <button
+      <FleetButton variant="secondary"
         class="switch"
         role="switch"
         :aria-label="`Value of ${path}`"
@@ -162,7 +163,7 @@ function add() {
         :disabled="disabled"
         @click="change('update', !value)"
       >
-        <span /></button
+        <span /></FleetButton>
       ><span>{{ value }}</span>
     </div>
     <textarea

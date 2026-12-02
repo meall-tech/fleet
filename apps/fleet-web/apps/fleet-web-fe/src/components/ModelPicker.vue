@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { Check, X } from "@lucide/vue";
 import type { ModelInfo } from "@sdk/api";
@@ -48,13 +49,13 @@ async function choose(m: ModelInfo) {
           <span class="eyebrow">PER AGENT · {{ device?.id }}</span>
           <h2 id="model-heading">Choose a model</h2>
         </div>
-        <button class="icon-button" aria-label="Close model picker" @click="emit('close')">
+        <FleetButton variant="icon" icon-only class="" aria-label="Close model picker" @click="emit('close')">
           <X :size="18" />
-        </button>
+        </FleetButton>
       </header>
       <input autofocus v-model="search" placeholder="Search models or tiers…" aria-label="Search models" />
       <div class="model-list">
-        <button
+        <FleetButton variant="secondary"
           v-for="m in filtered"
           :key="`${m.provider}/${m.id}`"
           :class="{ selected: isCurrent(m) }"
@@ -66,7 +67,7 @@ async function choose(m: ModelInfo) {
             ><small>{{ m.tier }} / {{ m.provider }} / {{ number(m.contextWindow) }} context</small>
           </div>
           <Check v-if="isCurrent(m)" :size="18" />
-        </button>
+        </FleetButton>
       </div>
       <p class="hint">Models available on {{ device?.id }}. Provider keys stay on the device.</p>
     </section>

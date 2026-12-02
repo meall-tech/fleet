@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 // The selected agent's context window: how full it is, where automatic compaction starts in the background, and
 // where the next request waits for a summary. Both markers drag (or take arrow keys) and save the session's
 // thresholds, which pi-durable reads at its next request.
@@ -103,9 +104,9 @@ function key(which: "auto" | "wait", e: KeyboardEvent) {
   <section class="context-section" aria-labelledby="context-title">
     <div class="section-label">
       <span id="context-title">CONTEXT</span>
-      <button v-if="window" class="context-details-toggle" @click="ui.dialog = { kind: 'compaction' }">
+      <FleetButton variant="secondary" v-if="window" class="context-details-toggle" @click="ui.dialog = { kind: 'compaction' }">
         <Info :size="16" />Details
-      </button>
+      </FleetButton>
     </div>
     <div v-if="!window" class="hint">Pick a model to see its context window.</div>
     <template v-else>
@@ -123,7 +124,7 @@ function key(which: "auto" | "wait", e: KeyboardEvent) {
       >
         <div class="context-fill" :class="{ hot: marks.auto !== undefined && used >= marks.auto }" :style="{ width: pct(used) }" />
         <div class="context-reserve" :style="{ left: pct(marks.wait) }" title="Reserved for the answer" />
-        <button
+        <FleetButton variant="secondary"
           v-if="marks.auto !== undefined"
           class="context-marker auto"
           :class="`label-${align(marks.auto)}`"
@@ -140,8 +141,8 @@ function key(which: "auto" | "wait", e: KeyboardEvent) {
           @blur="commit"
         >
           <span class="context-marker-label">Auto-compact at {{ k(marks.auto) }}</span>
-        </button>
-        <button
+        </FleetButton>
+        <FleetButton variant="secondary"
           class="context-marker wait"
           :class="`label-${align(marks.wait)}`"
           role="slider"
@@ -157,7 +158,7 @@ function key(which: "auto" | "wait", e: KeyboardEvent) {
           @blur="commit"
         >
           <span class="context-marker-label">Reserve at {{ k(marks.wait) }}</span>
-        </button>
+        </FleetButton>
       </div>
       <p class="hint context-hint">
         <template v-if="settings.enabled"
@@ -172,9 +173,9 @@ function key(which: "auto" | "wait", e: KeyboardEvent) {
       <section class="modal compaction-modal" role="dialog" aria-modal="true" aria-labelledby="compaction-title">
         <header>
           <h2 id="compaction-title">Context compaction</h2>
-          <button class="icon-button" aria-label="Close context compaction" @click="closeDetails">
+          <FleetButton variant="icon" icon-only class="" aria-label="Close context compaction" @click="closeDetails">
             <X :size="18" />
-          </button>
+          </FleetButton>
         </header>
         <p>
           A summary starts in the background at <strong>{{ k(marks.auto ?? marks.wait) }}</strong>. Above
@@ -191,7 +192,7 @@ function key(which: "auto" | "wait", e: KeyboardEvent) {
           Automatic compaction
         </label>
         <p class="hint">Applies to every agent in this session. <code>/compact</code> works either way.</p>
-        <footer><button class="secondary" @click="closeDetails">Close</button></footer>
+        <footer><FleetButton variant="secondary" class="" @click="closeDetails">Close</FleetButton></footer>
       </section>
     </div>
   </Teleport>

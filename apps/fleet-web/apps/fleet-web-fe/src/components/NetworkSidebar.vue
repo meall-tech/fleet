@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
@@ -524,8 +525,8 @@ function keydown(e: KeyboardEvent) {
             >({{ network.devices.value.filter((d) => d.status === "online").length }} online)</span
           ></span
         >
-        <button
-          class="small icon-button"
+        <FleetButton variant="icon" icon-only
+          class=""
           type="button"
           :aria-label="showArchived ? 'Show active agents' : 'Show archived agents'"
           :aria-pressed="showArchived"
@@ -533,27 +534,27 @@ function keydown(e: KeyboardEvent) {
           @click="((showArchived = !showArchived), undefined)"
         >
           <ArchiveRestore v-if="showArchived" :size="14" aria-hidden="true" /><Archive v-else :size="14" aria-hidden="true" />
-        </button>
-        <button
+        </FleetButton>
+        <FleetButton variant="secondary"
           aria-label="Manage devices"
           title="Manage devices"
           ref="manageTrigger"
-          class="small manage-trigger"
+          class="manage-trigger"
           type="button"
           :aria-expanded="manageOpen"
           aria-haspopup="dialog"
           @click="toggleManagement"
         >
           <Settings2 :size="16" aria-hidden="true" />
-        </button>
-        <button
-          class="icon-button panel-toggle"
+        </FleetButton>
+        <FleetButton variant="icon" icon-only
+          class="panel-toggle"
           aria-label="Collapse network"
           :title="`Collapse network (${panelKeys.tree})`"
           @click="((layout.tree = false), (ui.drawer = false))"
         >
           <PanelLeftClose :size="18" />
-        </button>
+        </FleetButton>
       </header>
       <Teleport to="body">
         <dialog
@@ -570,14 +571,14 @@ function keydown(e: KeyboardEvent) {
               <h2 id="management-title" tabindex="-1">Manage devices</h2>
               <p v-if="managementEnabled">Attach, provision, and control devices from this hub.</p>
             </div>
-            <button
-              class="icon-button"
+            <FleetButton variant="icon" icon-only
+              class=""
               type="button"
               aria-label="Close device management"
               @click="closeManagement"
             >
               <X :size="18" />
-            </button>
+            </FleetButton>
           </header>
           <div v-if="managementLoading" class="management-message" role="status">
             Checking hub management…
@@ -593,26 +594,26 @@ function keydown(e: KeyboardEvent) {
             </p>
           </div>
           <div v-else class="management-content">
-            <button
+            <FleetButton variant="secondary"
               v-if="managementSection"
-              class="secondary small"
+              class=""
               @click="chooseManagementSection('')"
             >
               ← All device actions
-            </button>
+            </FleetButton>
             <nav
               v-if="!managementSection"
               class="management-action-grid"
               aria-label="Device actions"
             >
-              <button
+              <FleetButton variant="secondary"
                 v-for="[key, title, description] in managementActions"
                 :key="key"
                 class="management-card"
                 @click="chooseManagementSection(key)"
               >
                 <strong>{{ title }}</strong><span>{{ description }}</span>
-              </button>
+              </FleetButton>
             </nav>
             <section v-show="managementSection === 'attach'" class="management-card">
               <h3>Attach an existing endpoint</h3>
@@ -630,9 +631,9 @@ function keydown(e: KeyboardEvent) {
                     only a trusted encrypted network or tunnel, such as Tailscale.
                   </p>
                   <label>Fleet token <input name="token" type="password" required /></label>
-                  <button class="primary small" type="submit">
+                  <FleetButton variant="primary" size="sm" class="" type="submit">
                     {{ attaching ? "Verifying…" : "Connect endpoint" }}
-                  </button>
+                  </FleetButton>
                 </fieldset>
               </form>
             </section>
@@ -656,7 +657,7 @@ function keydown(e: KeyboardEvent) {
                       </option>
                     </select>
                   </label>
-                  <button class="secondary" type="submit">Detach…</button>
+                  <FleetButton variant="secondary" class="" type="submit">Detach…</FleetButton>
                 </fieldset>
               </form>
             </section>
@@ -675,9 +676,9 @@ function keydown(e: KeyboardEvent) {
                     >Desktop port
                     <input name="desktopPort" type="number" min="1" max="65535" required
                   /></label>
-                  <button class="primary small" type="submit">
+                  <FleetButton variant="primary" size="sm" class="" type="submit">
                     {{ attachingDocker ? "Verifying…" : "Attach Docker core" }}
-                  </button>
+                  </FleetButton>
                 </fieldset>
               </form>
               <form v-if="dockerDevices.length" autocomplete="off" @submit.prevent="dockerPower">
@@ -691,12 +692,12 @@ function keydown(e: KeyboardEvent) {
                     </select>
                   </label>
                   <div class="management-actions">
-                    <button class="secondary" type="submit" name="action" value="pause">
+                    <FleetButton variant="secondary" class="" type="submit" name="action" value="pause">
                       Pause
-                    </button>
-                    <button class="secondary" type="submit" name="action" value="resume">
+                    </FleetButton>
+                    <FleetButton variant="secondary" class="" type="submit" name="action" value="resume">
                       Resume
-                    </button>
+                    </FleetButton>
                   </div>
                 </fieldset>
               </form>
@@ -742,9 +743,9 @@ function keydown(e: KeyboardEvent) {
                     Leave ports blank for automatic selection at provisioning time. Enter a port
                     only to override it.
                   </p>
-                  <button class="primary small" type="submit">
+                  <FleetButton variant="primary" size="sm" class="" type="submit">
                     {{ polling ? "Provisioning…" : "Provision device" }}
-                  </button>
+                  </FleetButton>
                 </fieldset>
               </form>
               <p v-if="provisionStatus" class="management-status" role="status">
@@ -759,14 +760,14 @@ function keydown(e: KeyboardEvent) {
                   ></template
                 >
               </p>
-              <button
+              <FleetButton variant="secondary"
                 v-if="lastProvision && !polling"
-                class="secondary"
+                class=""
                 type="button"
                 @click="resumeProvisionStatus"
               >
                 Check last provisioning operation
-              </button>
+              </FleetButton>
             </section>
             <section v-show="managementSection === 'desktop'" class="management-card">
               <h3>Workspace desktop</h3>
@@ -785,12 +786,12 @@ function keydown(e: KeyboardEvent) {
                     </select>
                   </label>
                   <div class="management-actions">
-                    <button class="secondary" type="submit" name="action" value="open">
+                    <FleetButton variant="secondary" class="" type="submit" name="action" value="open">
                       Open desktop
-                    </button>
-                    <button class="secondary" type="submit" name="action" value="reveal">
+                    </FleetButton>
+                    <FleetButton variant="secondary" class="" type="submit" name="action" value="reveal">
                       Reveal password
-                    </button>
+                    </FleetButton>
                   </div>
                   <a
                     v-if="desktopUrl"
@@ -805,19 +806,19 @@ function keydown(e: KeyboardEvent) {
                   </p>
                   <div v-if="desktopPassword" class="management-password">
                     <output>{{ desktopPassword }}</output>
-                    <button class="secondary" type="button" @click="copyDesktopPassword">
+                    <FleetButton variant="secondary" class="" type="button" @click="copyDesktopPassword">
                       Copy
-                    </button>
-                    <button class="secondary" type="button" @click="desktopPassword = ''">
+                    </FleetButton>
+                    <FleetButton variant="secondary" class="" type="button" @click="desktopPassword = ''">
                       Hide
-                    </button>
+                    </FleetButton>
                   </div>
                 </fieldset>
               </form>
             </section>
           </div>
           <footer class="management-footer">
-            <button class="secondary" type="button" @click="closeManagement">Close</button>
+            <FleetButton variant="secondary" class="" type="button" @click="closeManagement">Close</FleetButton>
           </footer>
         </dialog>
       </Teleport>
@@ -856,15 +857,15 @@ function keydown(e: KeyboardEvent) {
       </div>
     </template>
     <div v-else class="panel-rail" aria-label="Network (collapsed)">
-      <button
-        class="icon-button panel-toggle"
+      <FleetButton variant="icon" icon-only
+        class="panel-toggle"
         aria-label="Expand network"
         :title="`Expand network (${panelKeys.tree})`"
         @click="layout.tree = true"
       >
         <PanelLeftOpen :size="18" />
-      </button>
-      <button
+      </FleetButton>
+      <FleetButton variant="secondary"
         v-for="d in network.devices.value"
         :key="d.id"
         class="rail-device"
@@ -874,17 +875,9 @@ function keydown(e: KeyboardEvent) {
       >
         <DeviceIcon :device="d" :size="20" /><i
           class="dot"
-          :class="
-            d.status === 'online'
-              ? 'on'
-              : d.status === 'checking'
-                ? 'chk'
-                : d.status === 'offline'
-                  ? 'off'
-                  : 'err'
-          "
+          :class="d.status === 'online' ? 'on' : d.status === 'checking' ? 'chk' : d.status === 'offline' ? 'off' : 'err'"
         />
-      </button>
+      </FleetButton>
     </div>
   </aside>
 </template>
@@ -905,7 +898,7 @@ function keydown(e: KeyboardEvent) {
   flex-wrap: wrap;
 }
 .management-dialog::backdrop {
-  background: #000b;
+  background: rgb(var(--scrim-rgb) / 0.73);
 }
 .management-dialog:not([open]) {
   display: none;
@@ -918,11 +911,11 @@ function keydown(e: KeyboardEvent) {
   padding: 0;
   max-height: min(90dvh, 900px);
   overflow: hidden;
-  color: #f5f7f5;
+  color: var(--foreground-strong);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 18px 60px #0009;
+  box-shadow: var(--shadow-3);
 }
 .management-header {
   display: flex;
@@ -957,7 +950,7 @@ function keydown(e: KeyboardEvent) {
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #ffffff05;
+  background: rgb(var(--border-rgb) / 0.02);
 }
 .management-card h3 {
   font-size: 16px;
@@ -987,8 +980,8 @@ function keydown(e: KeyboardEvent) {
   width: 100%;
   padding: 8px 10px;
 }
-.management-card .primary,
-.management-card .secondary {
+.management-card .fleet-btn--primary,
+.management-card .fleet-btn--secondary {
   justify-self: start;
 }
 .management-actions,
@@ -998,8 +991,8 @@ function keydown(e: KeyboardEvent) {
   align-items: center;
   gap: 8px;
 }
-.management-actions .secondary,
-.management-password .secondary {
+.management-actions .fleet-btn--secondary,
+.management-password .fleet-btn--secondary {
   padding: 7px 10px;
   font-size: 14px;
 }
@@ -1008,7 +1001,7 @@ function keydown(e: KeyboardEvent) {
   overflow-wrap: anywhere;
 }
 .management-warning {
-  color: #ffd28a;
+  color: var(--warn-soft);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -1025,8 +1018,8 @@ function keydown(e: KeyboardEvent) {
   border-radius: 8px;
 }
 .management-disabled {
-  border-color: #ffd28a55;
-  background: #ffd28a0d;
+  border-color: color-mix(in srgb, var(--warn-soft) 33%, transparent);
+  background: color-mix(in srgb, var(--warn-soft) 5%, transparent);
 }
 .management-disabled p {
   margin-top: 6px;

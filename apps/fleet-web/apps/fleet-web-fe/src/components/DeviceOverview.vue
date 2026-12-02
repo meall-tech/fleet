@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FleetButton from "../design/Button.vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import {
   ArrowUpRight, CircleAlert, Copy, ExternalLink, Eye, EyeOff, HardDrive,
@@ -222,14 +223,14 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
       </div>
       <p class="docker-description">Open the device's desktop in a new tab, or manage its runtime from this hub.</p>
       <div class="docker-actions">
-        <a v-if="desktopUrl" class="primary action-link" :href="desktopUrl" target="_blank" rel="noopener noreferrer"><ExternalLink :size="16" />Open desktop</a>
-        <button v-else class="primary" type="button" disabled><ExternalLink :size="16" />{{ desktopBusy ? 'Loading desktop…' : 'Desktop unavailable' }}</button>
-        <button class="secondary" type="button" :disabled="desktopBusy || paused || !desktopUrl || passwordAvailable === false" @click="revealed ? hidePassword() : revealPassword()">
+        <a v-if="desktopUrl" class="action-link" :href="desktopUrl" target="_blank" rel="noopener noreferrer"><ExternalLink :size="16" />Open desktop</a>
+        <FleetButton variant="primary" v-else class="" type="button" disabled><ExternalLink :size="16" />{{ desktopBusy ? 'Loading desktop…' : 'Desktop unavailable' }}</FleetButton>
+        <FleetButton variant="secondary" class="" type="button" :disabled="desktopBusy || paused || !desktopUrl || passwordAvailable === false" @click="revealed ? hidePassword() : revealPassword()">
           <EyeOff v-if="revealed" :size="16" /><Eye v-else :size="16" />{{ revealed ? 'Hide password' : 'Reveal password' }}
-        </button>
-        <button v-if="revealed && desktopPassword" class="secondary" type="button" @click="copyPassword"><Copy :size="16" />Copy password</button>
-        <button v-if="!paused" class="secondary power-button" type="button" :disabled="powerBusy || !online" @click="changePower(true)"><Pause :size="16" />{{ powerBusy ? 'Pausing…' : 'Pause' }}</button>
-        <button v-else class="secondary power-button" type="button" :disabled="powerBusy" @click="changePower(false)"><Play :size="16" />{{ powerBusy ? 'Resuming…' : 'Resume' }}</button>
+        </FleetButton>
+        <FleetButton variant="secondary" v-if="revealed && desktopPassword" class="" type="button" @click="copyPassword"><Copy :size="16" />Copy password</FleetButton>
+        <FleetButton variant="secondary" v-if="!paused" class="power-button" type="button" :disabled="powerBusy || !online" @click="changePower(true)"><Pause :size="16" />{{ powerBusy ? 'Pausing…' : 'Pause' }}</FleetButton>
+        <FleetButton variant="secondary" v-else class="power-button" type="button" :disabled="powerBusy" @click="changePower(false)"><Play :size="16" />{{ powerBusy ? 'Resuming…' : 'Resume' }}</FleetButton>
       </div>
       <p v-if="revealed && desktopPassword" class="password"><span>Password</span><code>{{ desktopPassword }}</code></p>
       <p v-else-if="passwordAvailable === false" class="muted password-note">No desktop password is available for this device.</p>
@@ -247,7 +248,7 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
       </details>
       <div class="delete-zone">
         <div><strong>Delete this device</strong><p class="muted">Permanently remove this container, its workspaces, conversations, credentials and desktop data.</p></div>
-        <button class="secondary delete-button" type="button" :disabled="powerBusy" @click="openDeletion">Delete device permanently…</button>
+        <FleetButton variant="secondary" class="delete-button" type="button" :disabled="powerBusy" @click="openDeletion">Delete device permanently…</FleetButton>
       </div>
       <Teleport to="body">
         <dialog ref="deletionDialog" class="device-delete-dialog" aria-labelledby="delete-device-title" @cancel.prevent="closeDeletion">
@@ -260,7 +261,7 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
             </label>
             <p v-if="deletionError" class="delete-error" role="alert">{{ deletionError }}</p>
             <p v-if="deleting" role="status">Stopping the container and deleting its data. Keep this window open.</p>
-            <footer><button type="button" class="secondary" :disabled="deleting" @click="closeDeletion">Cancel</button><button type="submit" class="secondary delete-button" :disabled="deleting || confirmation !== device.id">{{ deleting ? 'Deleting…' : 'Delete permanently' }}</button></footer>
+            <footer><FleetButton variant="secondary" type="button" class="" :disabled="deleting" @click="closeDeletion">Cancel</FleetButton><FleetButton variant="secondary" type="submit" class="delete-button" :disabled="deleting || confirmation !== device.id">{{ deleting ? 'Deleting…' : 'Delete permanently' }}</FleetButton></footer>
           </form>
         </dialog>
       </Teleport>
@@ -318,7 +319,7 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
     <section class="card sessions-card">
       <div class="sessions-heading">
         <div><p class="eyebrow">DEVICE ACTIVITY</p><h2>Sessions <span>{{ sessions.length }}</span></h2></div>
-        <button class="primary" type="button" :disabled="!online" @click="emit('new-session')"><Plus :size="17" />New session</button>
+        <FleetButton variant="primary" class="" type="button" :disabled="!online" @click="emit('new-session')"><Plus :size="17" />New session</FleetButton>
       </div>
       <p v-if="!sessions.length" class="empty">{{ online ? 'No sessions on this device yet.' : 'No session list is available while this device is offline.' }}</p>
       <div v-else class="session-list">
@@ -330,9 +331,9 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
             <p v-if="session.error" class="session-error">{{ session.error }}</p>
           </div>
           <div class="agent-list">
-            <button v-for="agent in session.agents" :key="agent.id" class="agent-button" type="button" @click="selectSession(session, agent.id)">
+            <FleetButton variant="secondary" v-for="agent in session.agents" :key="agent.id" class="agent-button" type="button" @click="selectSession(session, agent.id)">
               <span>{{ sessionAgentLabel(session, agent.id) }}</span><ArrowUpRight :size="15" />
-            </button>
+            </FleetButton>
           </div>
         </article>
       </div>
@@ -347,19 +348,19 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
 .hero-copy { min-width: 0; flex: 1; }
 .eyebrow { color: var(--secondary); font-size: 13px; font-weight: 700; letter-spacing: .1em; }
 .eyebrow span { padding: 0 4px; }
-h1 { margin: 4px 0 1px; font: 750 clamp(25px, 3vw, 36px)/1.2 var(--font-title, inherit); overflow-wrap: anywhere; }
+h1 { margin: 4px 0 1px; font: 750 clamp(25px, 3vw, 36px)/1.2 var(--font-title); overflow-wrap: anywhere; }
 .identity, .muted { color: var(--secondary); }
 .identity { font-size: 14px; overflow-wrap: anywhere; }
 .identity span { padding: 0 4px; }
 .status { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 14px; font-weight: 650; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--secondary); }
-.status.online i { background: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent); }
-.status.paused i, .status.checking i { background: #f0b965; }
-.status.offline i, .status.unauthorized i, .status.mismatch i, .status.incompatible i { background: #f17b78; }
+.status.online i { background: var(--accent); box-shadow: var(--shadow-glow-status); }
+.status.paused i, .status.checking i { background: var(--warn-dot); }
+.status.offline i, .status.unauthorized i, .status.mismatch i, .status.incompatible i { background: var(--danger-muted); }
 .overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .card { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
 .card-heading { display: flex; align-items: center; gap: 9px; color: var(--accent); }
-.card-heading h2, .sessions-heading h2 { color: inherit; font: 650 18px/1.3 var(--font-title, inherit); }
+.card-heading h2, .sessions-heading h2 { color: inherit; font: 650 18px/1.3 var(--font-title); }
 .details { display: grid; gap: 13px; margin: 18px 0 0; }
 .details > div { min-width: 0; display: grid; grid-template-columns: minmax(105px, .62fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 dt { color: var(--secondary); font-size: 14px; }
@@ -369,7 +370,7 @@ dd { min-width: 0; margin: 0; font-size: 14px; text-align: right; }
 .path-list { display: grid; gap: 5px; text-align: right; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 18px 0; }
 .stats > div { display: grid; gap: 3px; padding: 12px 9px; border: 1px solid var(--line); border-radius: 11px; text-align: center; }
-.stats strong { font: 700 23px/1.1 var(--font-title, inherit); }
+.stats strong { font: 700 23px/1.1 var(--font-title); }
 .stats span, .subheading { color: var(--secondary); font-size: 13px; }
 .subheading { margin: 17px 0 8px; font-weight: 650; }
 .capability-heading { margin-top: 16px; }
@@ -379,8 +380,8 @@ dd { min-width: 0; margin: 0; font-size: 14px; text-align: right; }
 .terminal-guide p { margin-top: 10px; font-size: 13px; overflow-wrap: anywhere; }
 .terminal-guide pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0; font-size: 13px; }
 .chip { max-width: 100%; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; color: inherit; font-size: 13px; overflow-wrap: anywhere; }
-.alert { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; color: inherit; background: color-mix(in srgb, #e08070 13%, var(--surface)); border: 1px solid color-mix(in srgb, #e08070 45%, var(--line)); border-radius: 11px; overflow-wrap: anywhere; }
-.alert svg { flex: 0 0 auto; color: #e99b86; margin-top: 2px; }
+.alert { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; color: inherit; background: color-mix(in srgb, var(--danger-line) 13%, var(--surface)); border: 1px solid color-mix(in srgb, var(--danger-line) 45%, var(--line)); border-radius: 11px; overflow-wrap: anywhere; }
+.alert svg { flex: 0 0 auto; color: var(--danger-muted); margin-top: 2px; }
 .docker-card { display: grid; gap: 12px; }
 .docker-heading, .sessions-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
 .docker-heading > .muted { font-size: 14px; }
@@ -388,10 +389,10 @@ dd { min-width: 0; margin: 0; font-size: 14px; text-align: right; }
 .docker-description { color: var(--secondary); }
 .docker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .device-overview :deep(button), .action-link { min-height: 42px; }
-.device-overview :deep(button.secondary) { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; color: inherit; background: transparent; }
-.device-overview :deep(button.secondary:disabled) { opacity: .55; }
-.device-overview :deep(button.primary), .action-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 14px; border-radius: 9px; background: var(--accent); color: #07130d; font-weight: 700; text-decoration: none; }
-.device-overview :deep(button.primary:disabled) { opacity: .55; }
+.device-overview :deep(button.fleet-btn--secondary) { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; color: inherit; background: transparent; }
+.device-overview :deep(button.fleet-btn--secondary:disabled) { opacity: .55; }
+.device-overview :deep(button.fleet-btn--primary), .action-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 14px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; }
+.device-overview :deep(button.fleet-btn--primary:disabled) { opacity: .55; }
 .password { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
 .password span { color: var(--secondary); }
 .password code { overflow-wrap: anywhere; }
@@ -408,7 +409,7 @@ dd { min-width: 0; margin: 0; font-size: 14px; text-align: right; }
 .session-main > p { color: var(--secondary); }
 .session-main .session-meta { margin-top: 6px; font-size: 13px; }
 .session-meta span { padding: 0 3px; }
-.session-main .session-error { margin-top: 5px; color: #e99b86; font-size: 13px; }
+.session-main .session-error { margin-top: 5px; color: var(--danger-muted); font-size: 13px; }
 .agent-list { min-width: 0; max-width: 100%; flex: 1 1 260px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 .agent-button { max-width: 100%; overflow-wrap: anywhere; text-align: left; display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
 .agent-button:hover { border-color: var(--accent); }
@@ -432,15 +433,15 @@ dd { min-width: 0; margin: 0; font-size: 14px; text-align: right; }
 }
 .delete-zone { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; padding-top:16px; margin-top:6px; border-top:1px solid var(--line); }
 .delete-zone p { max-width:65ch; font-size:.875rem; margin-top:5px; }
-.delete-button { color:#ffb0aa !important; border:1px solid #e0807066 !important; border-radius:8px; padding:9px 12px; }
+.delete-button { color:var(--danger-soft) !important; border:1px solid color-mix(in srgb, var(--danger-line) 40%, transparent) !important; border-radius:8px; padding:9px 12px; }
 .delete-button:disabled { opacity:.5; }
 .device-delete-dialog { color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:14px; width:min(560px,calc(100% - 32px)); padding:24px; max-height:90dvh; overflow:auto; }
-.device-delete-dialog::backdrop { background:#000b; }
+.device-delete-dialog::backdrop { background:rgb(var(--scrim-rgb) / 0.73); }
 .device-delete-dialog form { display:grid; gap:16px; min-width:0; }
 .device-delete-dialog h2 { font:650 1.2rem var(--font-title); overflow-wrap:anywhere; }
 .device-delete-dialog p { line-height:1.6; color:var(--secondary); }
 .device-delete-dialog label { display:grid; gap:8px; font-size:.875rem; }
 .device-delete-dialog footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; }
 .device-delete-dialog button { min-height:40px; padding:8px 12px; }
-.device-delete-dialog .delete-error { color:#ffb0aa; overflow-wrap:anywhere; }
+.device-delete-dialog .delete-error { color:var(--danger-soft); overflow-wrap:anywhere; }
 </style>
