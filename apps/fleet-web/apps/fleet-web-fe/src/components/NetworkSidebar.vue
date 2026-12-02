@@ -1046,9 +1046,10 @@ function keydown(e: KeyboardEvent) {
 
 <style scoped>
 .management-action-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; }
-.management-tile { align-items:flex-start; text-align:left; gap:8px; padding:20px; min-height:0; min-width:0; }
+/* #80: FleetButton sets white-space:nowrap; the action grid tiles must wrap instead. */
+.management-action-grid .management-tile { align-items:flex-start; text-align:left; gap:8px; padding:20px; min-height:0; min-width:0; white-space:normal; }
 .management-tile-icon { display:inline-flex; align-items:center; justify-content:center; flex:none; width:44px; height:44px; border-radius:10px; background:color-mix(in srgb, var(--accent) 12%, transparent); color:var(--accent); box-shadow:var(--ring-soft); }
-.management-tile strong { font-size:15px; color:var(--foreground-strong); }
+.management-tile strong { font-size:15px; color:var(--foreground-strong); min-width:0; overflow-wrap:anywhere; }
 .management-tile .management-tile-desc { color:var(--muted); font-size:13px; line-height:1.45; min-width:0; overflow-wrap:anywhere; }
 .management-access { margin-top:auto; color:var(--accent); font-size:13px; }
 .management-back { justify-self:start; align-self:start; margin-bottom:2px; color:var(--accent); font-size:13.5px; }

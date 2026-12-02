@@ -91,3 +91,22 @@ test('archived runs and all their task-owned workers, including siblings, leave 
  assert.deepEqual(after.map(r=>r.key),['a1','a4',runKey('a1',20),'a3']);
  assert.ok(!after.some(r=>['a2','a6',runKey('a1',10)].includes(r.key)));
 });
+
+test("session tree rows never surface an archived-count badge", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync("apps/fleet-web-fe/src/components/TreeRow.vue", "utf8");
+  assert.doesNotMatch(source, /archivedN|archivedCount/, "archived counts are not shown in the network tree");
+  assert.doesNotMatch(source, /⌫/, "no archived-count marker glyph in tree rows");
+});
+
+test("tree rows: no stray '>' text nodes between action icons, solid icon backgrounds", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync("apps/fleet-web-fe/src/components/TreeRow.vue", "utf8");
+  assert.doesNotMatch(source, /\n\s*><FleetButton/, "no stray '>' text node between action icons");
+  const css = readFileSync("apps/fleet-web-fe/src/network.css", "utf8");
+  const rule = css.match(/\.tree-row \.acts \.fleet-btn \{[^}]*\}/);
+  assert.ok(rule && /background:\s*var\(--panel\)/.test(rule[0]), "action icons sit on an opaque surface, not transparent-over-text");
+  assert.ok(rule && /padding:\s*1px 3px/.test(rule[0]), "icon tiles are slightly smaller than the row: breathing room, not edge-to-edge");
+  const hoverRule = css.match(/\.tree-row:hover \.acts \.fleet-btn[^{]*\{[^}]*\}/);
+  assert.ok(hoverRule && /linear-gradient\(var\(--hover\), var\(--hover\)\) var\(--panel\)/.test(hoverRule[0]), "hover icon tile matches the row hover background exactly");
+});

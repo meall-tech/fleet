@@ -208,7 +208,7 @@ function withdraw(id: number) {
       <FleetButton variant="icon" icon-only v-if="multiline" type="button" class="draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></FleetButton></div>
       <div ref="toolbar" class="composer-toolbar" @change="() => toolbar && fitComposer(toolbar)"><slot />
         <div class="send-actions">
-          <div class="queue-mode" :style="{ '--mode-width': `${mode === 'steer' ? 5 : mode === 'reject' ? 13 : 9}ch` }">
+          <div class="queue-mode">
             <select
               v-model="mode"
               aria-label="When busy"
