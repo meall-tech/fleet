@@ -84,7 +84,11 @@ const stop = (run: JobRun) => attempt(() => deviceClient(props.target.deviceId).
    (effectively hidden) instead of breaking to a second line. Pure CSS, no measurement. */
 .phase-dots { display:flex; flex:0 1 auto; flex-wrap:nowrap; gap:3px; margin-left:auto; min-width:0; overflow:hidden; }
 .tree-row.job:is(:hover,:focus-within,.focus) > .phase-dots { display:none; }
-.tree-row.job .acts { margin-left:6px; }
+.tree-row.job .acts { position:absolute; right:6px; }
+/* Hidden action buttons must occupy no flow space, so the dots' auto margin
+   pushes them fully flush to the row edge. On hover/focus they return to flow
+   and take the edge alignment while the dots are hidden. */
+.tree-row.job:is(:hover,:focus-within,.focus) .acts { position:static; margin-left:auto; }
 /* When dots hide on hover/focus they take their auto margin with them; give the
    actions the edge alignment so icons stay at the row edge like other rows. */
 .tree-row.job:is(:hover,:focus-within,.focus) .acts { margin-left:auto; }
