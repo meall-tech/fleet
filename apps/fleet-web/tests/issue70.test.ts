@@ -99,6 +99,13 @@ test('#70.2: FleetButton is the only <button> element in app templates', () => {
  for (const f of files) {
   const src = read(f);
   const matches = src.match(/<button\b/g) ?? [];
+  if (f.endsWith('TranscriptItem.vue')) {
+   /* #80 item 4: the fork affordance is a bare icon-only control; FleetButton's
+      boxed presentation was deliberately dropped for this one action. */
+   for (const m of src.match(/<button\b[^>]*/g) ?? [])
+    assert.match(m, /class="fork-button"/, `raw button in TranscriptItem is the fork icon: ${m}`);
+   continue;
+  }
   assert.equal(matches.length, 0, `${f} renders no raw <button> (FleetButton primitive owns the element)`);
  }
  assert.match(read('src/design/Button.vue'), /<button/, 'the primitive itself owns the single button element');

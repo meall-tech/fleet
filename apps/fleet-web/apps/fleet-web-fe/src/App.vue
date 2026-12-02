@@ -224,7 +224,7 @@ onBeforeUnmount(() => {
           aria-label="Toggle network"
           :aria-expanded="ui.drawer"
           title="Network"
-          @click="ui.drawer = !ui.drawer"
+          @click="toggleTree()"
         >
           <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></FleetButton>
         <img class="brandmark" :src="brandIcon" alt="Fleet network of agents" /><strong

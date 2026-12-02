@@ -16,7 +16,7 @@ import {
 } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import type { TreeNode } from "@sdk/models";
-import { ago, showArchived, archivedCount, unreadReplies, replyKey } from "../client/store";
+import { ago, showArchived, unreadReplies, replyKey } from "../client/store";
 
 import { inputAttention, inputSessionKey } from "../client/input-attention";
 const needsInput = computed(() => {
@@ -44,9 +44,6 @@ const agent = computed(() => (props.node.type === "agent" ? props.node.agent : u
 const background = computed(() => showArchived.value ? 0 : session.value
   ? session.value.agents.reduce((n, a) => n + a.background, 0)
   : (agent.value?.background ?? 0),
-);
-const archivedN = computed(() =>
-  session.value && props.node.type === "session" ? archivedCount(props.node.deviceId, session.value.id) : 0,
 );
 const busy = computed(() => !showArchived.value && (session.value?.busy || agent.value?.busy));
 const statusText = computed(() => {
@@ -127,7 +124,7 @@ const title = computed(() => {
           @click="emit('action', 'new-session')"
         >
           <Plus :size="16" /></FleetButton>
-        ><FleetButton variant="icon" icon-only
+        <FleetButton variant="icon" icon-only
           class=""
           :aria-label="`Check ${label}`"
           title="Check connection now"
@@ -142,9 +139,7 @@ const title = computed(() => {
       <b class="name">{{ label }}</b>
       <span class="path">…/{{ session.cwd.split("/").filter(Boolean).at(-1) }}</span>
       <span v-if="showArchived && !hasChildren" class="meta">No archived agents</span>
-      <span v-else-if="!showArchived && archivedN" class="meta" :title="`${archivedN} archived agent(s); toggle Archived to see them`"
-        >⌫ {{ archivedN }} archived</span
-      >
+
       <i v-if="busy" class="dot work" title="Working" />
       <span v-if="!showArchived && background" class="bg-count" :title="`${background} background task(s)`"
         ><i class="dot bg" />{{ background }} bg</span
@@ -158,7 +153,7 @@ const title = computed(() => {
           @click="emit('action', 'new-agent')"
         >
           <Plus :size="16" /></FleetButton>
-        ><FleetButton variant="icon" icon-only
+        <FleetButton variant="icon" icon-only
           class=""
           :disabled="!online"
           :aria-label="`Rename session ${label}`"
@@ -166,7 +161,7 @@ const title = computed(() => {
           @click="emit('action', 'rename')"
         >
           <Pencil :size="16" /></FleetButton>
-        ><FleetButton variant="icon" icon-only
+        <FleetButton variant="icon" icon-only
           class=""
           :disabled="!online"
           :aria-label="`Archive session ${label}`"

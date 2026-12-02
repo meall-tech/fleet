@@ -83,9 +83,9 @@ test("the scoped stylesheet keeps phase dots right-aligned, single-line and hove
   assert.ok(hoverRule.length, "a state rule hides dots when action icons show");
   for (const r of hoverRule) assert.match(r, /:hover|:focus-within|\.focus/, "dots hide only on hover/focus, never in the resting state");
   const actsRule = style.match(/\.tree-row\.job \.acts\s*\{[^}]*\}/);
-  assert.ok(actsRule && /position:\s*absolute/.test(actsRule[0]) && /right:\s*6px/.test(actsRule[0]), "hidden actions take no flow space; dots sit flush right");
-  const actsHover = style.match(/\.tree-row\.job:is\(:hover,:focus-within,\.focus\) \.acts\s*\{[^}]*\}/);
-  assert.ok(actsHover && /margin-left:\s*auto/.test(actsHover[0]) && /position:\s*static/.test(actsHover[0]), "with dots hidden, actions return to flow at the row edge");
+  assert.ok(actsRule && /position:\s*absolute/.test(actsRule[0]) && /right:\s*6px/.test(actsRule[0]) && /top:\s*50%/.test(actsRule[0]), "actions are always absolute and centered: no flow space at rest, no height change on hover");
+  const actsHover = style.match(/\.tree-row\.job:is\(:hover,:focus-within,\.focus\)\.acts\s*\{[^}]*\}/) || style.match(/\.tree-row\.job:is\(:hover,:focus-within,\.focus\) \.acts\s*\{[^}]*\}/);
+  assert.ok(!actsHover, "no static/flow hover rule for job actions: absolute in both states prevents layout shift");
   assert.doesNotMatch(source, /runopen/, "the state-dependent runopen presentation class is gone");
 });
 

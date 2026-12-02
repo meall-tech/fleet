@@ -9,7 +9,7 @@ test('mobile header icons follow drawer state with accessible disclosure and ori
     assert.ok(app.includes(`:aria-expanded="ui.${state}"`));
     assert.ok(app.includes(`<X v-if="ui.${state}" class="mobile-panel-icon" :size="19" /><${icon} v-else class="mobile-panel-icon" :size="19" />`));
   }
-  assert.ok(app.includes('@click="ui.drawer = !ui.drawer"'));
+  assert.ok(app.includes('@click="toggleTree()"'), 'drawer header button routes through the store for single-sidebar exclusion');
   assert.ok(app.includes('@click="ui.inspectorOverlay ? hideInspector() : showInspector()"'));
   assert.match(app, /<PanelLeft class="desktop-panel-icon"/);
   assert.match(app, /<PanelRight class="desktop-panel-icon"/);

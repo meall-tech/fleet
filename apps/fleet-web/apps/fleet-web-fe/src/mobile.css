@@ -153,7 +153,7 @@ small {font-size:12px}
 .markdown pre code {padding-block:0 0}
 .markdown td,
 .markdown th {padding-block:4px 4px}
-.fork-button {font-size:12px;letter-spacing:0;margin-left:auto;padding-block:1.5px 1.5px}
+.fork-button {margin-left:auto;padding-block:1.5px 1.5px}
 .event-line {gap:3.5px;font-size:12px;padding-block:4px 4px}
 .pi-tool-result {margin-top:-8.5px;margin-bottom:10px}
 .tool-call,
@@ -559,17 +559,29 @@ img[src$="openai.png"] {padding-block:1.5px 1.5px}
   .chat-header .lineage-toolbar, .chat-header .lineage-picker { margin-block: 0; padding-block: 0; }
   .composer-region { padding-top: 4px; padding-bottom: 4px; }
   .draft-field #message-editor { font-size: 12px; line-height: 16px; padding-block:5px 5px; }
-  .send-actions .queue-mode select { min-height: 24px; height: 24px; font-size: 11px; padding-block:2px 2px; }
+  .send-actions .queue-mode select, .mini-usage .queue-mode select { min-height: 24px; height: 24px; font-size: 11px; padding-block:2px 2px; }
+  /* #80: the composer model selector matches the compact Follow-up/send/abort row. */
+  .mini-usage .queue-mode { min-width: 0; flex: 0 0 auto; }
+  .mini-usage .queue-mode select { width: max-content; max-width: none; }
+  .mini-usage .model-select img { width: 12px; height: 12px; }
+  .mini-usage .queue-mode > svg { width: 12px; height: 12px; right: 3px; }
   .composer-toolbar .send { min-width: 24px; min-height: 24px; width: 24px; height: 24px; padding-block:3px 3px; }
   .composer-toolbar .send svg { width: 14px; height: 14px; }
+}
+
+/* #80 item 7: mobile-only touch target for jump-to-latest; desktop keeps the
+   thin pill. */
+@media (max-width: 760px) {
+  .jump-latest { min-height: 40px; padding-block: 8px 8px; }
 }
 
 @media (max-width: 760px) {
   /* network.css supplies an explicit 74px height, not just a minimum. */
   .chat-header { height: auto; min-height: 30px; }
   .send-actions .queue-mode { min-width: 0; flex: 0 0 auto; }
+  /* #80: the Follow-up select sizes to its content, not a per-mode ch estimate. */
   .send-actions .queue-mode select {
-    width: calc(var(--mode-width) + 22px); max-width: none;
+    width: max-content; min-width: 12ch; max-width: none;
     padding-block:2px 2px;
   }
   .queue-mode > svg { width: 12px; height: 12px; right: 3px; }
