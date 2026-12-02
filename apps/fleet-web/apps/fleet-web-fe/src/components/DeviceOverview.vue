@@ -353,7 +353,7 @@ h1 { margin: 4px 0 1px; font: 750 clamp(25px, 3vw, 36px)/1.2 var(--font-title); 
 .identity span { padding: 0 4px; }
 .status { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 14px; font-weight: 650; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--secondary); }
-.status.online i { background: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent); }
+.status.online i { background: var(--accent); box-shadow: var(--shadow-glow-status); }
 .status.paused i, .status.checking i { background: var(--warn-dot); }
 .status.offline i, .status.unauthorized i, .status.mismatch i, .status.incompatible i { background: var(--danger-muted); }
 .overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }

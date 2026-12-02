@@ -81,13 +81,15 @@
      menus, --shadow-floating dropdown panels and the jump-latest chip,
      --shadow-overlay-strong the dense long lists (slash menu, context menu),
      --shadow-modal modal dialogs, --shadow-orb the decorative agent orb,
-     --shadow-glow-* the accent/success status glows. */
+     --shadow-orb the decorative agent orb, --shadow-glow-* the accent/status
+     glow primitives. */
   --shadow-overlay: 0 8px 28px rgb(var(--scrim-rgb) / 0.4);
   --shadow-overlay-strong: 0 20px 60px rgb(var(--scrim-rgb) / 0.47);
   --shadow-floating: 0 10px 35px rgb(var(--scrim-rgb) / 0.33);
   --shadow-modal: 0 30px 100px rgb(var(--scrim-rgb) / 0.47);
   --shadow-orb: 0 10px 50px rgb(var(--scrim-rgb) / 0.05);
   --shadow-glow-accent: 0 0 7px rgb(var(--accent-rgb) / 0.09);
+  --shadow-glow-status: 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent);
   --shadow-glow-success: 0 0 6px rgb(var(--success-rgb) / 0.4);
 
   /* Directional drawer/overlay shadows (mobile drawers, inspector overlay). */

@@ -3,10 +3,13 @@
 // source assertions, following the tests/theme-system.test.ts pattern.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const fe = new URL('../apps/fleet-web-fe/', import.meta.url);
-const read = (f: string) => readFileSync(new URL(f, fe), 'utf8');
+const fePath = fileURLToPath(fe);
+const read = (f: string) => readFileSync(join(fePath, f), 'utf8');
 
 const tokens = read('src/design/tokens.css');
 const style = read('src/style.css');
@@ -26,6 +29,10 @@ const stylesheets: Array<[string, string]> = [
   ['src/mobile.css', read('src/mobile.css')],
   ['src/components/OperatorInputPanel.vue', read('src/components/OperatorInputPanel.vue')],
   ['src/components/NetworkSidebar.vue', read('src/components/NetworkSidebar.vue')],
+  ['src/components/DeviceOverview.vue', read('src/components/DeviceOverview.vue')],
+  ...readdirSync(join(fePath, 'src/components')).filter((f) => f.endsWith('.vue'))
+    .map((f) => ['src/components/' + f, read('src/components/' + f)]),
+  ['src/App.vue', read('src/App.vue')],
 ];
 
 test('token layer defines motion, elevation, focus-ring and density primitives', () => {
