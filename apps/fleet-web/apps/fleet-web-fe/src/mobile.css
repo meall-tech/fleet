@@ -400,6 +400,13 @@ img[src$="openai.png"] {padding-block:1.5px 1.5px}
 .job-run-status {gap:3.5px;padding-block:2px 2px;font-size:12px}
 .job-run-about {margin:6px 0 4px;font-size:12px}
 .job-run-meta {gap:3px 7px;font-size:12px}
+.job-params {margin-top:8px}
+.job-param-name,
+.job-param-value {padding:4.5px 8px;font-size:12px;line-height:1.4}
+.job-param-name {min-width:70px;max-width:150px}
+.job-run-zoom-row {margin-top:1.5px}
+.job-details {gap:10px;padding:12px 13px 10px}
+.job-details-title h3 {font-size:14.5px}
 .job-stepper {gap:4px 0;margin:8px 0 6px;padding-block:0 0}
 .job-stepper li:not(:last-child)::after {margin:0 4px}
 .job-chip {gap:3.5px;padding-block:2px 2px;font-size:12px}
