@@ -909,6 +909,18 @@ svg {
 .dropdown button:hover {
   background: var(--elevated-3);
 }
+/* The conversation workspace below the header (scroll + composer). Its paint
+   containment makes it the containing block for the fixed job-details overlay,
+   which then covers exactly this area: header stays visible, composer is covered. */
+.chat-workspace {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  contain: paint;
+}
 .chat-viewport {
   position: relative;
   display: flex;

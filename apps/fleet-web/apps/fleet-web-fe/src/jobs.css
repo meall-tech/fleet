@@ -105,12 +105,113 @@
   font-size: 16px;
   color: var(--secondary);
 }
-.job-run-input,
-.job-run-resumed {
-  color: var(--foreground);
-}
 .job-run-resumed {
   color: var(--warn);
+}
+
+/* Parameters: a two-column table so names and values align. Each inline value is capped
+   (see JobParamsTable), so no parameter — however long — can expand the card. */
+.job-params {
+  margin: 10px 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  min-width: 0;
+}
+.job-param-name,
+.job-param-value {
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.job-param:last-child .job-param-name,
+.job-param:last-child .job-param-value {
+  border-bottom: 0;
+}
+.job-param-name {
+  width: 1%;
+  min-width: 90px;
+  max-width: 240px;
+  font-weight: 600;
+  color: var(--secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job-param-value {
+  color: var(--foreground);
+  word-break: break-word;
+}
+.job-param-value.is-truncated {
+  color: var(--secondary);
+}
+/* Full view: pretty-printed JSON keeps its line breaks and long lines wrap,
+   so a big parameter can never create horizontal scroll in the details view. */
+.job-param-value.is-full {
+  white-space: pre-wrap;
+}
+/* In-place overlay (#81 operator round): covers the conversation workspace
+   (scroll + composer, below the header) instead of a modal dialog. The
+   .chat-workspace paint containment makes this fixed element position and clip
+   against that box: the header stays visible, the composer is covered. The
+   background is a translucent scrim with blur so the conversation shows through
+   softly. Scrollable like a normal view. */
+/* The card fills the overlay edge to edge (the whole conversation workspace
+   below the header), plenty of room; the card scrolls like a normal view. */
+.job-details-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  background: var(--panel);
+}
+.job-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border: 0;
+  border-top: 1px solid var(--line);
+  /* Same surface as the conversation container — not a lighter gray card. */
+  background: var(--panel);
+  border-radius: 0;
+  padding: 16px 18px 14px;
+  color: var(--foreground);
+}
+.job-details-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.job-details-head [data-job-details-close] {
+  margin-left: auto;
+}
+.job-details-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.job-details-title h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.job-run-zoom-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 2px;
 }
 
 /* The phase stepper wraps onto new lines instead of scrolling. */
