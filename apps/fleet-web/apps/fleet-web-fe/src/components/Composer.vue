@@ -24,7 +24,7 @@ let fitObserver: ResizeObserver;
 let fitMutation: MutationObserver;
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
-const action = computed(() => composerAction({ draft: ui.composer, busy: busy.value, pending: pending.value, interrupting: interrupting.value, ready: agentState.ready, online: online.value }));
+const action = computed(() => composerAction({ draft: ui.composer, busy: busy.value, pending: pending.value, interrupting: interrupting.value, ready: agentState.value.ready, online: online.value }));
 const collapsed = ref(false);
 const multiline = ref(false);
 const editor = ref<HTMLTextAreaElement>();

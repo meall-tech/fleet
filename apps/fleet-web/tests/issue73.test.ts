@@ -35,3 +35,9 @@ test("settings tiles preserve every management form in single-column detail", ()
  assert.ok(s.includes("← All device actions"));
  assert.ok(s.includes("management-action-grid"));
 });
+
+test("composer readiness dereferences the production computed store ref", () => {
+ const source = read("src/components/Composer.vue");
+ assert.match(source, /ready:\s*agentState\.value\.ready/);
+ assert.doesNotMatch(source, /ready:\s*agentState\.ready/);
+});
