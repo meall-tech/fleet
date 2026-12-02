@@ -60,7 +60,17 @@ function renderer(markup:string){return new Function('Vue',compile(markup,{prefi
 function descendants(v:any):any[]{return [v,...(Array.isArray(v?.children)?v.children.flatMap(descendants):[])]}
 test('row action clicks stop at the action group and retain their originating key',()=>{
  for(const [kind,id,action] of [['device','machine-A','check'],['session','session-B','rename'],['agent','agent-C','archive-agent'],['subagent','worker-D','archive-agent'],['job','run-E','archive']]){
-  const events:any[]=[]; const ctx:any={node:{key:id,type:kind},label:id,online:true,hasChildren:true,showArchived:true,workers:true,rowKey:id,item:{id,title:id,phases:[]},running:()=>false,navigate:()=>events.push('navigate'),emit:(...args:any[])=>events.push(args)};
+  const rows=['other',id].map(key=>({key,depth:1,node:{key,type:kind==='job'||kind==='subagent'?'agent':kind,deviceId:'device-'+key,sessionId:'session-'+key,agent:{id:'agent-'+key}},job:kind==='job'?{id:key,title:key,phases:[]}:undefined}));
+  const calls:any[][]=[];
+  const record=(name:string)=>(...args:any[])=>calls.push([name,...args]);
+  const loop=template('NetworkSidebar').match(/<template v-for="row in rows"[\s\S]*?<\/template>/)![0];
+  const targetExpr=source('NetworkSidebar').split('const rowTarget = ')[1].split(';')[0];
+  const rowTarget=new Function(ts.transpileModule(`const target = ${targetExpr};`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText+'return target')();
+  const parent=renderer(loop)({rows,showArchived:false,jobCounts:{},expanded:new Set(),isSelected:()=>false,isOnline:()=>true,runWorkers:()=>[],rowTarget,action:record('action'),archiveRun:record('archive'),toggle:record('toggle'),activate:record('activate')},[]);
+  const siblings=descendants(parent).filter(v=>v?.type===(kind==='job'?'SidebarJobs':'TreeRow'));
+  assert.equal(siblings.length,2);
+  const props=siblings[1].props;
+  const ctx:any={...props,label:id,hasChildren:true,showArchived:true,workers:true,rowKey:props['row-key'],running:()=>false,navigate:record('navigate'),emit:(event:string,...args:any[])=>props['on'+event[0].toUpperCase()+event.slice(1)](...args)};
   if(kind==='device')ctx.device={}; else if(kind==='session')ctx.session={cwd:'/tmp'}; else ctx.agent={kind};
   const row=renderer(template(kind==='job'?'SidebarJobs':'TreeRow'))(ctx,[]);
   assert.equal(row.props['data-key'],id);
@@ -68,7 +78,9 @@ test('row action clicks stop at the action group and retain their originating ke
   const button=descendants(group).find(v=>v?.props?.['aria-label']?.startsWith(({device:'Check ',session:'Rename session',agent:'Archive agent',subagent:'Archive agent',job:'Archive this run'})[kind]!));
   assert.ok(button); let stopped=false; const e={stopPropagation(){stopped=true}};
   button.props.onClick(e); group.props.onClick(e); if(!stopped) row.props.onClick(e);
-  assert.deepEqual(events,[kind==='job'?[action]:['action',action]]);
+  assert.equal(calls.length,1);
+  if(kind==='job'){assert.deepEqual(calls[0],['archive',{deviceId:'device-'+id,sessionId:'session-'+id,agentId:'agent-'+id},rows[1].job]);assert.equal(calls[0][2],rows[1].job)}
+  else {assert.deepEqual(calls[0],['action',rows[1].node,action]);assert.equal(calls[0][1],rows[1].node)}
  }
 });
 test('Inspector rendered rail roves across real tab definitions, excluding collapse',()=>{
