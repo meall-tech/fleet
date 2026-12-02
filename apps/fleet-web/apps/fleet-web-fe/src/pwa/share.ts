@@ -47,7 +47,7 @@ export async function readSharedDraft(
     const timer = setTimeout(() => {
       channel.port1.close();
       resolve(undefined);
-    }, 10000);
+    }, timeoutMs);
     channel.port1.onmessage = (event) => {
       clearTimeout(timer);
       channel.port1.close();

@@ -9,7 +9,6 @@ import {
   THEME_COLORS,
   appIconPathFor,
   themeColorFor,
-  COLOR_THEMES,
 } from "../apps/fleet-web-fe/src/design/appIcon";
 import { COLOR_THEMES } from "../apps/fleet-web-fe/src/design/theme";
 

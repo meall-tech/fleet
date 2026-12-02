@@ -33,7 +33,7 @@ test("manifest: standalone, focus-existing, in-scope identity, matching theme co
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.theme_color, THEME_COLORS.green.light);
-  assert.ok(/^#[0-9a-f]{6}$/i.test(manifest.background_color));
+  assert.equal(manifest.background_color, THEME_COLORS.green.light);
 });
 
 test("manifest: 192 + 512 any icons and 512 maskable icon", () => {
