@@ -42,6 +42,55 @@
   --radius-xl: 15px;
   --ring-offset: 3px;
 
+  /* Motion primitives (#67): every transition/animation in the app sources
+     durations and easings from these. NeonKit/shadcn use a short three-step
+     duration scale with one standard easing; chatcn.dev matches (fast for
+     color/opacity feedback, base for most UI, slow for overlays). */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 280ms;
+  --duration-pulse: 1500ms;   /* busy-state pulse loops */
+  --duration-pulse-fast: 1200ms;
+  --duration-spin: 1000ms;    /* spinner loops */
+  --duration-stagger: 200ms;  /* typing-dot stagger delays */
+  --duration-stagger-2: 400ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.3, 0, 0.1, 1);
+  --ease-loop: linear;
+
+  /* Elevation primitives: three-step shadow scale over the scrim carrier so
+     light mode gets softer shadows automatically (scrim-rgb is mode-swapped). */
+  --shadow-1: 0 1px 2px rgb(var(--scrim-rgb) / 0.13);
+  --shadow-2: 0 4px 14px rgb(var(--scrim-rgb) / 0.4);
+  --shadow-3: 0 18px 60px rgb(var(--scrim-rgb) / 0.6);
+  --shadow-raised: 0 6px 30px rgb(var(--scrim-rgb) / 0.13);
+
+  /* Focus-ring primitive (#67): the single source of every :focus-visible
+     outline in the app. --ring-soft is the companion active-input halo used
+     by text fields. */
+  --ring-width: 2px;
+  --ring-color: var(--accent);
+  --focus-ring: var(--ring-width) solid var(--ring-color);
+  --ring-soft: 0 0 0 2px rgb(var(--accent-rgb) / 0.08);
+  --ring-soft-strong: 0 0 0 3px rgb(var(--accent-rgb) / 0.13);
+  --ring-soft-warn: 0 0 0 3px rgb(var(--warn-rgb) / 0.13);
+
+  /* Directional drawer/overlay shadows (mobile drawers, inspector overlay). */
+  --shadow-drawer-left: -20px 0 60px rgb(var(--scrim-rgb) / 0.53);
+  --shadow-drawer-right: 20px 0 60px rgb(var(--scrim-rgb) / 0.53);
+
+  /* Density primitives (#67): control heights and spacing rhythm. Sizes keep
+     the #65 visual rhythm (see docs/design-system-analysis.md); tokens make
+     the rhythm explicit and adjustable per surface. */
+  --control-height: 34px;
+  --control-height-sm: 29px;
+  --control-height-lg: 40px;
+  --control-gap: 7px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+
   /* ---- dark (default) semantic tokens ----------------------------------- */
   --background: #060706;
   --foreground: #f2eeee;

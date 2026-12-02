@@ -39,7 +39,7 @@
 .extensions-panel .switch.partial { justify-content: center; background: rgb(var(--border-rgb) / 0.14); border-color: rgb(var(--border-rgb) / 0.27); }
 .extensions-panel .switch.partial > span { width: 14px; height: 3px; border-radius: 2px; background: var(--neutral-fill-strong); }
 .extensions-panel button:disabled { opacity: .5; cursor: not-allowed; }
-.extensions-panel button:focus-visible, .extensions-panel input:focus-visible, .extensions-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.extensions-panel button:focus-visible, .extensions-panel input:focus-visible, .extensions-panel summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--ring-offset); }
 .ext-capabilities { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .ext-capabilities h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--secondary); }
 .ext-capabilities ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -128,7 +128,7 @@
 .review-decision textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 8px; }
 .pack-review-inbox-item { margin: 12px 0; }
 .pack-review-inbox-item > summary { cursor: pointer; overflow-wrap: anywhere; }
-.artifact-card :focus-visible, .pack-review-card :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.artifact-card :focus-visible, .pack-review-card :focus-visible { outline: var(--focus-ring); outline-offset: var(--ring-offset); }
 @media (max-width: 600px) {
   .artifact-card, .pack-review-card { padding: 12px; }
   .review-facts { grid-template-columns: 1fr; gap: 4px; }

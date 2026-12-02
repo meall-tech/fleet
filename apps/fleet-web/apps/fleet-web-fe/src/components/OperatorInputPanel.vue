@@ -165,7 +165,7 @@ async function cancel(request: OperatorInputRequest) {
 .operator-input-card p { margin: 8px 0; white-space: pre-wrap; }
 .operator-input-card fieldset { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .operator-input-card button { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
-.operator-input-card :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.operator-input-card :focus-visible { outline: var(--focus-ring); outline-offset: var(--ring-offset); }
 .operator-input-card input, .operator-input-card select { min-width: 0; flex: 1; }
 @media (max-width: 640px) { .operator-input-card form { flex-wrap: wrap; } }
 </style>

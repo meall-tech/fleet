@@ -84,7 +84,7 @@
   color: var(--accent);
 }
 .job-run-status.running i {
-  animation: pulse 1.5s infinite;
+  animation: pulse var(--duration-pulse) infinite;
 }
 .job-run-status.waiting {
   color: var(--warn);
@@ -161,7 +161,7 @@
 }
 .ph-running .job-chip {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.13);
+  box-shadow: var(--ring-soft-strong);
 }
 .ph-running .job-step-dot {
   background: var(--success-bg);
@@ -169,7 +169,7 @@
 }
 .ph-waiting .job-chip {
   border-color: var(--warn);
-  box-shadow: 0 0 0 3px rgb(var(--warn-rgb) / 0.13);
+  box-shadow: var(--ring-soft-warn);
 }
 .ph-waiting .job-step-dot {
   background: var(--elevated-3);
@@ -216,6 +216,11 @@
   list-style: none;
   cursor: pointer;
   font-size: 16px;
+}
+/* #67: job phase summaries share the tool-call affordance (hover wash, chevron
+   turn) so transcript and job-card disclosure controls feel identical. */
+.job-phase > summary:hover {
+  background: var(--hover);
 }
 .job-phase summary::-webkit-details-marker {
   display: none;
@@ -534,7 +539,7 @@
   height: 7px;
   border-radius: 50%;
   background: currentColor;
-  animation: pulse 1.2s infinite;
+  animation: pulse var(--duration-pulse-fast) infinite;
 }
 .context-bar {
   position: relative;
@@ -553,7 +558,7 @@
   inset: 0 auto 0 0;
   border-radius: 7px 0 0 7px;
   background: var(--accent);
-  transition: width 0.3s;
+  transition: width var(--duration-slow) var(--ease-standard);
 }
 .context-fill.hot {
   background: linear-gradient(90deg, var(--warn-dot), var(--warn));

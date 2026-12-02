@@ -21,6 +21,29 @@ select {
 button {
   cursor: pointer;
 }
+/* #67: shared interaction feedback. One hover/press curve for every control
+   so sidebar, transcript, composer, job cards, dialogs and panels feel alike. */
+button:not(:disabled) {
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    filter var(--duration-fast) var(--ease-standard);
+}
+button:not(:disabled):active {
+  filter: brightness(1.24);
+}
+a,
+.tree-row,
+.status-pill {
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard);
+}
 button,
 a,
 input,
@@ -44,10 +67,32 @@ button:disabled {
 button:not(:disabled):hover {
   filter: brightness(1.13);
 }
+button:not(:disabled):active {
+  filter: brightness(1.24);
+}
 button:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: var(--focus-ring);
+  outline-offset: var(--ring-offset);
+}
+/* #67: links, form fields, tree/sidebar rows, tabs, options, dialog controls
+   and any other focusable element share the same visible-focus treatment,
+   sourced from the focus-ring primitive instead of per-file outlines. */
+a:focus-visible,
+[role="treeitem"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="option"]:focus-visible,
+[role="menuitem"]:focus-visible,
+[role="button"]:focus-visible,
+label:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--ring-offset);
+  border-radius: var(--radius-sm);
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none; /* fields already announce focus via border + soft ring */
 }
 input,
 textarea,
@@ -63,8 +108,8 @@ select {
 input:focus,
 textarea:focus,
 select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.08);
+  border-color: var(--ring-color);
+  box-shadow: var(--ring-soft);
 }
 input::placeholder,
 textarea::placeholder {
@@ -169,7 +214,7 @@ svg {
   border: 1px solid var(--accent);
   font-weight: 650;
   border-radius: 7px;
-  box-shadow: 0 1px 2px rgb(var(--scrim-rgb) / 0.13);
+  box-shadow: var(--shadow-1);
   white-space: nowrap;
 }
 .primary.small {
@@ -284,7 +329,7 @@ svg {
   background: var(--success-bg);
 }
 .working i {
-  animation: pulse 1.5s infinite;
+  animation: pulse var(--duration-pulse) infinite;
 }
 .saved {
   margin-left: auto;
@@ -431,6 +476,11 @@ svg {
   padding: 15px 3px 13px;
   gap: 6px;
   border-bottom: 2px solid transparent;
+}
+/* #67 shadcn-style tabs: inactive tabs lift on hover, active keeps the rail. */
+.inspector-tabs button:not(.active):hover {
+  color: var(--foreground-strong);
+  background: var(--hover);
 }
 .inspector-tabs button.active {
   color: var(--accent);
@@ -768,7 +818,7 @@ svg {
 .progress > div {
   height: 100%;
   background: var(--accent);
-  transition: width 0.3s;
+  transition: width var(--duration-slow) var(--ease-standard);
 }
 .job-meta {
   display: flex;
@@ -920,7 +970,7 @@ svg {
   padding: 7px 14px;
   font-size: 13px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-2);
 }
 .jump-latest:hover {
   background: var(--elevated-3);
@@ -996,6 +1046,13 @@ svg {
   background: var(--elevated);
   gap: 6px;
 }
+.starter-grid button:hover {
+  background: var(--elevated-2);
+  border-color: var(--elevated-border);
+}
+.starter-grid button:active {
+  background: var(--elevated-3);
+}
 .starter-grid button > svg:first-child {
   color: var(--foreground);
   margin-bottom: 13px;
@@ -1022,7 +1079,7 @@ svg {
   background: var(--elevated);
   border: 1px solid var(--line);
   border-radius: 11px;
-  box-shadow: 0 6px 30px rgb(var(--scrim-rgb) / 0.13);
+  box-shadow: var(--shadow-raised);
 }
 .composer textarea {
   width: 100%;
@@ -1242,6 +1299,22 @@ svg {
   padding: 10px 12px;
   cursor: pointer;
 }
+/* #67 chatcn.dev affordances: tool-call chrome gets the same hover feedback
+   as every other interactive surface, and the disclosure chevron rotates on
+   open so collapsed/expanded state is visible without a logic change. */
+.tool-call summary:hover,
+.tool-result summary:hover {
+  background: var(--hover);
+}
+.tool-call summary:after,
+.tool-result summary:after,
+.thinking summary:after {
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+.tool-call[open] summary:after,
+.tool-result[open] summary:after {
+  transform: rotate(180deg);
+}
 .tool-call summary:after,
 .tool-result summary:after {
   content: "⌄";
@@ -1338,13 +1411,13 @@ svg {
   width: 5px;
   background: var(--accent);
   border-radius: 50%;
-  animation: pulse 1.2s infinite;
+  animation: pulse var(--duration-pulse-fast) infinite;
 }
 .typing i:nth-child(2) {
-  animation-delay: 0.2s;
+  animation-delay: var(--duration-stagger);
 }
 .typing i:nth-child(3) {
-  animation-delay: 0.4s;
+  animation-delay: var(--duration-stagger-2);
 }
 .live-tool {
   border: 1px solid var(--line);
@@ -1575,7 +1648,7 @@ svg {
   height: 100%;
   background: var(--surface);
   border-right: 1px solid var(--line);
-  box-shadow: 20px 0 70px rgb(var(--scrim-rgb) / 0.27);
+  box-shadow: var(--shadow-drawer-right);
   display: flex;
   flex-direction: column;
   padding: 24px 18px;
@@ -1853,7 +1926,7 @@ textarea.app-state-json {
 }
 .toast-enter-active,
 .toast-leave-active {
-  transition: opacity 0.2s;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 .toast-enter-from,
 .toast-leave-to {

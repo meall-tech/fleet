@@ -922,7 +922,7 @@ function keydown(e: KeyboardEvent) {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 18px 60px rgb(var(--scrim-rgb) / 0.6);
+  box-shadow: var(--shadow-3);
 }
 .management-header {
   display: flex;
