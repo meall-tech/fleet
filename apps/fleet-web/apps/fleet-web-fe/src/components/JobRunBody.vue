@@ -140,16 +140,16 @@ const spawnedAgents = computed(() => {
 
   <nav v-if="spawnedAgents.length" class="job-spawned" aria-label="Agents spawned by this job">
     <span class="job-spawned-label"><Bot :size="15" />Spawned agents</span>
-    <button
+    <FleetButton variant="icon" icon-only
       v-for="agent in spawnedAgents"
       :key="agent.conversationId"
-      type="button"
       class="job-spawned-agent"
+      :aria-label="`Open the conversation of agent #${agent.conversationId} (${agent.label})`"
       :title="`Open the conversation of agent #${agent.conversationId} (${agent.label})`"
       @click="openAgent(agent.conversationId)"
     >
-      <Bot :size="14" /><code>#{{ agent.conversationId }}</code><span>{{ agent.label }}</span>
-    </button>
+      <span aria-hidden="true" class="job-spawned-inner"><Bot :size="14" /><code>#{{ agent.conversationId }}</code><span>{{ agent.label }}</span></span>
+    </FleetButton>
   </nav>
 
   <footer class="job-run-foot">
