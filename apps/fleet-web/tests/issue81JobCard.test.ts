@@ -231,7 +231,11 @@ test('the parameter table and modal styling use design tokens only', () => {
  const block = jobsCss.slice(jobsCss.indexOf('/* Parameters:'), jobsCss.indexOf('.job-run-zoom-row {'));
  const overlayCss = jobsCss.slice(jobsCss.indexOf('.job-details-overlay'), jobsCss.indexOf('.job-details-head'));
  assert.ok(overlayCss.includes('position: fixed'), 'the details view overlays in place, not a dialog');
- assert.ok(!overlayCss.includes('backdrop-filter'), 'no modal backdrop: it replaces the conversation');
+ assert.ok(overlayCss.includes('backdrop-filter'), 'translucent blurred scrim, not an opaque cover');
+ assert.ok(/background:\s*rgb\(var\(--scrim-rgb\) \/ [0-9.]+\)/.test(overlayCss), 'background is translucent, not solid');
+ const styleCss = readFileSync(new URL('../apps/fleet-web-fe/src/style.css', import.meta.url), 'utf8');
+ const chatScroll = styleCss.match(/\.chat-scroll \{[^}]*\}/) ?? [''];
+ assert.match(chatScroll[0], /clip-path:\s*inset\(0\)/, 'the overlay is clipped to the conversation box, header stays visible');
  assert.ok(/\.job-param-value\.is-full \{[^}]*white-space:\s*pre-wrap/.test(jobsCss), 'long parameter values wrap, never horizontal-scroll');
  assert.ok(block.includes('.job-params'));
  for (const match of block.matchAll(/#[0-9a-f]{3,8}\b/gi)) assert.ok(false, `raw color outside tokens: ${match[0]}`);

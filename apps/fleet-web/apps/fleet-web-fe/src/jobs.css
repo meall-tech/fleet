@@ -158,8 +158,11 @@
 .job-param-value.is-full {
   white-space: pre-wrap;
 }
-/* In-place overlay (#81 operator round): covers the conversation view instead of
-   a modal dialog. The conversation stays mounted behind it and returns on close. */
+/* In-place overlay (#81 operator round): covers the conversation area instead of
+   a modal dialog. The conversation stays mounted behind it and returns on close.
+   .chat-scroll applies clip-path: inset(0), which confines this fixed overlay to
+   the conversation box only — the header above it stays visible. The background
+   is a translucent scrim with blur so the conversation shows through softly. */
 .job-details-overlay {
   position: fixed;
   inset: 0;
@@ -169,7 +172,8 @@
   align-items: flex-start;
   overflow-y: auto;
   padding: 28px 14px;
-  background: var(--background);
+  background: rgb(var(--scrim-rgb) / 0.55);
+  backdrop-filter: blur(6px);
 }
 .job-details {
   display: flex;

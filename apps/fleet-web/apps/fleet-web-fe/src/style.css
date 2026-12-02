@@ -920,6 +920,9 @@ svg {
   flex: 1;
   min-width: 0;
   overflow: auto;
+  /* Confine fixed-position descendants (the job-details overlay) to the
+     conversation box: the header above stays visible when details are open. */
+  clip-path: inset(0);
   padding: 32px clamp(24px, 5vw, 88px) 20px;
   scrollbar-width: thin;
   scrollbar-color: inherit;
