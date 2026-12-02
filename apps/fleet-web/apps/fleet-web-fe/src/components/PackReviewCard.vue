@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FleetButton from "../design/Button.vue";
+import Badge from "../design/Badge.vue";
 import { ref, shallowRef, watch } from "vue";
 import type { PackProposal } from "@sdk/pack-workflow";
 import { decidePackProposal, getPackProposal } from "../client/packReviews";
@@ -88,7 +89,7 @@ async function decide(approved: boolean) {
 
 <template>
   <section class="pack-review-card" :data-proposal-id="proposalId" :aria-busy="loading || deciding" :aria-label="`Pack ${proposal?.replaces ? 'update' : 'installation'} review ${proposalId}`">
-    <header><strong>Pack {{ proposal?.replaces ? 'update' : 'installation' }} review</strong><span v-if="proposal" class="ext-status" role="status">{{ proposal.status }}</span></header>
+    <header><strong>Pack {{ proposal?.replaces ? 'update' : 'installation' }} review</strong><Badge v-if="proposal" tone="accent" role="status">{{ proposal.status }}</Badge></header>
     <p v-if="!proposal && loading" role="status">Loading authoritative proposal…</p>
     <template v-if="proposal">
       <h3>{{ proposal.manifest.title }} <small>v{{ proposal.manifest.version }}</small></h3>

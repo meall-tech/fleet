@@ -33,6 +33,7 @@ const resolveId = (id: string) => {
   if (!id.startsWith('.')) return id;
   if (id.startsWith('../design/') || id.startsWith('./design/'))
     return new URL(id.replace(/^\.\.\//, ''), srcDir).href;
+  if (id === '../design') return new URL('design/index.ts', srcDir).href;
   return id;
 };
  const req = (id:string) => {

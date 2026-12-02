@@ -436,15 +436,17 @@ svg {
   padding: 0 16px;
   background: var(--surface);
 }
+/* Inspector tab rail restyled onto the Tabs primitive language (#70 item 4):
+   token-driven accent-active pill styling instead of bespoke rules. */
 .inspector-tabs button {
-  color: var(--foreground);
+  color: var(--muted-foreground);
   font-size: 16px;
   flex: 1;
   padding: 15px 3px 13px;
   gap: 6px;
   border-bottom: 2px solid transparent;
+  background: transparent;
 }
-/* #67 shadcn-style tabs: inactive tabs lift on hover, active keeps the rail. */
 .inspector-tabs button:not(.active):hover {
   color: var(--foreground-strong);
   background: var(--hover);
@@ -452,6 +454,11 @@ svg {
 .inspector-tabs button.active {
   color: var(--accent);
   border-bottom-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.08);
+}
+.inspector-tabs button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--ring-offset);
 }
 .count {
   font-size: 16px;

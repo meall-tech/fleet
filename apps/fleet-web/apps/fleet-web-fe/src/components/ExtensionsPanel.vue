@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FleetButton from "../design/Button.vue";
+import Badge from "../design/Badge.vue";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { Puzzle } from "@lucide/vue";
 import type { AgentExtensions, HarnessExtensionInfo } from "@sdk/api";
@@ -173,7 +174,7 @@ async function setCorePack(id: string, active: boolean) {
             <FleetButton variant="secondary" v-else-if="packState(pack.id) && members(pack.id).length" class="switch" role="checkbox" :class="{ on: packSelected(pack), partial: packPartial(pack) }" :aria-checked="packPartial(pack) ? 'mixed' : packActive(pack)" :aria-label="`${packSelected(pack) ? 'Disable' : 'Enable'} ${pack.title}`" :disabled="unavailable(`pack:${pack.id}`)" @click="setPack(pack.id, !packSelected(pack))"><span /></FleetButton>
           </header>
           <div class="ext-badges">
-            <span class="ext-badge">{{ pack.activation === 'core' ? 'Device-wide' : 'Per agent' }}</span>
+            <Badge tone="accent">{{ pack.activation === 'core' ? 'Device-wide' : 'Per agent' }}</Badge>
             <span class="ext-status" :class="{ partial: packPartial(pack) }">{{ packStatus(pack) }}</span>
             <span v-if="pack.builtIn" class="hint">Built in</span>
           </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FleetButton from "../design/Button.vue";
+import Badge from "../design/Badge.vue";
 import { computed, ref } from "vue";
 import {
   Clock3,
@@ -71,7 +72,7 @@ const outcomes = computed(() =>
   <div class="tasks-panel">
     <div class="panel-heading">
       <h2>Tasks</h2>
-      <span class="tag">{{ tasks.length }} active</span>
+      <Badge tone="accent">{{ tasks.length }} active</Badge>
     </div>
     <p v-if="error" class="message-error" role="alert">{{ error }}</p>
 
@@ -87,8 +88,8 @@ const outcomes = computed(() =>
         <div class="job-def-head">
           <Workflow :size="18" />
           <strong>{{ def.title }}</strong>
-          <span v-if="def.approval" class="tag">needs approval</span>
-          <span class="tag">~{{ def.seconds }}s</span>
+          <Badge v-if="def.approval" tone="warn">needs approval</Badge>
+          <Badge>~{{ def.seconds }}s</Badge>
         </div>
         <p>{{ def.summary }}</p>
         <ol class="job-chain" :aria-label="`${def.title} phases`">
