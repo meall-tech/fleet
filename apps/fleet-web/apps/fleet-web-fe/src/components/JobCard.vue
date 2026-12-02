@@ -3,7 +3,7 @@
 // phases as a stepper and every step each phase took, plus a zoom-to-details modal with the same
 // run body and every parameter untruncated. Shared with the modal via JobRunBody / JobParamsTable.
 import FleetButton from "../design/Button.vue";
-import { computed, nextTick, ref } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { Braces, Repeat, Workflow, X, ZoomIn } from "@lucide/vue";
 import type { JobRun } from "@sdk/jobs";
 import { jobDef, now, seconds } from "../client/jobs";
@@ -22,22 +22,28 @@ const statusText: Record<JobRun["status"], string> = {
   declined: "Declined",
 };
 
-// Zoom-to-details: a native <dialog> on the established ModelPicker pattern — cancel/Esc, the close
-// button and click-outside all dismiss it.
+// Zoom-to-details: an in-place overlay that covers the conversation view (not a modal
+// dialog). Esc and the "Hide details" button return to the conversation.
 const zoomed = ref(false);
-const dialog = ref<HTMLDialogElement>();
 function openDetails() {
-  // Mount the dialog fresh (no :open attribute — that would make the element "open" before
-  // showModal, so showModal would throw InvalidStateError and Esc-cancel would never fire).
   zoomed.value = true;
-  nextTick().then(() => {
-    const el = dialog.value;
-    if (el && !el.open) el.showModal?.();
-  });
 }
 function closeDetails() {
   zoomed.value = false;
 }
+function onDetailsKey(e: KeyboardEvent) {
+  if (e.key === "Escape") closeDetails();
+}
+watch(zoomed, (open) => {
+  const w = typeof window === "undefined" ? undefined : window;
+  if (!w) return;
+  if (open) w.addEventListener("keydown", onDetailsKey);
+  else w.removeEventListener("keydown", onDetailsKey);
+});
+onUnmounted(() => {
+  const w = typeof window === "undefined" ? undefined : window;
+  w?.removeEventListener("keydown", onDetailsKey);
+});
 </script>
 
 <template>
@@ -76,14 +82,13 @@ function closeDetails() {
       </FleetButton>
     </div>
 
-    <dialog
+    <div
       v-if="zoomed"
-      ref="dialog"
+      class="job-details-overlay"
+      data-job-details-overlay
+      role="dialog"
+      aria-modal="true"
       aria-label="Job run details"
-      class="job-details-dialog"
-      data-job-details-dialog
-      @cancel.prevent="closeDetails"
-      @click.self="closeDetails"
     >
       <section class="job-details" data-job-details>
         <header class="job-details-head">
@@ -91,13 +96,13 @@ function closeDetails() {
             <span class="job-run-eyebrow"><Braces :size="15" />RUN DETAILS</span>
             <h3>{{ run.title }} — task #{{ run.id }}</h3>
           </div>
-          <FleetButton variant="icon" icon-only aria-label="Close job details" data-job-details-close @click="closeDetails">
-            <X :size="18" />
+          <FleetButton variant="secondary" size="sm" data-job-details-close aria-label="Hide job run details" @click="closeDetails">
+            <X :size="16" />Hide details
           </FleetButton>
         </header>
         <JobParamsTable :run="run" :truncate="false" />
         <JobRunBody :run="run" />
       </section>
-    </dialog>
+    </div>
   </article>
 </template>
