@@ -58,9 +58,14 @@ import {
   toggleTree,
   toggleInspector,
 } from "./client/store";
+import { appIconUrl, ensureIconReactivity } from "./design/appIcon";
 
-const themeMode = ref<ThemeMode>(initTheme().mode);
+initTheme();
+const themeMode = ref<ThemeMode>(getThemeMode());
 const themeColor = ref<ColorTheme>(getColorTheme());
+// #70 item 1: per-theme app icon, reactive to the color theme.
+ensureIconReactivity();
+const brandIcon = appIconUrl;
 const themeMenu = ref(false);
 function pickThemeMode(next: ThemeMode) {
   setThemeMode(next);
@@ -221,7 +226,7 @@ onBeforeUnmount(() => {
           @click="ui.drawer = !ui.drawer"
         >
           <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></button
-        ><img class="brandmark" src="/icons/fleet-network.svg" alt="Fleet network of agents" /><strong
+        ><img class="brandmark" :src="brandIcon" alt="Fleet network of agents" /><strong
           >MeAll Fleet</strong
         >
         <div class="creation-menu-wrap">
@@ -308,7 +313,7 @@ onBeforeUnmount(() => {
       </template>
       <OfflinePanel v-else-if="selected && device" :device="device" />
       <section v-else class="welcome">
-        <img class="welcome-symbol" src="/icons/fleet-network.svg" alt="Fleet network of agents" />
+        <img class="welcome-symbol" :src="brandIcon" alt="Fleet network of agents" />
         <span class="eyebrow">MEALL FLEET NETWORK</span>
         <h1>Close the tab.<br />The work continues.</h1>
         <p>Agents run on your devices. This page is only a window into them.</p>

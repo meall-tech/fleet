@@ -14,6 +14,17 @@ const COLOR_KEY = "fleet:theme-color";
 const DEFAULT_MODE: ThemeMode = "system";
 const DEFAULT_COLOR: ColorTheme = "green";
 
+export type ThemeListener = (state: { mode: ThemeMode; color: ColorTheme }) => void;
+const listeners = new Set<ThemeListener>();
+
+/** Subscribe to every applied theme change; returns an unsubscribe function. */
+export function onThemeChange(listener: ThemeListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 const systemDark = () =>
   typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
 
@@ -33,6 +44,13 @@ function apply() {
   root.dataset.themeMode = mode === "system" ? (systemDark() ? "dark" : "light") : mode;
   root.dataset.theme = color;
   root.style.colorScheme = root.dataset.themeMode;
+  for (const listener of listeners) {
+    try {
+      listener({ mode, color });
+    } catch {
+      /* a broken listener must not break the theme engine */
+    }
+  }
 }
 
 export function setThemeMode(next: ThemeMode) {
