@@ -11,7 +11,10 @@ import JobCard from "./JobCard.vue";
 import ArtifactCard from "./ArtifactCard.vue";
 import PackReviewCard from "./PackReviewCard.vue";
 import { shellTokens, parseJson, jsonTokens } from "../client/jsonPresentation";
+import { parseFleetNotice, type FleetNotice } from "../client/toolOutput";
 import ImageBlocks from "./ImageBlocks.vue";
+import ToolOutputView from "./ToolOutputView.vue";
+import FleetNoticeCard from "./FleetNoticeCard.vue";
 
 const answer = computed(() =>
   props.item.kind === "assistant" && !props.item.streaming
@@ -33,6 +36,18 @@ const proposalId = computed(() => {
 
 const props = defineProps<{ item: TranscriptItem }>();
 const emit = defineEmits<{ fork: [entryId: number] }>();
+// Fleet system notices (completion follow-ups / job results) arrive as plain
+// message text; render them as an in-conversation card instead of agent chat.
+const systemNotice = (text: string): FleetNotice | null =>
+  // Completion follow-ups / job results also arrive queued as user-kind turns
+  // (rendered "YOU"), never written by the human operator.
+  props.item.kind === "assistant" || props.item.kind === "user" ? parseFleetNotice(text) : null;
+// Assistant-kind items carry text blocks, not a single text field.
+const assistantNotice = computed(() =>
+  props.item.kind === "assistant" && !props.item.streaming
+    ? parseFleetNotice(props.item.blocks.find((b) => b.type === "text")?.text ?? "")
+    : null,
+);
 const anchoredJob = computed(() => {
   const item = props.item;
   if (item.kind !== "event" || item.entryKind !== "demo.job") return;
@@ -119,13 +134,14 @@ const entryClass = (item: TranscriptItem) =>
 <template>
   <article class="entry" :class="entryClass(item)">
     <template v-if="item.kind === 'user'"
-      ><div class="message-label">YOU <span>#{{ item.id }}</span></div>
-      <div class="user-message">{{ item.text }}</div>
+      ><div class="message-label">{{ systemNotice(item.text) ? 'SYSTEM' : 'YOU' }} <span>#{{ item.id }}</span></div>
+      <FleetNoticeCard v-if="systemNotice(item.text)" :notice="systemNotice(item.text)!" />
+      <div v-else class="user-message">{{ item.text }}</div>
       <ImageBlocks :images="item.images" label="User image"
     /></template>
     <template v-else-if="item.kind === 'assistant'"
       ><div class="message-label">
-        AGENT
+        {{ assistantNotice ? 'SYSTEM' : 'AGENT' }}
         <span v-if="item.streaming" class="streaming">Working</span
         ><span v-else>#{{ item.id }}</span
         ><button type="button"
@@ -139,8 +155,12 @@ const entryClass = (item: TranscriptItem) =>
         </button>
       </div>
       <JsonView v-if="pureAnswer" :text="answer" /><template v-for="(b, j) in item.blocks" :key="j"
-        ><div
-          v-if="b.type === 'text' && !pureAnswer"
+        ><FleetNoticeCard
+          v-if="b.type === 'text' && !pureAnswer && systemNotice(b.text)"
+          :notice="systemNotice(b.text)!"
+        />
+        <div
+          v-else-if="b.type === 'text' && !pureAnswer"
           class="markdown"
           v-html="markdown(b.text, artifactContext)" />
         <details v-else-if="b.type === 'thinking'" class="thinking">
@@ -187,11 +207,11 @@ const entryClass = (item: TranscriptItem) =>
                 <GitFork :size="18" aria-hidden="true" />
               </button>
             </div>
-            <JsonView :text="b.call.result ?? ''" />
+            <ToolOutputView :text="b.call.result ?? ''" variant="json" />
           </template>
           <template v-else-if="b.call.output">
             <div class="tool-section-label">Live output</div>
-            <pre>{{ b.call.output }}</pre>
+            <ToolOutputView :text="b.call.output" variant="plain" />
           </template>
           <div v-if="b.call.parentCallId" class="tool-section-label">
             Nested call · parent {{ b.call.parentCallId }}
@@ -238,7 +258,7 @@ const entryClass = (item: TranscriptItem) =>
             <GitFork :size="18" aria-hidden="true" />
           </button>
         </summary>
-        <JsonView :text="item.text ?? ''" />
+        <ToolOutputView :text="item.text ?? ''" variant="json" />
       </details>
       <ImageBlocks :images="item.images" :label="`${item.name} result image`"
     /></template>
@@ -254,7 +274,7 @@ const entryClass = (item: TranscriptItem) =>
       <div v-if="item.call.parentCallId" class="tool-section-label">
         Nested call · parent {{ item.call.parentCallId }}
       </div>
-      <pre v-if="item.call.output">{{ item.call.output }}</pre>
+      <ToolOutputView v-if="item.call.output" :text="item.call.output" variant="plain" />
       <template v-if="item.call.details !== undefined">
         <div class="tool-section-label">Details</div>
         <JsonView :text="json(item.call.details) ?? ''" />
