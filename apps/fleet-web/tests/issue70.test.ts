@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parse, compileScript } from '@vue/compiler-sfc';
 import ts from 'typescript';
 import * as Vue from 'vue';
+import { fitComposer } from '../apps/fleet-web-fe/src/components/composerFit';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const fe = new URL('../apps/fleet-web-fe/', import.meta.url);
@@ -194,13 +195,38 @@ test('#70.3: primitives render their props/slots/aria contracts (mounted, non-br
 /* -------------------------------------- 5. composer visibility + model dropdown */
 test('#70.5: composer controls remain available with progressive width fallback', () => {
  const view = read('src/components/AgentView.vue');
- const css = read('src/style.css');
- for (const width of [640, 480, 320]) assert.ok(css.includes(`@container (max-width: ${width}px)`));
+ const composer = read('src/components/Composer.vue');
+ assert.match(composer, /import \{ fitComposer \} from "\.\/composerFit"/, 'production content-aware fitter wired into composer');
+ assert.match(composer, /new ResizeObserver\(fit\)/, 'available-width changes trigger fitting');
+ assert.match(composer, /new MutationObserver/, 'slot and label changes trigger fitting');
+ assert.match(composer, /fitObserver\.disconnect\(\)/, 'replaced slot roots release old observations');
+ assert.match(composer, /ref="toolbar" class="composer-toolbar"/, 'fitter measures the actual toolbar');
  assert.match(view, /class="mini-usage"/, 'mini-usage block present');
  assert.doesNotMatch(view, /v-if="!\(inspectorExpanded && ui\.tab === 'session'\)"/, 'the hiding gate is gone');
  assert.match(view, /composer-context-shortcut/, 'context shortcut rendered');
  assert.match(view, /<ModelDropdown \/>/, 'inline model dropdown rendered');
  assert.doesNotMatch(view, /composer-model-shortcut/, 'old dialog-opening shortcut replaced');
+});
+
+test('#70.5: actual fitting preserves controls that fit and restores them on growth', () => {
+ const selectors = ['.context-info', '#composer-context-shortcut', '.model-select'];
+ const controls = [60, 40, 100].map(width => ({ width, style: {
+  display: '', removeProperty() { this.display = ''; },
+ } }));
+ const toolbar = {
+  clientWidth: 250,
+  get scrollWidth() { return Math.max(this.clientWidth, 100 + controls.reduce((sum, c) => sum + (c.style.display === 'none' ? 0 : c.width), 0)); },
+  querySelector(selector: string) { return controls[selectors.indexOf(selector)]; },
+ };
+ const hidden = () => controls.map(c => c.style.display === 'none');
+ fitComposer(toolbar as unknown as HTMLElement);
+ assert.deepEqual(hidden(), [true, false, false]);
+ toolbar.clientWidth = 199;
+ fitComposer(toolbar as unknown as HTMLElement);
+ assert.deepEqual(hidden(), [true, true, true]);
+ toolbar.clientWidth = 300;
+ fitComposer(toolbar as unknown as HTMLElement);
+ assert.deepEqual(hidden(), [false, false, false]);
 });
 
 test('#70.5: model dropdown mirrors the queue-mode select and lists the model picker data', async () => {
