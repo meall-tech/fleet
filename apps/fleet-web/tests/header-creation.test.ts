@@ -102,3 +102,27 @@ test("at ≤760px top-actions precedes the creation button, pushing + to the far
     "mobile keeps margin-left:auto so the ordered group hugs the right edge",
   );
 });
+
+test("creation menu anchors to the wrap's right edge at 481–760px so it stays in the viewport gutters (#90)", () => {
+  const mobile = readFileSync(
+    new URL("../apps/fleet-web-fe/src/mobile.css", import.meta.url),
+    "utf8",
+  );
+  const css = readFileSync(
+    new URL("../apps/fleet-web-fe/src/network.css", import.meta.url),
+    "utf8",
+  );
+  // The wrap sits at the far right at ≤760px; the absolute menu must open leftward.
+  assert.match(
+    mobile,
+    /@media \(\(min-width:481px\) and \(max-width:760px\)\) \{\.creation-menu \{right:0;left:auto\}\}/,
+    "at 481–760px the menu flips to right:0 within the ≤760px block",
+  );
+  // The ≤480px fixed fallback must remain the sole positioning rule there.
+  assert.match(css, /@media \(max-width: 480px\) \{ \.creation-menu \{ position: fixed; top: 60px; left: 12px; right: 12px; width: auto; \} \}/);
+  assert.doesNotMatch(
+    mobile.replace(/@media \(\(min-width:481px\) and \(max-width:760px\)\)\s*\{[^}]*\}/g, ""),
+    /\.creation-menu \{right:0;left:auto\}/,
+    "no unscoped right:0 rule may override the ≤480px fixed fallback in mobile.css",
+  );
+});

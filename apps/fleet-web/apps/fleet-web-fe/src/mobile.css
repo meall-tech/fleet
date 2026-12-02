@@ -336,6 +336,7 @@ img[src$="openai.png"] {padding-block:1.5px 1.5px}
 .top-actions {margin-left:auto;gap:4px}
 .top-actions {order:1}
 .creation-menu-wrap {order:2}
+@media ((min-width:481px) and (max-width:760px)) {.creation-menu {right:0;left:auto}}
 .draft-field #message-editor {padding-block:5px 5px}
 .composer-toolbar,.mini-usage {gap:2px}
 .mini-usage {margin-right:auto}
