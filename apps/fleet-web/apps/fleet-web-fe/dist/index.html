@@ -4,45 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f4f7f5" />
-    <!-- Green default for no-JS; the boot script below rewrites it pre-paint (#89). -->
+    <!-- Green default for no-JS/first paint; design/appIcon.ts swaps it at runtime. -->
     <link rel="icon" type="image/svg+xml" href="/icons/fleet-network.svg" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Fleet" />
-    <script>
-      // Pre-paint theme boot (#89): rewrites the favicon and theme-color meta before
-      // the first paint so an installed app never flashes the green default or the
-      // wrong dark-mode chrome. The maps mirror src/design/appIcon.ts
-      // (APP_ICON_FILES / THEME_COLORS, the single source of truth); tests/pwa-boot.test.ts
-      // evaluates this inline script against appIcon.ts for every theme/mode pair to
-      // guard against drift.
-      (function () {
-        try {
-          var themes = "green,amber,violet,blue,cyan,teal,rose,pink,orange,indigo,slate,red".split(",");
-          var dark = matchMedia("(prefers-color-scheme: dark)").matches;
-          var mode = localStorage.getItem("fleet:theme-mode");
-          mode = mode === "light" || mode === "dark" ? mode : dark ? "dark" : "light";
-          var color = localStorage.getItem("fleet:theme-color");
-          if (themes.indexOf(color) < 0) color = "green";
-          dark = mode === "dark";
-          var chrome =
-            color === "amber" ? (dark ? "#171208" : "#fdf6ec")
-            : color === "violet" ? (dark ? "#131021" : "#f7f5fd")
-            : dark ? "#101613" : "#f4f7f5";
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.content = chrome;
-          var link = document.querySelector('link[rel="icon"]');
-          if (link) link.href = "/icons/fleet-network-" + color + ".svg";
-        } catch (e) {
-          /* private storage: the green no-JS defaults stay in place */
-        }
-      })();
-    </script>
     <title>MeAll Fleet | Network</title>
-    <script type="module" crossorigin src="/assets/index-_hiJxHmg.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-B2YUTZpd.css">
+    <script type="module" crossorigin src="/assets/index-CrSjKCJm.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DiVhTFbL.css">
   </head>
   <body>
     <div id="app"></div>

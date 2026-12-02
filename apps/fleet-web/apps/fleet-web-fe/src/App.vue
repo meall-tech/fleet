@@ -278,12 +278,12 @@ onBeforeUnmount(() => {
         <img class="brandmark" :src="brandIcon" alt="Fleet network of agents" /><strong
           >MeAll Fleet</strong
         >
-        <div class="creation-menu-wrap">
-          <FleetButton variant="icon" icon-only ref="creationTrigger" class="creation-trigger" aria-controls="header-creation-actions" aria-label="Create new session or agent" :aria-expanded="creationMenu" @click="creationMenu = !creationMenu"><Plus :size="20" /></FleetButton>
-          <div v-if="creationMenu" id="header-creation-actions" class="creation-menu" role="group" aria-label="Create">
-            <FleetButton variant="secondary" @click="closeCreationMenu(); openNewSession()"><strong>New Session</strong><small>Start a separate conversation space.</small></FleetButton>
-            <FleetButton variant="secondary" :disabled="!selected || !online || creatingAgent" @click="closeCreationMenu(); newAgent()"><strong>New Agent</strong><small>Create an agent in the selected session.</small></FleetButton>
-          </div>
+      </div>
+      <div class="creation-menu-wrap">
+        <FleetButton variant="icon" icon-only ref="creationTrigger" class="creation-trigger" aria-controls="header-creation-actions" aria-label="Create new session or agent" :aria-expanded="creationMenu" @click="creationMenu = !creationMenu"><Plus :size="20" /></FleetButton>
+        <div v-if="creationMenu" id="header-creation-actions" class="creation-menu" role="group" aria-label="Create">
+          <FleetButton variant="secondary" @click="closeCreationMenu(); openNewSession()"><strong>New Session</strong><small>Start a separate conversation space.</small></FleetButton>
+          <FleetButton variant="secondary" :disabled="!selected || !online || creatingAgent" @click="closeCreationMenu(); newAgent()"><strong>New Agent</strong><small>Create an agent in the selected session.</small></FleetButton>
         </div>
       </div>
       <div class="top-actions">
