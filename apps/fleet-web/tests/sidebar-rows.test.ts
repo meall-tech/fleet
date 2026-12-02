@@ -91,3 +91,10 @@ test('archived runs and all their task-owned workers, including siblings, leave 
  assert.deepEqual(after.map(r=>r.key),['a1','a4',runKey('a1',20),'a3']);
  assert.ok(!after.some(r=>['a2','a6',runKey('a1',10)].includes(r.key)));
 });
+
+test("session tree rows never surface an archived-count badge", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync("apps/fleet-web-fe/src/components/TreeRow.vue", "utf8");
+  assert.doesNotMatch(source, /archivedN|archivedCount/, "archived counts are not shown in the network tree");
+  assert.doesNotMatch(source, /⌫/, "no archived-count marker glyph in tree rows");
+});

@@ -309,8 +309,12 @@
 .tree-row .meta.err {
   color: var(--danger-soft);
 }
+/* Actions are always absolute (out of flow, vertically centered) so the working
+   dot and background count own the right-edge auto margin and sit flush right at
+   rest; on hover they replace the hidden indicators without any layout shift. */
 .tree-row .acts {
-  display:inline-flex; flex:none; margin-left:auto; gap:2px;
+  display:inline-flex; flex:none; gap:2px;
+  position:absolute; right:6px; top:50%; transform:translateY(-50%);
   opacity:0; pointer-events:none;
 }
 .tree-row:is(:hover, :focus-within, .focus) .acts { opacity:1; pointer-events:auto; }
