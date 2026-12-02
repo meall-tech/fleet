@@ -458,7 +458,7 @@
   color: var(--muted);
   margin-bottom: 8px;
 }
-.chat-header-actions .secondary.active {
+.chat-header-actions .fleet-btn--secondary.active {
   border-color: var(--accent);
 }
 .history-divider {

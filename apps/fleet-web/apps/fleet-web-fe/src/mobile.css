@@ -19,7 +19,7 @@ small {font-size:12px}
 .brand strong {font-size:12px;letter-spacing:-0.25px}
 .brandmark {margin-left:1.5px}
 .brand-separator {margin:0 1px}
-/* legacy .icon-button/.primary/.secondary overrides absorbed by FleetButton variants (#70) */
+/* legacy .fleet-btn--icon/.fleet-btn--primary/.secondary overrides absorbed by FleetButton variants (#70) */
 .fleet-btn--icon, .fleet-btn--icon-only {padding:2px}
 .fleet-btn--primary {padding:6px 9px}
 
@@ -63,7 +63,7 @@ small {font-size:12px}
 .hint {font-size:12px;margin:4px 0 9px}
 .field-label {font-size:12px;letter-spacing:0.5px;margin-bottom:4px}
 .inline-input input {padding:5px;font-size:12px}
-.inline-input .icon-button {margin-right:2px}
+.inline-input .fleet-btn--icon {margin-right:2px}
 .counter-card {padding:8.5px 7.5px;margin:8px 0}
 .app-state-json {margin:8px 0 12px;padding:8px;font-size:12px}
 .state-field:not(.state-root) {padding:6px;margin:5px 0}
@@ -105,7 +105,7 @@ small {font-size:12px}
 .approval button {font-size:12px;padding:3px 5px}
 .fleet-btn--ghost {font-size:12px;margin-top:6px;padding:0}
 .inspector-footer {gap:4px;padding:0 11px;font-size:12px}
-.inspector-footer .icon-button {margin-left:auto}
+.inspector-footer .fleet-btn--icon {margin-left:auto}
 .chat-header {padding:0 12.5px}
 .conversation-select {gap:4.5px}
 .conversation-select select {font-size:12px;padding:4px 1.5px}
@@ -542,13 +542,13 @@ img[src$="openai.png"] {padding:1.5px}
 .chat-scroll table { display:block; }
 .chat-scroll img, .chat-scroll video { max-width:100%; height:auto; }
 .composer textarea { font-size:16px; min-width:0; }
-.icon-button, .tree-toggle, .inspector-toggle { min-width:32px; min-height:32px; }
+.fleet-btn--icon, .fleet-btn--icon-only, .tree-toggle, .inspector-toggle { min-width:32px; min-height:32px; }
 }
 
 /* Phone follow-up: shrink fixed heights as well as spacing. Usage/model row unchanged. */
 @media (max-width: 760px) {
   .chat-header { min-height: 30px; padding: 2px 5px; gap: 2px; }
-  .chat-header-actions .secondary, .chat-header-actions .icon-button { min-height: 24px; height: 24px; }
+  .chat-header-actions .secondary, .chat-header-actions .fleet-btn--icon { min-height: 24px; height: 24px; }
   .chat-header .lineage-toolbar, .chat-header .lineage-picker { margin-block: 0; padding-block: 0; }
   .composer-region { padding-top: 4px; padding-bottom: 4px; }
   .draft-field #message-editor { font-size: 12px; line-height: 16px; padding: 5px 28px 5px 6px; }
@@ -579,7 +579,7 @@ img[src$="openai.png"] {padding:1.5px}
 @media (max-width: 760px) {
   /* Forks add a provenance line below the toolbar. Compact its controls too,
      not only the separate action group, while retaining the source text. */
-  .chat-header .lineage-toolbar .icon-button { min-height: 24px; height: 24px; min-width: 24px; }
+  .chat-header .lineage-toolbar .fleet-btn--icon { min-height: 24px; height: 24px; min-width: 24px; }
   .chat-header .lineage-source { font-size: 12px; line-height: 16px; margin: 2px 4px 0; }
 
 }

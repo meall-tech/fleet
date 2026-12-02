@@ -980,8 +980,8 @@ function keydown(e: KeyboardEvent) {
   width: 100%;
   padding: 8px 10px;
 }
-.management-card .primary,
-.management-card .secondary {
+.management-card .fleet-btn--primary,
+.management-card .fleet-btn--secondary {
   justify-self: start;
 }
 .management-actions,
@@ -991,8 +991,8 @@ function keydown(e: KeyboardEvent) {
   align-items: center;
   gap: 8px;
 }
-.management-actions .secondary,
-.management-password .secondary {
+.management-actions .fleet-btn--secondary,
+.management-password .fleet-btn--secondary {
   padding: 7px 10px;
   font-size: 14px;
 }

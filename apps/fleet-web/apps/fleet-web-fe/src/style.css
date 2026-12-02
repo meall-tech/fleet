@@ -530,7 +530,7 @@ svg {
   padding: 10px;
   font-size: 16px;
 }
-.inline-input .icon-button {
+.inline-input .fleet-btn--icon {
   margin-right: 4px;
 }
 .counter-card {
@@ -586,7 +586,7 @@ svg {
   padding: 5px;
   color: var(--secondary);
 }
-.state-field-heading .icon-button {
+.state-field-heading .fleet-btn--icon {
   flex-shrink: 0;
 }
 .state-field textarea,
@@ -649,7 +649,7 @@ svg {
   margin-top: 4px;
   line-height: 1.1;
 }
-.counter-card .secondary {
+.counter-card .fleet-btn--secondary {
   background: var(--elevated-3);
   color: var(--foreground);
   border-color: var(--line);
@@ -829,7 +829,7 @@ svg {
   font-size: 16px;
   color: var(--foreground);
 }
-.inspector-footer .icon-button {
+.inspector-footer .fleet-btn--icon {
   margin-left: auto;
 }
 .chat-panel {
@@ -1634,7 +1634,7 @@ svg {
   color: var(--foreground);
   margin-left: 6px;
 }
-.sessions-drawer > .primary {
+.sessions-drawer > .fleet-btn--primary {
   margin: 0 6px 22px;
 }
 .session-list {
@@ -2155,14 +2155,15 @@ textarea.app-state-json {
   }
 }
 
-/* Accessible red theme: 16px minimum type and high-contrast provider marks. */
-.primary,
+/* High-contrast provision: primary/send controls keep the accent treatment;
+   .fleet-btn--primary is now the fleet-btn--primary variant (#70 button primitive). */
+.fleet-btn--primary,
 .send {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.primary:hover,
+.fleet-btn--primary:hover:not(:disabled),
 .send:hover {
   background: var(--accent-hover);
 }
@@ -2193,7 +2194,8 @@ button:disabled {
   background-color: var(--elevated-3);
   border-color: var(--line);
 }
-.icon-button {
+.fleet-btn--icon,
+.fleet-btn--icon-only {
   width: 36px;
   height: 36px;
   color: var(--foreground);
@@ -2356,7 +2358,7 @@ button:disabled {
     min-height: 68px;
     height: 68px;
   }
-  .top-actions .icon-button {
+  .top-actions .fleet-btn--icon {
     display: none;
   }
   .brand strong {
@@ -2393,7 +2395,7 @@ button:disabled {
   .chat-header-actions {
     gap: 0;
   }
-  .chat-header-actions .icon-button {
+  .chat-header-actions .fleet-btn--icon {
     width: 30px;
   }
   .chat-header {
@@ -2428,7 +2430,7 @@ button:disabled {
   .modal {
     padding: 20px;
   }
-  .top-actions .primary {
+  .top-actions .fleet-btn--primary {
     padding: 8px;
   }
 }
@@ -2817,7 +2819,7 @@ textarea::placeholder {
 .chat-header {
   flex-wrap: wrap;
 }
-.chat-header-actions .secondary {
+.chat-header-actions .fleet-btn--secondary {
   min-height: 38px;
 }
 @media (max-width: 740px) {

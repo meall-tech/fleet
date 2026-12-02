@@ -389,10 +389,10 @@ dd { min-width: 0; margin: 0; font-size: 14px; text-align: right; }
 .docker-description { color: var(--secondary); }
 .docker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .device-overview :deep(button), .action-link { min-height: 42px; }
-.device-overview :deep(button.secondary) { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; color: inherit; background: transparent; }
-.device-overview :deep(button.secondary:disabled) { opacity: .55; }
-.device-overview :deep(button.primary), .action-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 14px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; }
-.device-overview :deep(button.primary:disabled) { opacity: .55; }
+.device-overview :deep(button.fleet-btn--secondary) { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; color: inherit; background: transparent; }
+.device-overview :deep(button.fleet-btn--secondary:disabled) { opacity: .55; }
+.device-overview :deep(button.fleet-btn--primary), .action-link { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 14px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; }
+.device-overview :deep(button.fleet-btn--primary:disabled) { opacity: .55; }
 .password { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
 .password span { color: var(--secondary); }
 .password code { overflow-wrap: anywhere; }
