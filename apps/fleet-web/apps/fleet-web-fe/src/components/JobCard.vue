@@ -27,9 +27,13 @@ const statusText: Record<JobRun["status"], string> = {
 const zoomed = ref(false);
 const dialog = ref<HTMLDialogElement>();
 function openDetails() {
+  // Mount the dialog fresh (no :open attribute — that would make the element "open" before
+  // showModal, so showModal would throw InvalidStateError and Esc-cancel would never fire).
   zoomed.value = true;
-  // Once patched, a real element gets the modal treatment (backdrop, Esc-to-cancel).
-  nextTick().then(() => dialog.value?.showModal?.()).catch(() => undefined);
+  nextTick().then(() => {
+    const el = dialog.value;
+    if (el && !el.open) el.showModal?.();
+  });
 }
 function closeDetails() {
   zoomed.value = false;
@@ -73,11 +77,11 @@ function closeDetails() {
     </div>
 
     <dialog
+      v-if="zoomed"
       ref="dialog"
       aria-label="Job run details"
       class="job-details-dialog"
       data-job-details-dialog
-      :open="zoomed"
       @cancel.prevent="closeDetails"
       @click.self="closeDetails"
     >

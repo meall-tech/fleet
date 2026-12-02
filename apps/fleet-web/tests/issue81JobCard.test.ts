@@ -11,12 +11,24 @@ import * as Vue from 'vue';
 import { inlineParamText, prettyParamText, JOB_PARAM_INLINE_LIMIT } from '../apps/fleet-web-fe/src/client/jobParams.ts';
 const require = createRequire(import.meta.url);
 let focusedHost: any = null;
-function node(type = '', text = ''): any { return Vue.markRaw({ type, text, children: [], props: {}, style: {}, parent: null, focus() { focusedHost = this; } }); }
+// Dialog nodes simulate the real <dialog> state machine: showModal() throws InvalidStateError when
+// the element is already open, exactly like a browser. patchProp mirrors an `open` attribute onto
+// that state so an open-attribute/showModal conflict is caught by the tests.
+let showModalCalls = 0;
+let showModalErrors: unknown[] = [];
+function node(type = '', text = ''): any {
+ const n: any = Vue.markRaw({ type, text, children: [], props: {}, style: {}, parent: null, focus() { focusedHost = this; } });
+ if (type === 'dialog') {
+  n.open = false;
+  n.showModal = () => { showModalCalls++; if (n.open) { const err = new Error('InvalidStateError'); showModalErrors.push(err); throw err; } n.open = true; };
+ }
+ return n;
+}
 const renderer = Vue.createRenderer<any, any>({
  createElement: node, createText: text => node('#text', text), createComment: text => node('#comment', text),
  setText: (n,t) => { n.text=t; }, setElementText: (n,t) => { n.text=t; n.children=[]; },
  parentNode: n => n.parent, nextSibling: n => n.parent?.children[n.parent.children.indexOf(n)+1],
- patchProp: (n,k,_p,v) => { n.props[k]=v; },
+ patchProp: (n,k,_p,v) => { n.props[k]=v; if (n.type === 'dialog' && k === 'open') n.open = Boolean(v); },
  insert(n,p,a) { const old=n.parent; if(old){ const i=old.children.indexOf(n); if(i>=0) old.children.splice(i,1); } n.parent=p; const i=a&&a!==n&&p.children.includes(a)?p.children.indexOf(a):p.children.length; p.children.splice(i,0,n); },
  remove(n) { const old=n.parent; if(old){ const i=old.children.indexOf(n); if(i>=0) old.children.splice(i,1); } n.parent=null; },
 });
@@ -84,12 +96,16 @@ const openDetails = async (root:any) => {
  await flush();
  const dialog = detailsDialog(root);
  assert.ok(dialog);
+ // Same state machine as a real browser: freshly mounted element is closed, then showModal makes
+ // it a real modal. An open-attribute/showModal conflict would have thrown InvalidStateError.
+ assert.equal(dialog.open, true, 'dialog opened via showModal as a true modal (backdrop, Esc-cancel)');
  return { zoom, dialog };
 };
-const closeDetails = async (root:any, dialog:any) => {
- dialog.props.onClick(outsideEvent());
- await flush();
- assert.equal(detailsDialog(root)?.props.open, false, 'dialog closed');
+// Reveal the hidden details view (it exists only while the modal is open).
+const withDetailsOpen = async (root:any) => {
+ assert.equal(detailsDialog(root), undefined, 'no duplicate card when closed');
+ const { dialog } = await openDetails(root);
+ return dialog;
 };
 
 test('inline card truncates every parameter value at the limit with an ellipsis indicator', () => {
@@ -125,14 +141,15 @@ test('parameters render as a table with one name/value row per parameter', () =>
  }
 });
 
-test('zoom opens a modal with all parameters untruncated; cancel, close button and outside click dismiss it', async () => {
+test('zoom opens a real modal with all parameters untruncated; cancel, close button and outside click dismiss it', async () => {
  const long = 'y'.repeat(1000);
  const C = load();
  const { root } = mount(C, { run: baseRun({ input: { prompt: long, count: 7 } }) });
- assert.equal(detailsDialog(root)?.props.open, false, 'starts closed');
+ assert.equal(detailsDialog(root), undefined, 'starts closed');
  const { dialog } = await openDetails(root);
  assert.equal(dialog.props['aria-label'], 'Job run details');
- assert.equal(dialog.props.open, true);
+ assert.equal(dialog.open, true);
+ assert.equal(showModalErrors.length, 0, 'showModal never called on an already-open element');
  const details = find(dialog, n => n.props['data-job-details'] !== undefined);
  assert.ok(text(details).includes(long), 'full untruncated value present in the modal');
  assert.ok(text(details).includes('count'), 'every parameter present, not only truncated ones');
@@ -141,17 +158,38 @@ test('zoom opens a modal with all parameters untruncated; cancel, close button a
  // Close via the close button.
  find(dialog, n => isButton(n) && n.props['data-job-details-close'] !== undefined).props.onClick(clickEvent());
  await flush();
- assert.equal(detailsDialog(root)?.props.open, false);
- // Close via cancel/Esc.
+ assert.equal(detailsDialog(root), undefined);
+ // Close via cancel/Esc (a modal dialog fires cancel on Esc).
  await openDetails(root);
  detailsDialog(root)!.props.onCancel(clickEvent());
  await flush();
- assert.equal(detailsDialog(root)?.props.open, false);
+ assert.equal(detailsDialog(root), undefined);
  // Close via click outside (the dialog itself is the click target outside the inner section).
  await openDetails(root);
  detailsDialog(root)!.props.onClick(outsideEvent());
  await flush();
- assert.equal(detailsDialog(root)?.props.open, false);
+ assert.equal(detailsDialog(root), undefined);
+ assert.equal(showModalErrors.length, 0);
+});
+
+test('the details view mounts as a real modal: no open-attribute/showModal conflict, no swallowed InvalidStateError', async () => {
+ // Source review against the established precedent: no :open binding on the <dialog>, and
+ // showModal is guarded so it is only called on a closed element.
+ const source = readFileSync(new URL('../apps/fleet-web-fe/src/components/JobCard.vue', import.meta.url), 'utf8');
+ const dialogTag = source.slice(source.lastIndexOf('<dialog'), source.lastIndexOf('</dialog>'));
+ assert.ok(!dialogTag.includes(':open'), 'no :open attribute binding on the details <dialog>');
+ assert.ok(dialogTag.includes('v-if="zoomed"'), 'dialog mounts fresh so showModal runs on a closed element');
+ assert.ok(source.includes('!el.open'), 'showModal guarded against an already-open dialog');
+ assert.ok(!/\.catch\(\s*\(\s*\)\s*=>\s*undefined\s*\)/.test(source), 'no silent swallowing of showModal errors');
+ // Behavioural: opening twice in a row is safe (the guard, not a swallowed throw, keeps it closed).
+ const long = 'y'.repeat(200);
+ const C = load();
+ const { root } = mount(C, { run: baseRun({ input: { prompt: long } }) });
+ await openDetails(root);
+ const before = showModalCalls;
+ await openDetails(root); // zoom button while already open: the guard means no second showModal on an open dialog
+ assert.equal(showModalCalls, before, 'no showModal on an already-open dialog');
+ assert.equal(showModalErrors.length, 0);
 });
 
 test('with long inputs, stepper, phases, steps, approval, error and Stop are exactly as before', async () => {
@@ -189,6 +227,9 @@ test('with long inputs, stepper, phases, steps, approval, error and Stop are exa
  // Untruncated values stay out of the inline card (the hidden details view holds them).
  const inlineTable = find(root, n => n.props['data-job-params'] !== undefined);
  assert.ok(!text(inlineTable).includes('z'.repeat(4000)));
+ // Open the details view to confirm the full value lives there and nothing else changed.
+ const dialog = await withDetailsOpen(root);
+ assert.ok(text(dialog).includes('z'.repeat(4000)));
 });
 
 test('non-string primitives, JSON pretty-printing and absent inputs render sensibly', async () => {
@@ -206,7 +247,7 @@ test('non-string primitives, JSON pretty-printing and absent inputs render sensi
  const { root: empty } = mount(C, { run: baseRun({ input: {} }) });
  assert.equal(maybeFind(empty, n => n.props['data-job-params'] !== undefined), undefined);
  // Modal shows the pretty-printed JSON in full.
- const { dialog } = await openDetails(root);
+ const dialog = (await openDetails(root)).dialog;
  const fullTable = find(dialog, n => n.props['data-job-params'] !== undefined);
  assert.ok(text(fullTable).includes('"a": 1'));
  assert.ok(all(fullTable).every(n => !hasClass(n, 'is-truncated')), 'no truncation in the modal');
