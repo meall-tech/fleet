@@ -185,7 +185,8 @@
   overflow-y: auto;
   border: 0;
   border-top: 1px solid var(--line);
-  background: linear-gradient(180deg, var(--elevated), var(--surface-2));
+  /* Same surface as the conversation container — not a lighter gray card. */
+  background: var(--panel);
   border-radius: 0;
   padding: 16px 18px 14px;
   color: var(--foreground);
