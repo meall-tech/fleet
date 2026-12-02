@@ -48,6 +48,10 @@ test('style.css consumes the motion, elevation and focus-ring primitives', () =>
   assert.match(style, /box-shadow: var\(--shadow-2\)/, 'elevation scale consumed');
   assert.match(style, /box-shadow: var\(--shadow-raised\)/, 'composer uses the raised elevation token');
   assert.match(style, /box-shadow: var\(--ring-soft\)/, 'input focus halo comes from the ring token');
+  assert.match(network, /\.theme-menu \{[^}]*box-shadow: var\(--shadow-overlay\)/s, 'theme menu uses the overlay elevation token');
+  assert.match(network, /\.creation-menu \{[^}]*box-shadow: var\(--shadow-overlay\)/s, 'creation menu uses the overlay elevation token');
+  assert.match(style, /box-shadow: var\(--shadow-modal\)/, 'modal dialogs use the modal elevation token');
+  assert.match(style, /\.ownership-link:focus-visible \{ outline: var\(--focus-ring\)/, 'ownership link uses the shared focus ring');
 });
 
 test('hardcoded durations and shadows are eliminated from stylesheets', () => {
@@ -58,7 +62,10 @@ test('hardcoded durations and shadows are eliminated from stylesheets', () => {
         offenders.push(`${f}: ${line.trim()}`);
       if (/animation:/.test(line) && !/none/.test(line) && !/var\(--/.test(line))
         offenders.push(`${f}: ${line.trim()}`);
-      if (/box-shadow:/.test(line) && /rgba\(/.test(line))
+      // Every literal box-shadow must come from the elevation/ring token
+      // scale. Allowed exceptions: `none` and ring-style shadows (inset or
+      // solid --background counter-rings with no blur alpha geometry).
+      if (/box-shadow:/.test(line) && !/box-shadow:\s*(var\(--|none)/.test(line) && !/box-shadow:\s*(inset\s+)?0\s+0\s+0\s+\d+px\s+var\(--/.test(line))
         offenders.push(`${f}: ${line.trim()}`);
     }
   }
@@ -87,7 +94,7 @@ test('every focusable control class is covered by a visible focus treatment', ()
   // No focus rule hardcodes its own outline color/width anymore.
   for (const [f, src] of stylesheets) {
     for (const line of src.split('\n')) {
-      if (/focus-visible/.test(line) && /outline:\s*\d+px\s+solid/.test(line) && !/currentColor/.test(line))
+      if (/focus-visible/.test(line) && /outline:\s*(?!var\()\S/.test(line) && !/outline:\s*none/.test(line))
         assert.fail(`${f} hardcodes focus outline: ${line.trim()}`);
     }
   }
