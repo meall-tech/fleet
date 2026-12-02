@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { Puzzle } from "@lucide/vue";
 import type { AgentExtensions, HarnessExtensionInfo } from "@sdk/api";
 import type { InstalledPack } from "@sdk/packs";
@@ -7,6 +7,13 @@ import { devicePackError, devicePacks, devicePacksLoaded, loadDevicePacks, packA
 import { agentHandle, agentState, device, online, refreshDetail } from "../client/store";
 import { message } from "../client/hub";
 import ExtensionRow from "./ExtensionRow.vue";
+const reviewsOpen = ref(false);
+const navigationTarget = ref<HTMLButtonElement>();
+async function navigateReviews(open: boolean) {
+  reviewsOpen.value = open;
+  await nextTick();
+  navigationTarget.value?.focus();
+}
 import PackReviewsPanel from "./PackReviewsPanel.vue";
 
 const data = shallowRef<AgentExtensions>();
@@ -142,14 +149,16 @@ async function setCorePack(id: string, active: boolean) {
 <template>
   <div class="extensions-panel">
     <div class="panel-heading"><h2>Extend</h2><Puzzle :size="18" /></div>
-    <PackReviewsPanel v-if="device" :device-id="device.id" :online="online" />
+    <p class="hint">Packs extend Fleet with tools, workflows and integrations. Keep the essentials ready and add optional capabilities as you need them.</p>
+    <template v-if="!reviewsOpen">
+    <h3>Core Packs</h3>
     <section class="ext-core" aria-label="Always-on Fleet core">
       <div class="ext-section-heading"><h3>Fleet core</h3><span class="ext-status">Always on</span></div>
       <p>Essential capabilities are part of Fleet, not optional packs.</p>
       <ul><li>Shared state</li><li>Durable jobs</li><li>History & recovery</li><li>Coding tools</li><li>Delegation & orchestration</li></ul>
     </section>
 
-    <section class="ext-section" aria-label="Optional packs">
+    <section class="ext-section optional-packs" aria-label="Optional packs">
       <div class="ext-section-heading"><h3>Optional packs</h3><span class="hint">{{ packs.length }} installed</span></div>
       <p class="hint">Device-wide packs affect everyone on this device. Per-agent packs group optional extensions for the selected agent.</p>
       <div v-if="packError" class="ext-notice" role="alert"><p>{{ packError }}</p><button class="secondary" @click="device && loadDevicePacks(device.id)">Retry packs</button></div>
@@ -203,5 +212,17 @@ async function setCorePack(id: string, active: boolean) {
       </div>
     </section>
     <p v-if="data && !data.extensions.length" class="task-empty">No optional agent extensions are available. Fleet core remains always on.</p>
+    <button ref="navigationTarget" class="secondary" @click="navigateReviews(true)">Pack Reviews</button>
+    </template>
+    <section v-else aria-label="Pack reviews">
+      <PackReviewsPanel :device-id="device?.id ?? ''" :online="!!device && online">
+        <template #navigation><button ref="navigationTarget" class="secondary" @click="navigateReviews(false)">Back to packs</button></template>
+      </PackReviewsPanel>
+      <p v-if="!device" class="hint" role="status">Select a device to review pack proposals.</p>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.optional-packs { margin-top: 2rem; }
+</style>
