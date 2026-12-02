@@ -68,3 +68,28 @@ test('toolbar content budget keeps twelve pixels clear before overflow', t => {
     assert.equal(f.hidden().filter(Boolean).length,count,`width ${width}`);
   }
 });
+
+test('Composer lifecycle rebinds slot roots, refits on resize and disconnects', async () => {
+  const {readFileSync} = await import('node:fs');
+  const {default:ts} = await import('typescript');
+  const src = readFileSync(new URL('../apps/fleet-web-fe/src/components/Composer.vue',import.meta.url),'utf8');
+  const lifecycle = src.slice(src.indexOf('let observer: ResizeObserver'),src.indexOf('watch(() => ui.composer'));
+  const f = toolbar(380); Object.assign(f.element,{children:f.items});
+  const observers: Observer[] = [];
+  class Observer {
+    targets = new Set<unknown>(); constructor(readonly notify: Function){ observers.push(this); }
+    observe(target: unknown){ this.targets.add(target); } disconnect(){ this.targets.clear(); }
+  }
+  let teardown!: Function;
+  new Function('ResizeObserver','MutationObserver','toolbar','editor','fitComposer','measure','onMounted','onUnmounted',
+    'let fitObserver,fitMutation;'+ts.transpile(lifecycle,{target:ts.ScriptTarget.ES2022}))(
+    Observer,Observer,{value:f.element},{value:{}},fitComposer,()=>{},(fn:Function)=>fn(),(fn:Function)=>teardown=fn);
+  const old = f.items[2]; f.items[2] = {...old,size:400};
+  observers[1].notify([{type:'childList'}]);
+  assert.deepEqual(observers[0].targets,new Set([f.element,...f.items]));
+  for(const [size,count] of [[400,3],[270,2],[200,1],[160,0]]) {
+    f.items[2].size=size; observers[0].notify();
+    assert.deepEqual(f.hidden(),f.items.map((_,i)=>i<count));
+  }
+  teardown(); assert.ok(observers.every(o=>!o.targets.size));
+});

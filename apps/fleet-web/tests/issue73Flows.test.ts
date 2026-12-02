@@ -49,3 +49,41 @@ test('inspector navigation selects and focuses the same tab, wrapping at both en
   assert.deepEqual([selected,focused,prevented],[expected,expected,expected!==-1]);
  }
 });
+
+// Compile the production templates into VNodes; no DOM, browser or copied event handlers.
+import {compile} from '@vue/compiler-dom';
+import {parse} from '@vue/compiler-sfc';
+import * as Vue from 'vue';
+function source(name:string){return readFileSync(new URL(`../apps/fleet-web-fe/src/components/${name}.vue`,import.meta.url),'utf8')}
+function template(name:string){return parse(source(name)).descriptor.template!.content}
+function renderer(markup:string){return new Function('Vue',compile(markup,{prefixIdentifiers:true,isCustomElement:t=>/^[A-Z]/.test(t)}).code)(Vue)}
+function descendants(v:any):any[]{return [v,...(Array.isArray(v?.children)?v.children.flatMap(descendants):[])]}
+test('row action clicks stop at the action group and retain their originating key',()=>{
+ for(const [kind,id,action] of [['device','machine-A','check'],['session','session-B','rename'],['agent','agent-C','archive-agent'],['subagent','worker-D','archive-agent'],['job','run-E','archive']]){
+  const events:any[]=[]; const ctx:any={node:{key:id,type:kind},label:id,online:true,hasChildren:true,showArchived:true,workers:true,rowKey:id,item:{id,title:id,phases:[]},running:()=>false,navigate:()=>events.push('navigate'),emit:(...args:any[])=>events.push(args)};
+  if(kind==='device')ctx.device={}; else if(kind==='session')ctx.session={cwd:'/tmp'}; else ctx.agent={kind};
+  const row=renderer(template(kind==='job'?'SidebarJobs':'TreeRow'))(ctx,[]);
+  assert.equal(row.props['data-key'],id);
+  const group=descendants(row).find(v=>v?.props?.class==='acts');
+  const button=descendants(group).find(v=>v?.props?.['aria-label']?.startsWith(({device:'Check ',session:'Rename session',agent:'Archive agent',subagent:'Archive agent',job:'Archive this run'})[kind]!));
+  assert.ok(button); let stopped=false; const e={stopPropagation(){stopped=true}};
+  button.props.onClick(e); group.props.onClick(e); if(!stopped) row.props.onClick(e);
+  assert.deepEqual(events,[kind==='job'?[action]:['action',action]]);
+ }
+});
+test('Inspector rendered rail roves across real tab definitions, excluding collapse',()=>{
+ const markup=template('Inspector').match(/<div\s+class="inspector-tabs"[\s\S]*?<\/div>/)![0];
+ const definition=source('Inspector').split('const tabs = computed(() => ')[1].split('\n]);')[0]+'\n]';
+ const tabs=vm.runInNewContext(definition,{device:cell({info:{capabilities:['docs']}}),runtimePanels:cell([]),FolderOpen:1,Braces:2,Activity:3,Wrench:4,Puzzle:5});
+ const ctx={tabs,ui:{tab:'session'},tasks:[{}],panelKeys:{},navigateTabs:functions('Inspector',['navigateTabs'],{}).navigateTabs};
+ const render=renderer(markup); const ids=['session','state','tasks','tools','extensions'];
+ for(const [key,next] of [['ArrowLeft','extensions'],['Home','session'],['ArrowRight','state'],['End','extensions']]){
+  const rail=render(ctx,[]); const all=descendants(rail); const buttons=all.filter(v=>v?.props?.role==='tab');
+  assert.deepEqual(buttons.map(b=>b.props.id),ids.map(id=>'inspector-tab-'+id));
+  assert.ok(all.find(v=>v?.props?.['aria-label']==='Collapse inspector'&&!v.props.role));
+  const check=(buttons:any[])=>buttons.forEach((b,i)=>{assert.equal(b.props.tabindex,ids[i]===ctx.ui.tab?0:-1);assert.equal(b.props['aria-selected'],ids[i]===ctx.ui.tab)}); check(buttons);
+  const nodes=buttons.map(b=>({click:b.props.onClick,focus(){},scrollIntoView(){}}));
+  rail.props.onKeydown({key,target:nodes[ids.indexOf(ctx.ui.tab)],currentTarget:{querySelectorAll:(s:string)=>{assert.equal(s,'[role="tab"]');return nodes}},preventDefault(){}});
+  assert.equal(ctx.ui.tab,next); check(descendants(render(ctx,[])).filter(v=>v?.props?.role==='tab'));
+ }
+});

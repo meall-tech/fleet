@@ -38,7 +38,7 @@ const baseProps = {
   depth: 2, item: run, workers: true, online: true, focused: false, rowKey: "a1/job/7",
 };
 
-async function renderRow(open: boolean) {
+async function renderRow(open: boolean, item = run) {
   const root = componentRoot;
   const server: ViteDevServer = await createServer({
     configFile: join(root, "vite.config.ts"), root, logLevel: "error",
@@ -48,7 +48,7 @@ async function renderRow(open: boolean) {
     const mod = (await server.ssrLoadModule("/src/components/SidebarJobs.vue")) as { default: unknown };
     const { h, createSSRApp } = await import("vue");
     const { renderToString } = await import("vue/server-renderer");
-    return await renderToString(createSSRApp({ render: () => h(mod.default, { ...baseProps, open }) }));
+    return await renderToString(createSSRApp({ render: () => h(mod.default, { ...baseProps, open, item }) }));
   } finally {
     await server.close();
   }
@@ -91,4 +91,15 @@ test("agent/subagent running dots hide on hover only while action icons show (so
   for (const r of rule) assert.match(r, /:hover|\.focus/, "the running dot hides only on hover/focus, never in the resting state");
   // The base .dot rule (the resting-state presentation) must not itself set display:none.
   assert.doesNotMatch(css.match(/\.dot\s*\{[^}]*\}/)![0], /display:\s*none/, "running dots render by default");
+});
+
+test('ordered phase labels coexist with Stop only for active runs', async () => {
+  for(const [status, phases, labels, stop] of [
+    ['running',run.phases,['Plan: completed','Build: running','Report: failed'],true],
+    ['waiting',[],[],true], ['failed',run.phases,['Plan: completed','Build: running','Report: failed'],false], ['done',[],[],false],
+  ] as const) for(const open of [false,true]) {
+    const html = await renderRow(open,{...run,status,phases:[...phases],title:'Long job title '.repeat(12)});
+    assert.deepEqual(dots(html).map(tag=>tag.match(/aria-label="([^"]+)"/)?.[1]),labels);
+    assert.equal(html.includes('aria-label="Stop Long job title'),stop);
+  }
 });

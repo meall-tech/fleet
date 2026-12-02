@@ -129,3 +129,25 @@ test('the MeAll two-triangle mark is fully replaced by the network-of-agents ico
     assert.doesNotMatch(src, /meall-mark\.svg/, `${f} no longer references the old mark`);
   }
 });
+
+test('composer variant backgrounds resolve through each palette without send overrides', () => {
+ const button=readFileSync(new URL('src/design/Button.vue',fe),'utf8');
+ for(const file of ['src/style.css','src/network.css','src/mobile.css','src/components/Composer.vue']) {
+  const css=readFileSync(new URL(file,fe),'utf8');
+  assert.doesNotMatch(css,/[^{}]*\.send(?![-\w])[^{}]*\{[^{}]*\bbackground(?:-color)?\s*:/);
+ }
+ const rules=[...tokens.matchAll(/(:root(?:\[[^\]]+\])*)\s*\{([^}]+)\}/g)];
+ const themes=new Set(['green',...Array.from(tokens.matchAll(/data-theme="([^"]+)"/g),m=>m[1])]);
+ for(const theme of themes) for(const mode of ['light','dark']) {
+  const vars=new Map<string,string>();
+  for(const [,sel,body] of rules) if([...sel.matchAll(/data-(theme(?:-mode)?)="([^"]+)"/g)].every(([,key,v])=>v===(key==='theme'?theme:mode)))
+   for(const [,k,v] of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars.set(k,v.trim());
+  for(const hover of [false,true]) for(const variant of ['primary','danger']) {
+   const selector=`.fleet-btn--${variant}${hover?':hover:not(:disabled)':''} {`;
+   const token=button.split(selector)[1]?.split('}')[0].match(/background:\s*var\((--[\w-]+)\)/)?.[1];
+   assert.equal(token,variant==='primary'?(hover?'--accent-hover':'--accent'):(hover?'--danger':'--danger-deep'));
+   const value=vars.get(token!); assert.ok(value); assert.match(value.startsWith('var(')?vars.get(value.slice(4,-1))! : value,/^#/);
+  }
+ }
+ assert.match(style,/\.send\.fleet-btn--danger:focus-visible\s*\{\s*outline-color:\s*var\(--danger\)/);
+});
