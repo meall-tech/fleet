@@ -171,8 +171,7 @@
   inset: 0;
   z-index: 60;
   display: flex;
-  background: rgb(var(--scrim-rgb) / 0.55);
-  backdrop-filter: blur(6px);
+  background: var(--panel);
 }
 .job-details {
   display: flex;
@@ -212,6 +211,53 @@
   display: flex;
   justify-content: flex-start;
   margin-top: 2px;
+}
+
+/* Agents spawned by this run: a horizontal strip of clickable chips that open
+   the agent's conversation directly. */
+.job-spawned {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-top: 10px;
+}
+.job-spawned-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.job-spawned-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--elevated);
+  color: var(--foreground);
+  font-size: 13px;
+}
+.job-spawned-agent code {
+  color: var(--accent);
+  font-family: "IBM Plex Mono", monospace;
+}
+.job-spawned-agent span {
+  color: var(--muted);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-spawned-agent:hover {
+  border-color: var(--accent);
+}
+.job-spawned-agent:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* The phase stepper wraps onto new lines instead of scrolling. */

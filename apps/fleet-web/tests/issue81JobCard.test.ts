@@ -231,8 +231,7 @@ test('the parameter table and modal styling use design tokens only', () => {
  const block = jobsCss.slice(jobsCss.indexOf('/* Parameters:'), jobsCss.indexOf('.job-run-zoom-row {'));
  const overlayCss = jobsCss.slice(jobsCss.indexOf('.job-details-overlay'), jobsCss.indexOf('.job-details-head'));
  assert.ok(overlayCss.includes('position: fixed'), 'the details view overlays in place, not a dialog');
- assert.ok(overlayCss.includes('backdrop-filter'), 'translucent blurred scrim, not an opaque cover');
- assert.ok(/background:\s*rgb\(var\(--scrim-rgb\) \/ [0-9.]+\)/.test(overlayCss), 'background is translucent, not solid');
+ assert.ok(/background:\s*var\(--panel\)/.test(overlayCss), 'overlay background matches the conversation container');
  const styleCss = readFileSync(new URL('../apps/fleet-web-fe/src/style.css', import.meta.url), 'utf8');
  const chatWorkspace = styleCss.match(/\.chat-workspace \{[^}]*\}/) ?? [''];
  assert.match(chatWorkspace[0], /contain:\s*paint/, 'the overlay is contained to the conversation workspace (scroll + composer), header stays visible');

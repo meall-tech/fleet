@@ -56,6 +56,20 @@ const phaseTime = (p: JobPhaseRun) =>
 // compact); the details overlay expands everything.
 const phaseOpen = (_p: JobPhaseRun) => !!props.expand;
 const approvalPhase = computed(() => props.run.phases.find((p) => p.status === "waiting"));
+
+/** Agents this run spawned: its agent steps that carry a conversation, in phase order. */
+const spawnedAgents = computed(() => {
+  const seen = new Set<number>();
+  const out: { conversationId: number; label: string }[] = [];
+  for (const phase of props.run.phases) {
+    for (const step of phase.steps) {
+      if (step.kind !== "agent" || typeof step.conversationId !== "number" || seen.has(step.conversationId)) continue;
+      seen.add(step.conversationId);
+      out.push({ conversationId: step.conversationId, label: step.label });
+    }
+  }
+  return out;
+});
 </script>
 
 <template>
@@ -124,13 +138,21 @@ const approvalPhase = computed(() => props.run.phases.find((p) => p.status === "
   </div>
   <p v-if="run.error && run.status !== 'aborted'" class="message-error">{{ run.error }}</p>
 
+  <nav v-if="spawnedAgents.length" class="job-spawned" aria-label="Agents spawned by this job">
+    <span class="job-spawned-label"><Bot :size="15" />Spawned agents</span>
+    <button
+      v-for="agent in spawnedAgents"
+      :key="agent.conversationId"
+      type="button"
+      class="job-spawned-agent"
+      :title="`Open the conversation of agent #${agent.conversationId} (${agent.label})`"
+      @click="openAgent(agent.conversationId)"
+    >
+      <Bot :size="14" /><code>#{{ agent.conversationId }}</code><span>{{ agent.label }}</span>
+    </button>
+  </nav>
+
   <footer class="job-run-foot">
-    <span>{{
-      run.background
-        ? "Runs in the background: the conversation owns it, so Interrupt leaves it running."
-        : "Owned by this tool call: Interrupt stops it."
-    }}
-      Each phase saves a checkpoint, so a restart resumes the current phase.</span>
     <FleetButton variant="secondary" v-if="!done" class="" :disabled="!!pending" @click="stopRun(run)"><Octagon :size="16" />Stop</FleetButton>
   </footer>
 </template>
