@@ -84,6 +84,8 @@ async function operatorInputs(app: App) {
   if (!sessionId) return app.flash("Pick a session first (/sessions).", true);
   const requests = (await listOperatorInputs(app, sessionId)).filter((request) => request.state === "pending");
   if (!requests.length) return app.flash("No pending operator input requests.");
+  // A single pending request skips the picker and opens the reply flow directly.
+  if (requests.length === 1) return operatorInputAction(app, sessionId, requests[0]!);
   app.overlay(new Picker(
     "Pending operator inputs",
     requests.map((request) => ({
@@ -113,7 +115,7 @@ async function operatorInputAction(app: App, sessionId: string, request: Operato
         void cancelOperatorInput(app, sessionId, request.id).then(
           () => app.flash("Operator input request cancelled."),
           (error) => app.flash((error as Error).message, true),
-        );
+        ).finally(() => void app.refreshOperatorInputs());
         return;
       }
       void (async () => {
@@ -140,6 +142,8 @@ async function operatorInputAction(app: App, sessionId: string, request: Operato
           app.flash((error as Error).message, true);
         } finally {
           value = "";
+          // The next poll would clear the banner too; refresh right away instead.
+          await app.refreshOperatorInputs();
         }
       })();
     },
