@@ -46,8 +46,12 @@ watch(() => [props.deviceId, props.online] as const, ([deviceId, online], _old, 
 
 <template>
   <section class="ext-section" aria-label="Device pack reviews">
-    <div class="ext-section-heading"><h3>Pack reviews</h3><button class="secondary" :disabled="!online || loading" @click="refresh?.()">Refresh reviews</button></div>
+    <h3>Pack reviews</h3>
     <p class="hint">Device-wide operator inbox. Each review retains its original session and agent target, including entries inherited by forks.</p>
+    <div class="review-controls">
+      <slot name="navigation" />
+      <button class="secondary" :disabled="!online || loading" @click="refresh?.()">Refresh reviews</button>
+    </div>
     <p v-if="!online" class="hint">Connect to this device to review proposals.</p>
     <p v-else-if="loading && !proposals.length" role="status">Loading reviews…</p>
     <p v-else-if="!error && !proposals.length" class="hint">No pack proposals.</p>
@@ -58,3 +62,8 @@ watch(() => [props.deviceId, props.online] as const, ([deviceId, online], _old, 
     </details>
   </section>
 </template>
+
+<style scoped>
+.review-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; width: 100%; }
+.review-controls :deep(button) { width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+</style>

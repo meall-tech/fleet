@@ -20,6 +20,7 @@ import JsonView from "./JsonView.vue";
 import HighlightedEditor from "./HighlightedEditor.vue";
 const stateMode = ref("Raw JSON");
 import StateEditor from "./StateEditor.vue";
+import AgentActivity from "./AgentActivity.vue";
 import TasksPanel from "./TasksPanel.vue";
 import ExtensionsPanel from "./ExtensionsPanel.vue";
 import ContextBar from "./ContextBar.vue";
@@ -433,6 +434,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
                 </tbody>
               </table>
             </section>
+            <AgentActivity />
           </section>
         </template>
         <template v-if="ui.tab === 'state'">
