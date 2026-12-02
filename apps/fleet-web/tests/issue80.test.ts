@@ -84,13 +84,14 @@ test('#80.5: the composer footnote is desktop-removed and mobile-retained', () =
   assert.match(composer, /composer-footnote/, 'the mobile markup is retained');
 });
 
-test('#80.6: inspector tab rail has no container borders, active underline intact', () => {
+test('#80.6 (operator-corrected): tab bar keeps its bottom border, tabs are flat with no vertical edges', () => {
   const style = source('style.css');
   const block = style.match(/\.inspector-tabs \{\n[^}]*\}/) ?? [''];
   assert.equal(block[0].includes('border-top'), false, 'no top container border');
-  assert.equal(block[0].includes('border-bottom'), false, 'no bottom container border');
+  assert.match(block[0], /border-bottom:\s*1px solid var\(--line\)/, 'bottom horizontal border kept (operator-corrected)');
   assert.match(style, /\.inspector-tabs button\.active \{[\s\S]*?border-bottom-color: var\(--accent\);/,
     'the active accent underline remains');
+  assert.doesNotMatch(style, /\.net-workspace > \.inspector \{[^}]*border-left:\s*1px/, 'no side border on the sidebar tabs panel');
 });
 
 test('#80.7: mobile jump-to-latest has a >=40px touch target; desktop unchanged', () => {

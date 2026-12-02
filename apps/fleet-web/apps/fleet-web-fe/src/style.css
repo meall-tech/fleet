@@ -431,9 +431,11 @@ svg {
 }
 .inspector-tabs {
   display: flex;
-  /* #80 item 6: container borders removed for a flatter look; the active
-     tab keeps its accent underline. */
+  /* Round-8 operator correction: the tab bar keeps its horizontal bottom
+     border; tabs themselves are fully flat — no background blocks whose hard
+     edges read as vertical side borders. State is color + accent underline. */
   padding: 0 16px;
+  border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
 /* Inspector tab rail restyled onto the Tabs primitive language (#70 item 4):
@@ -449,12 +451,10 @@ svg {
 }
 .inspector-tabs button:not(.active):hover {
   color: var(--foreground-strong);
-  background: var(--hover);
 }
 .inspector-tabs button.active {
   color: var(--accent);
   border-bottom-color: var(--accent);
-  background: rgb(var(--accent-rgb) / 0.08);
 }
 .inspector-tabs button:focus-visible {
   outline: var(--focus-ring);
