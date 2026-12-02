@@ -23,10 +23,11 @@ import DeviceIcon from "./DeviceIcon.vue";
 import Composer from "./Composer.vue";
 import { used } from "../client/contextUsage";
 import OperatorInputPanel from "./OperatorInputPanel.vue";
+import ModelDropdown from "./ModelDropdown.vue";
 import { appIconUrl as brandIcon } from "../design/appIcon";
 import {
   detail,
-  inspectorExpanded, showInspector, icon,
+  inspectorExpanded, showInspector,
   currentModel,
   usage,
   activeLineage,
@@ -471,9 +472,9 @@ watch(
       :supported="device?.status === 'online' && !!device?.info?.capabilities?.includes('operator-input')"
     />
     <Composer>
-      <div v-if="!(inspectorExpanded && ui.tab === 'session')" class="mini-usage">
-        <FleetButton variant="secondary" id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" />{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</FleetButton>
-        <FleetButton variant="secondary" id="composer-model-shortcut" type="button" class="mini-model" :aria-label="`Choose model: ${currentModel?.name ?? 'Unavailable'}`" @click="showInspector('session'); ui.dialog = { kind: 'models' }"><img v-if="currentModel" :src="icon(currentModel.id)" alt=""/><span>{{ currentModel?.name ?? currentModel?.id ?? 'Model unavailable' }}</span><ChevronDown :size="14"/></FleetButton>
+      <div class="mini-usage">
+        <FleetButton variant="ghost" id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" />{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</FleetButton>
+        <ModelDropdown />
       </div>
     </Composer>
   </section>

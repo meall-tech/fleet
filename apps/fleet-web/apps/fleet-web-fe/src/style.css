@@ -2715,7 +2715,8 @@ textarea::placeholder {
   position: relative;
   min-width: 150px;
 }
-.send-actions .queue-mode select {
+/* Shared by the queue-mode select and the composer model select (#70 item 5). */
+.queue-mode select {
   appearance: none;
   width: 100%;
   max-width: none;

@@ -7,7 +7,7 @@
  * `iconOnly` renders a square icon button; `loading` disables the control and
  * shows an inline spinner. Class passthrough keeps layout classes working.
  */
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -30,10 +30,19 @@ const classes = computed(() => [
     "fleet-btn--loading": props.loading,
   },
 ]);
+
+/* Template refs on <FleetButton> resolve to this instance; forward the DOM
+   controls callers rely on (focus for keyboard navigation flows, etc.). */
+const hostEl = ref<HTMLButtonElement>();
+defineExpose({
+  focus: (options?: FocusOptions) => hostEl.value?.focus(options),
+  blur: () => hostEl.value?.blur(),
+  el: hostEl,
+});
 </script>
 
 <template>
-  <button :type="type" :class="classes" :disabled="disabled || loading || undefined" v-bind="$attrs">
+  <button ref="hostEl" :type="type" :class="classes" :disabled="disabled || loading || undefined" v-bind="$attrs">
     <span v-if="loading" class="fleet-btn__spinner" aria-hidden="true" />
     <slot />
   </button>
