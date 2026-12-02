@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import FleetButton from "../design/Button.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore } from "@lucide/vue";
+import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore, Link2, Bookmark, Container, HardDriveDownload, Monitor } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import { sessionKey, type TreeNode } from "@sdk/models";
 import type { JobRun } from "@sdk/jobs";
@@ -37,11 +37,11 @@ useInputAttention();
 const manageOpen = ref(false);
 const managementSection = ref("");
 const managementActions = [
-  ["attach", "Attach endpoint", "Connect an existing Fleet endpoint securely."],
-  ["saved", "Saved connections", "Detach without deleting device data."],
-  ["docker", "Local Docker", "Attach, pause or resume a local core."],
-  ["provision", "Provision device", "Create a Docker or exe.dev device."],
-  ["desktop", "Workspace desktop", "Open a desktop or manage its password."],
+  { key: "attach", title: "Attach endpoint", description: "Connect an existing Fleet endpoint securely.", icon: Link2 },
+  { key: "saved", title: "Saved connections", description: "Detach without deleting device data.", icon: Bookmark },
+  { key: "docker", title: "Local Docker", description: "Attach, pause or resume a local core.", icon: Container },
+  { key: "provision", title: "Provision device", description: "Create a Docker or exe.dev device.", icon: HardDriveDownload },
+  { key: "desktop", title: "Workspace desktop", description: "Open a desktop or manage its password.", icon: Monitor },
 ];
 async function chooseManagementSection(section: string) {
   managementSection.value = section;
@@ -594,25 +594,19 @@ function keydown(e: KeyboardEvent) {
             </p>
           </div>
           <div v-else class="management-content" :class="{ 'management-detail': managementSection }">
-            <FleetButton variant="secondary"
-              v-if="managementSection"
-              class=""
-              @click="chooseManagementSection('')"
-            >
-              ← All device actions
-            </FleetButton>
+            <FleetButton v-if="managementSection" variant="ghost" size="sm" class="management-back" @click="chooseManagementSection('')">← All device actions</FleetButton>
             <nav
               v-if="!managementSection"
               class="management-action-grid"
               aria-label="Device actions"
             >
               <FleetButton variant="secondary"
-                v-for="[key, title, description] in managementActions"
-                :key="key"
-                class="management-card"
-                @click="chooseManagementSection(key)"
+                v-for="action in managementActions"
+                :key="action.key"
+                class="management-card management-tile"
+                @click="chooseManagementSection(action.key)"
               >
-                <span aria-hidden="true">⚙</span><strong>{{ title }}</strong><span>{{ description }}</span><span class="management-access">Open →</span>
+                <span class="management-tile-icon" aria-hidden="true"><component :is="action.icon" :size="22" /></span><strong>{{ action.title }}</strong><span class="management-tile-desc">{{ action.description }}</span><span class="management-access">Open →</span>
               </FleetButton>
             </nav>
             <section v-show="managementSection === 'attach'" class="management-card">
@@ -1051,8 +1045,13 @@ function keydown(e: KeyboardEvent) {
 </style>
 
 <style scoped>
-.management-action-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
-.management-action-grid .management-card { align-items:flex-start; text-align:left; padding:24px; min-height:180px; }
-.management-access { margin-top:auto; color:var(--accent); }
-.management-detail > button { justify-self:start; }
+.management-action-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; }
+.management-tile { align-items:flex-start; text-align:left; gap:8px; padding:20px; min-height:0; min-width:0; }
+.management-tile-icon { display:inline-flex; align-items:center; justify-content:center; flex:none; width:44px; height:44px; border-radius:10px; background:color-mix(in srgb, var(--accent) 12%, transparent); color:var(--accent); box-shadow:var(--ring-soft); }
+.management-tile strong { font-size:15px; color:var(--foreground-strong); }
+.management-tile .management-tile-desc { color:var(--muted); font-size:13px; line-height:1.45; min-width:0; overflow-wrap:anywhere; }
+.management-access { margin-top:auto; color:var(--accent); font-size:13px; }
+.management-back { justify-self:start; align-self:start; margin-bottom:2px; color:var(--accent); font-size:13.5px; }
+.management-back:hover { text-decoration:underline; }
+.management-back:focus-visible { outline:var(--focus-ring); outline-offset:2px; }
 </style>
