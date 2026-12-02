@@ -77,9 +77,13 @@ onMounted(() => void nextTick(() => (input.value?.focus(), input.value?.select()
         <FleetButton variant="secondary" type="button" class="" :disabled="busy" @click="emit('close')">
           Cancel
         </FleetButton>
-        <FleetButton variant="primary"
+        <!-- FleetButton defaults to type="button", so without an explicit
+             submit type a click did nothing; only Enter in a focused input
+             submitted the form. type="submit" makes clicks submit too. -->
+        <FleetButton
+          type="submit"
+          :variant="dialog.danger ? 'danger' : 'primary'"
           class=""
-          :class="{ danger: dialog.danger }"
           :disabled="busy || (hasInput && !dialog.optional && !value.trim())"
         >
           {{ busy ? "Working…" : dialog.submit }}

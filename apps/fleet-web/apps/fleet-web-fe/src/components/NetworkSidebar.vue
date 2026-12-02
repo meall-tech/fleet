@@ -440,11 +440,22 @@ async function action(node: TreeNode, name: string) {
   }
 }
 
-/** Archive one durable run: stops its worker and hides the run; nothing is deleted. */
-async function archiveRun(target: { deviceId: string; sessionId: string; agentId: number }, run: JobRun) {
-  await attempt(() => deviceClient(target.deviceId).agent(target.sessionId, target.agentId).archiveRun(run.id));
-  notify("Run archived: its worker was stopped and the run is hidden. Nothing was deleted.");
-  reconcileOwnerRuns();
+/** Archive one durable run: stops its worker and hides the run; nothing is deleted.
+ *  Archive is destructive-ish and irreversible-feeling, so it confirms through the
+ *  shared prompt dialog first, like session and agent archive. */
+function archiveRun(target: { deviceId: string; sessionId: string; agentId: number }, run: JobRun) {
+  ui.dialog = {
+    kind: "prompt",
+    title: `Archive run “${run.title}”?`,
+    hint: "Stops its worker and hides the run from the tree. Nothing is deleted.",
+    submit: "Archive run",
+    danger: true,
+    run: async () => {
+      await deviceClient(target.deviceId).agent(target.sessionId, target.agentId).archiveRun(run.id);
+      notify("Run archived: its worker was stopped and the run is hidden. Nothing was deleted.");
+      reconcileOwnerRuns();
+    },
+  };
 }
 
 /** Restore one archived run from the archive view; its history and worker come back. */
