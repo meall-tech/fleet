@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { TranscriptItem } from "../../fleet-sdk/src/transcript.ts";
-import { parseHarnessMessage, parseFleetNotice, levelForMarker } from "../src/notices.ts";
+import { parseHarnessMessage, parseFleetNotice, levelForMarker, noticeLevel } from "../src/notices.ts";
 import { ToolRow, FleetNoticeRow, itemComponent } from "../src/render.ts";
 
 /* ------------------------------- 1. parser ------------------------------- */
@@ -124,7 +124,7 @@ test("#72.5: fleet notice parser extracts kind, fields and boilerplate", () => {
 test("#72.5: FleetNoticeRow renders a compact key/value card, boilerplate collapsed", () => {
   const notice = parseFleetNotice(NOTICE)!;
   const collapsed = new FleetNoticeRow(notice, false).render(80).map(stripAnsi);
-  assert.ok(collapsed.some((l) => l.includes("Fleet notice") && l.includes("job")), "head with kind");
+  assert.ok(collapsed.some((l) => l.includes("Notice") && l.includes("job")), "head with kind");
   for (const field of ["taskId", "status", "completed", "github-issue-create", "conversationId"])
     assert.ok(collapsed.some((l) => l.includes(field)), `field ${field}`);
   assert.ok(!collapsed.some((l) => l.includes("Read the complete result")), "boilerplate omitted when collapsed");
@@ -144,7 +144,7 @@ test("#72.5: assistant text-block notices render as cards in the transcript; ord
     blocks: [{ type: "text", text: NOTICE }],
   };
   const rendered = stripAnsi(itemComponent(noticeItem, false).render(80).join("\n"));
-  assert.ok(rendered.includes("Fleet notice"), "card head rendered");
+  assert.ok(rendered.includes("Notice"), "card head rendered");
   assert.ok(rendered.includes("taskId"), "card fields rendered");
   // Ordinary markdown text block is untouched.
   const plain: TranscriptItem = {
@@ -156,7 +156,7 @@ test("#72.5: assistant text-block notices render as cards in the transcript; ord
   };
   const plainRendered = stripAnsi(itemComponent(plain, false).render(80).join("\n"));
   assert.ok(plainRendered.includes("Just some"), "ordinary text kept");
-  assert.ok(!plainRendered.includes("Fleet notice"), "no card for ordinary text");
+  assert.ok(!plainRendered.includes("Notice"), "no card for ordinary text");
 });
 
 test("#72.6: user-kind queued follow-up notices render as cards, not YOU text", () => {
@@ -166,12 +166,33 @@ test("#72.6: user-kind queued follow-up notices render as cards, not YOU text", 
     text: NOTICE,
   } as unknown as TranscriptItem;
   const rendered = stripAnsi(itemComponent(noticeItem, false).render(80).join("\n"));
-  assert.ok(rendered.includes("Fleet notice"), "card head rendered instead of user bubble");
+  assert.ok(rendered.includes("Notice"), "card head rendered instead of user bubble");
   assert.ok(rendered.includes("taskId"), "card fields rendered");
   assert.ok(!rendered.includes("Read the complete result"), "boilerplate collapsed");
   // Real operator text still renders as the user bubble.
   const plain: TranscriptItem = { kind: "user", id: 21, text: "please deploy to mbp13" } as unknown as TranscriptItem;
   const plainRendered = stripAnsi(itemComponent(plain, false).render(80).join("\n"));
   assert.ok(plainRendered.includes("› please deploy to mbp13"), "operator user text unchanged");
-  assert.ok(!plainRendered.includes("Fleet notice"), "no card for ordinary user text");
+  assert.ok(!plainRendered.includes("Notice"), "no card for ordinary user text");
+});
+
+test("#72.8: notice status maps to card color levels", () => {
+  assert.equal(noticeLevel("completed"), "ok");
+  assert.equal(noticeLevel("failed"), "err");
+  assert.equal(noticeLevel("aborted"), "err");
+  assert.equal(noticeLevel("declined"), "err");
+  assert.equal(noticeLevel("running"), "warn");
+  assert.equal(noticeLevel("waiting"), "warn");
+  assert.equal(noticeLevel(""), "info");
+  assert.equal(noticeLevel("something-new"), "info");
+  assert.equal(parseFleetNotice(NOTICE)!.status, "completed");
+});
+
+test("#72.8: card head color follows job status; title is Notice", () => {
+  const completed = parseFleetNotice(NOTICE)!;
+  const okRaw = new FleetNoticeRow(completed, false).render(80).join("\n");
+  assert.ok(/\x1b\[38;2;16;169;55m/.test(okRaw), "completed renders green (ok color)");
+  assert.ok(okRaw.includes("Notice"), "title is Notice");
+  const failed = parseFleetNotice(NOTICE.replace('"completed"', '"failed"'))!;
+  assert.ok(/\x1b\[38;2;209;41;61m/.test(new FleetNoticeRow(failed, false).render(80).join("\n")), "failed renders red");
 });

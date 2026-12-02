@@ -39,9 +39,31 @@ export function parseHarnessMessage(text: string): HarnessMessage | null {
 
 export interface FleetNotice {
   kind: string;
+  /** Job run status from the payload ("", "completed", "failed", …). */
+  status: string;
   fields: [string, string][];
   boilerplate: string;
   raw: string;
+}
+
+/** Notice status vocabulary mirrors the SDK JobRunStatus. */
+export type NoticeLevel = "ok" | "err" | "warn" | "info";
+
+/** completed → ok; failed/aborted/declined → err; running/waiting → warn; unknown → info. */
+export function noticeLevel(status: string): NoticeLevel {
+  switch ((status ?? "").toLowerCase()) {
+    case "completed":
+      return "ok";
+    case "failed":
+    case "aborted":
+    case "declined":
+      return "err";
+    case "running":
+    case "waiting":
+      return "warn";
+    default:
+      return "info";
+  }
 }
 
 const NOTICE_HEAD =
@@ -63,6 +85,7 @@ export function parseFleetNotice(text: string): FleetNotice | null {
   const boilerplate = lines.slice(jsonIndex + 1).join("\n").trim();
   return {
     kind: typeof payload.kind === "string" ? payload.kind : "system",
+    status: typeof payload.status === "string" ? payload.status : "",
     fields: Object.entries(payload).map(([key, value]) => [
       key,
       typeof value === "string" ? value : JSON.stringify(value),

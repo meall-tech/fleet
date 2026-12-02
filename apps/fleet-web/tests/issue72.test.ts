@@ -15,6 +15,7 @@ import {
   parseHarnessMessage,
   parseFleetNotice,
   levelForMarker,
+  noticeLevel,
 } from "../apps/fleet-web-fe/src/client/toolOutput";
 
 const fePath = fileURLToPath(new URL("../apps/fleet-web-fe/", import.meta.url));
@@ -170,7 +171,7 @@ test("#72.3: notice card renders kind, key/value fields and collapses boilerplat
  const rendered = text(card);
  for (const field of ["taskId", "2791", "status", "completed", "github-issue-create", "conversationId", "2887"])
   assert.ok(rendered.includes(field), `field ${field} in card`);
- assert.ok(rendered.includes("Fleet notice"), "card labeled as a system notice");
+ assert.ok(rendered.includes("Notice"), "card titled Notice");
  const boilerplate = find(root, (n: any) => n.type === "details" && String(n.props.class).includes("fleet-notice-raw"));
  assert.ok(text(boilerplate).includes("Read the complete result"), "boilerplate available collapsed");
  assert.ok(!boilerplate.props.open, "boilerplate collapsed by default, not shown as agent chat");
@@ -196,4 +197,38 @@ test("#72.7: user-kind queued follow-up notices render as cards, not YOU text", 
   assert.match(source, /props\.item\.kind === "assistant" \|\| props\.item\.kind === "user"/);
   // Ordinary user rendering stays untouched elsewhere.
   assert.match(source, /class="user-message">\{\{ item\.text \}\}</);
+});
+
+test("#72.9: notice status maps to card color levels", () => {
+  assert.equal(noticeLevel("completed"), "ok");
+  assert.equal(noticeLevel("failed"), "err");
+  assert.equal(noticeLevel("aborted"), "err");
+  assert.equal(noticeLevel("declined"), "err");
+  assert.equal(noticeLevel("running"), "warn");
+  assert.equal(noticeLevel("waiting"), "warn");
+  assert.equal(noticeLevel(""), "info");
+  assert.equal(noticeLevel("something-new"), "info");
+  assert.equal(parseFleetNotice(NOTICE_TEXT)!.status, "completed");
+});
+
+test("#72.9: FleetNoticeCard colors follow job status; title is Notice", () => {
+  const FleetNoticeCard = compileVue("src/components/FleetNoticeCard.vue");
+  const completed = mount(FleetNoticeCard, { notice: parseFleetNotice(NOTICE_TEXT) });
+  const card = find(completed.root, (n: any) => n.type === "section");
+  assert.ok(String(card.props.class).includes("fleet-notice-ok"), "completed → green card");
+  assert.equal(card.props["data-notice-status"], "completed");
+  assert.ok(text(card).includes("Notice"), "title is Notice");
+  assert.ok(!text(card).includes("Fleet notice"));
+  const failed = mount(FleetNoticeCard, { notice: parseFleetNotice(NOTICE_TEXT.replace('"completed"', '"failed"')) });
+  assert.ok(String(find(failed.root, (n: any) => n.type === "section").props.class).includes("fleet-notice-err"), "failed → red card");
+  const waiting = mount(FleetNoticeCard, { notice: parseFleetNotice(NOTICE_TEXT.replace('"completed"', '"waiting"')) });
+  assert.ok(String(find(waiting.root, (n: any) => n.type === "section").props.class).includes("fleet-notice-warn"), "waiting → amber card");
+  const unknown = mount(FleetNoticeCard, { notice: { ...parseFleetNotice(NOTICE_TEXT)!, status: "" } });
+  assert.ok(String(find(unknown.root, (n: any) => n.type === "section").props.class).includes("fleet-notice-info"), "unknown → info fallback");
+});
+
+test("#72.9: queued user-kind notices label SYSTEM instead of YOU; assistant notices too", () => {
+  const source = read("src/components/TranscriptItem.vue");
+  assert.match(source, /systemNotice\(item\.text\) \? 'SYSTEM' : 'YOU'/);
+  assert.match(source, /assistantNotice \? 'SYSTEM' : 'AGENT'/);
 });

@@ -1,14 +1,24 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { BellRing } from "@lucide/vue";
-import type { FleetNotice } from "../client/toolOutput";
+import { noticeLevel, type FleetNotice } from "../client/toolOutput";
 
-defineProps<{ notice: FleetNotice }>();
+const props = defineProps<{ notice: FleetNotice }>();
+
+// Card color reflects the job run status: completed green, failed/aborted red,
+// running/waiting amber, anything else the info fallback.
+const level = computed(() => noticeLevel(props.notice.status));
 </script>
 <template>
-  <section class="fleet-notice-card" :data-notice-kind="notice.kind">
+  <section
+    class="fleet-notice-card"
+    :class="`fleet-notice-${level}`"
+    :data-notice-kind="notice.kind"
+    :data-notice-status="notice.status"
+  >
     <div class="fleet-notice-head">
       <BellRing :size="16" aria-hidden="true" />
-      <strong>Fleet notice</strong>
+      <strong>Notice</strong>
       <span class="fleet-notice-kind">{{ notice.kind }}</span>
     </div>
     <table class="fleet-notice-fields">
@@ -36,12 +46,27 @@ defineProps<{ notice: FleetNotice }>();
   margin: 0.3rem 0;
   background: color-mix(in srgb, var(--info) 6%, transparent);
 }
+.fleet-notice-card.fleet-notice-ok {
+  border-left-color: var(--success-dot);
+  background: color-mix(in srgb, var(--success-dot) 6%, transparent);
+}
+.fleet-notice-card.fleet-notice-err {
+  border-left-color: var(--danger-muted);
+  background: color-mix(in srgb, var(--danger-muted) 6%, transparent);
+}
+.fleet-notice-card.fleet-notice-warn {
+  border-left-color: var(--warn-strong);
+  background: color-mix(in srgb, var(--warn-strong) 6%, transparent);
+}
 .fleet-notice-head {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   color: var(--info);
 }
+.fleet-notice-ok .fleet-notice-head { color: var(--success-dot); }
+.fleet-notice-err .fleet-notice-head { color: var(--danger-muted); }
+.fleet-notice-warn .fleet-notice-head { color: var(--warn-strong); }
 .fleet-notice-head strong {
   color: var(--text-primary);
 }

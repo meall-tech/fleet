@@ -42,6 +42,12 @@ const systemNotice = (text: string): FleetNotice | null =>
   // Completion follow-ups / job results also arrive queued as user-kind turns
   // (rendered "YOU"), never written by the human operator.
   props.item.kind === "assistant" || props.item.kind === "user" ? parseFleetNotice(text) : null;
+// Assistant-kind items carry text blocks, not a single text field.
+const assistantNotice = computed(() =>
+  props.item.kind === "assistant" && !props.item.streaming
+    ? parseFleetNotice(props.item.blocks.find((b) => b.type === "text")?.text ?? "")
+    : null,
+);
 const anchoredJob = computed(() => {
   const item = props.item;
   if (item.kind !== "event" || item.entryKind !== "demo.job") return;
@@ -128,14 +134,14 @@ const entryClass = (item: TranscriptItem) =>
 <template>
   <article class="entry" :class="entryClass(item)">
     <template v-if="item.kind === 'user'"
-      ><div class="message-label">YOU <span>#{{ item.id }}</span></div>
+      ><div class="message-label">{{ systemNotice(item.text) ? 'SYSTEM' : 'YOU' }} <span>#{{ item.id }}</span></div>
       <FleetNoticeCard v-if="systemNotice(item.text)" :notice="systemNotice(item.text)!" />
       <div v-else class="user-message">{{ item.text }}</div>
       <ImageBlocks :images="item.images" label="User image"
     /></template>
     <template v-else-if="item.kind === 'assistant'"
       ><div class="message-label">
-        AGENT
+        {{ assistantNotice ? 'SYSTEM' : 'AGENT' }}
         <span v-if="item.streaming" class="streaming">Working</span
         ><span v-else>#{{ item.id }}</span
         ><button type="button"

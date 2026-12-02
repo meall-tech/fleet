@@ -11,7 +11,7 @@ import type { ToolCallView, TranscriptItem } from "../../fleet-sdk/src/transcrip
 import type { WireImage } from "../../fleet-sdk/src/api.ts";
 import { ArtifactCache, artifactReferences, terminalText } from "./artifacts.ts";
 import { c, markdownTheme } from "./theme.ts";
-import { parseHarnessMessage, parseFleetNotice, type HarnessLevel, type FleetNotice } from "./notices.ts";
+import { parseHarnessMessage, parseFleetNotice, noticeLevel, type HarnessLevel, type FleetNotice } from "./notices.ts";
 
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 /** Advanced by the app while a tool runs; running tool rows read it at render time. */
@@ -124,8 +124,11 @@ export class FleetNoticeRow implements Component {
     private expand: boolean,
   ) {}
   render(width: number) {
+    // Card color reflects the job run status: completed green (ok),
+    // failed/aborted/declined red, running/waiting amber, else info.
+    const headColor = { ok: c.ok, err: c.err, warn: c.warn, info: c.secondary }[noticeLevel(this.notice.status)] as (s: string) => string;
     const head = truncateToWidth(
-      `${c.secondary("▣")} ${c.bold("Fleet notice")} ${c.secondary(`· ${this.notice.kind}`)}`,
+      `${headColor("▣")} ${c.bold("Notice")} ${c.secondary(`· ${this.notice.kind}`)}`,
       width,
     );
     const rows = this.expand
