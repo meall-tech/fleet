@@ -37,6 +37,7 @@ import {
   attempt,
   boot,
   busy,
+  preset,
   device,
   interrupt,
   network,
@@ -60,6 +61,9 @@ import {
   toggleInspector,
 } from "./client/store";
 import { appIconUrl, ensureIconReactivity } from "./design/appIcon";
+import { createInstallController, manualInstallSteps, type InstallState } from "./pwa/install";
+import { clearShareQuery, parseShareQuery, readSharedDraft, SHARE_ERRORS } from "./pwa/share";
+import { ScreenWakeLock } from "./client/wake-lock";
 
 initTheme();
 const themeMode = ref<ThemeMode>(getThemeMode());
@@ -201,14 +205,54 @@ function resizeInspector(e: PointerEvent) {
   window.addEventListener("pointercancel", up);
 }
 
+// PWA install affordance (#89 item 4): available when beforeinstallprompt fires,
+// with manual guidance otherwise. Lives inside the theme menu.
+const install = createInstallController((state: InstallState) => (installState.value = state));
+const installState = ref<InstallState>(install.state());
+const installSteps = manualInstallSteps(navigator.userAgent);
+const installing = ref(false);
+async function requestInstall() {
+  if (installing.value) return;
+  installing.value = true;
+  try {
+    await install.prompt();
+  } finally {
+    installing.value = false;
+  }
+}
+
+// Wake lock (#89 item 8): keep the screen awake only while the focused
+// conversation is actively streaming; release as soon as it goes idle.
+const wakeLock = new ScreenWakeLock();
+watch(busy, (active) => (active ? wakeLock.start() : wakeLock.stop()), { immediate: false });
+
 onMounted(() => {
   document.addEventListener("keydown", keydown);
   document.addEventListener("pointerdown", dismissCreationMenu);
   document.addEventListener("pointerdown", dismissThemeMenu);
+  const detachInstall = install.connect(window);
+  onBeforeUnmount(detachInstall);
   void boot();
+  // Shared text (#89 item 5): drain the SW draft into the composer draft of
+  // the currently selected session/agent, then clear the query parameter.
+  void (async () => {
+    const query = parseShareQuery(location.search);
+    if (!query.id && !query.error) return;
+    if (query.error) notify(SHARE_ERRORS[query.error]);
+    if (query.id) {
+      const worker = (await navigator.serviceWorker?.getRegistration())?.active ?? undefined;
+      const draft = await readSharedDraft(worker, query.id);
+      if (draft?.text) {
+        preset(draft.text);
+        notify("Shared text added to the composer.");
+      } else notify("The share expired. Share it again.");
+    }
+    clearShareQuery(location, history);
+  })();
 });
 onBeforeUnmount(() => {
   stream.stop();
+  wakeLock.stop();
   document.removeEventListener("keydown", keydown);
   document.removeEventListener("pointerdown", dismissCreationMenu);
   document.removeEventListener("pointerdown", dismissThemeMenu);
@@ -217,6 +261,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="shell">
+    <!-- Offline banner (#89 item 8): driven by the existing hub streamState. -->
+    <div v-if="streamState === 'offline'" class="pwa-offline-banner" role="status">
+      Offline — reconnecting to the hub. Runs continue on the device.
+    </div>
     <header class="topbar">
       <div class="brand">
         <FleetButton variant="icon" icon-only
@@ -260,6 +308,14 @@ onBeforeUnmount(() => {
               <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'indigo'" @click="pickThemeColor('indigo')">Indigo</FleetButton>
               <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'slate'" @click="pickThemeColor('slate')">Slate</FleetButton>
               <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'red'" @click="pickThemeColor('red')">Red</FleetButton>
+            </div>
+            <!-- PWA install affordance (#89 item 4). -->
+            <div v-if="installState.event" class="theme-group">
+              <FleetButton variant="primary" :disabled="installing" @click="requestInstall"><strong>Install Fleet</strong><small>Run as an app in its own window.</small></FleetButton>
+            </div>
+            <div v-else-if="installState.manual && !installState.installed" class="theme-group install-manual">
+              <strong>Install Fleet</strong>
+              <ol><li v-for="step in installSteps" :key="step">{{ step }}</li></ol>
             </div>
           </div>
         </div>
