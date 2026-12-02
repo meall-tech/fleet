@@ -10,235 +10,236 @@ h1,
 h2,
 h3,
 p {margin:0}
-h2 {font-size:8px}
-pre {font-size:8px}
-small {font-size:8px}
+h2 {font-size:12px}
+pre {font-size:12px}
+small {font-size:12px}
 .topbar {padding:0 13px 0 8.5px}
 .brand,
 .top-actions {gap:7px}
-.brand strong {font-size:8px;letter-spacing:-0.25px}
+.brand strong {font-size:12px;letter-spacing:-0.25px}
 .brandmark {margin-left:1.5px}
 .brand-separator {margin:0 1px}
-.icon-button {padding:2px}
-.primary {padding:6px 9px}
-.primary.small {padding:4px 6px;font-size:8px}
-.secondary {padding:4px 6px;font-size:8px}
-.connection {gap:3.5px;font-size:8px}
-.version {font-size:8px;padding:2px 3px}
+/* legacy .icon-button/.primary/.secondary overrides absorbed by FleetButton variants (#70) */
+.fleet-btn--icon, .fleet-btn--icon-only {padding:2px}
+.fleet-btn--primary {padding:6px 9px}
+
+
+.connection {gap:3.5px;font-size:12px}
+.version {font-size:12px;padding:2px 3px}
 .session-heading {padding:12.5px 13px 10.5px}
-.eyebrow {font-size:8px;letter-spacing:0.9px}
-.session-heading h1 {font-size:8px;letter-spacing:-0.35px;gap:5px;margin:0 0 5px}
-.path {font-size:8px;gap:3.5px}
+.eyebrow {font-size:12px;letter-spacing:0.9px}
+.session-heading h1 {font-size:12px;letter-spacing:-0.35px;gap:5px;margin:0 0 5px}
+.path {font-size:12px;gap:3.5px}
 .session-status {gap:4.5px;margin-top:9.5px}
-.status-pill {gap:3px;padding:2px 4px;font-size:8px}
-.saved {margin-left:auto;gap:2.5px;font-size:8px}
-.background-pill {font-size:8px}
+.status-pill {gap:3px;padding:2px 4px;font-size:12px}
+.saved {margin-left:auto;gap:2.5px;font-size:12px}
+.background-pill {font-size:12px}
 .model-section {padding:9px 13px 11px}
-.section-label {font-size:8px;letter-spacing:0.65px;margin-bottom:6.5px}
+.section-label {font-size:12px;letter-spacing:0.65px;margin-bottom:6.5px}
 .section-label span + span {letter-spacing:0}
 .model-button {padding:5.5px 6.5px}
 .model-button img,
 .model-list img {padding:1.5px}
 .model-button > div {gap:1.5px}
-.model-button strong {font-size:8px}
-.model-button small {font-size:8px}
-.thinking-row {margin-top:5px;font-size:8px}
-.thinking-row select {padding:2px 1px;font-size:8px}
+.model-button strong {font-size:12px}
+.model-button small {font-size:12px}
+.thinking-row {margin-top:5px;font-size:12px}
+.thinking-row select {padding:2px 1px;font-size:12px}
 .metrics {margin-top:10.5px}
 .metrics > div {gap:2.5px}
-.metrics span {font-size:9.5px;letter-spacing:-0.25px}
-.metrics small {font-size:8px}
+.metrics span {font-size:11.5px;letter-spacing:-0.25px}
+.metrics small {font-size:12px}
 .stats-section {margin-top:12px}
 .stats-section .metrics {margin-top:7px}
-.usage-breakdown {margin-top:11px;font-size:8px}
+.usage-breakdown {margin-top:11px;font-size:12px}
 .usage-breakdown th,
 .usage-breakdown td {padding:5px 0}
 .inspector-tabs {padding:0 8px}
-.inspector-tabs button {font-size:8px;padding:7.5px 1.5px 6.5px;gap:3px}
-.count {font-size:8px;padding:0.5px 2px}
+.inspector-tabs button {font-size:12px;padding:7.5px 1.5px 6.5px;gap:3px}
+.count {font-size:12px;padding:0.5px 2px}
 .inspector-body {padding:11.5px 13px 16px}
 .panel-heading {gap:4.5px}
-.tag {font-size:8px;padding:1.5px 2.5px}
-.hint {font-size:8px;margin:4px 0 9px}
-.field-label {font-size:8px;letter-spacing:0.5px;margin-bottom:4px}
-.inline-input input {padding:5px;font-size:8px}
+.tag {font-size:12px;padding:1.5px 2.5px}
+.hint {font-size:12px;margin:4px 0 9px}
+.field-label {font-size:12px;letter-spacing:0.5px;margin-bottom:4px}
+.inline-input input {padding:5px;font-size:12px}
 .inline-input .icon-button {margin-right:2px}
 .counter-card {padding:8.5px 7.5px;margin:8px 0}
-.app-state-json {margin:8px 0 12px;padding:8px;font-size:8px}
+.app-state-json {margin:8px 0 12px;padding:8px;font-size:12px}
 .state-field:not(.state-root) {padding:6px;margin:5px 0}
 .state-field-heading {gap:4px;margin-bottom:6px}
-.state-field-heading strong {font-size:8px}
+.state-field-heading strong {font-size:12px}
 .state-field-heading select {padding:2.5px}
 .state-field textarea,
-.state-field input {font-size:8px}
+.state-field input {font-size:12px}
 .state-number {gap:4px}
 .state-number button {padding:5px}
 .state-boolean {gap:6px}
 .state-add {gap:4px;margin-top:6px}
 .state-add-button {margin-top:4px}
-.counter-card .field-label {font-size:8px;margin:0}
+.counter-card .field-label {font-size:12px;margin:0}
 .counter-card strong {font-size:16px;margin-top:2px}
-.counter-card .secondary {font-size:8px;padding:3.5px 4.5px}
-.note {gap:4px;font-size:8px;margin:0 0 5px}
+.counter-card .fleet-btn--secondary {font-size:12px;padding:3.5px 4.5px}
+.note {gap:4px;font-size:12px;margin:0 0 5px}
 .note > span {margin-top:3.5px}
 .notes {margin-bottom:7px}
 .raw {margin-top:8px;padding-top:6px}
-.raw summary {gap:3.5px;font-size:8px}
+.raw summary {gap:3.5px;font-size:12px}
 .raw summary:after {margin-left:auto}
-.raw summary span {font-size:8px;margin-left:auto}
+.raw summary span {font-size:12px;margin-left:auto}
 .raw pre {padding:5.5px}
-.raw textarea {font-size:8px}
+.raw textarea {font-size:12px}
 .raw button {margin-top:4px}
 .section-divider {margin:12.5px 0 11px}
 .demo-action {padding:6px 0;gap:5.5px}
 .demo-action > span:nth-child(2) {gap:2px}
-.demo-action strong {font-size:8px}
-.demo-action small {font-size:8px}
+.demo-action strong {font-size:12px}
+.demo-action small {font-size:12px}
 .job-card {margin-top:8px;padding:6.5px}
 .job-title {gap:2.5px}
-.job-title strong {font-size:8px}
+.job-title strong {font-size:12px}
 .progress {margin:7px 0 4px}
-.job-meta {font-size:8px;gap:3px}
+.job-meta {font-size:12px;gap:3px}
 .approval {gap:3.5px;margin-top:7.5px}
-.approval > span {font-size:8px;margin-bottom:1.5px}
-.approval button {font-size:8px;padding:3px 5px}
-.text-button {font-size:8px;margin-top:6px;padding:0}
-.inspector-footer {gap:4px;padding:0 11px;font-size:8px}
+.approval > span {font-size:12px;margin-bottom:1.5px}
+.approval button {font-size:12px;padding:3px 5px}
+.fleet-btn--ghost {font-size:12px;margin-top:6px;padding:0}
+.inspector-footer {gap:4px;padding:0 11px;font-size:12px}
 .inspector-footer .icon-button {margin-left:auto}
 .chat-header {padding:0 12.5px}
 .conversation-select {gap:4.5px}
-.conversation-select select {font-size:8px;padding:4px 1.5px}
-.fork-label {gap:1.5px;font-size:8px}
+.conversation-select select {font-size:12px;padding:4px 1.5px}
+.fork-label {gap:1.5px;font-size:12px}
 .chat-header-actions {gap:4px}
 .dropdown {padding:3px}
-.dropdown button {padding:5px 4.5px;font-size:8px}
+.dropdown button {padding:5px 4.5px;font-size:12px}
 .chat-scroll {padding:16px clamp(12px, 5vw, 44px) 10px}
 .chat-empty {padding:15px 0 24px}
 .agent-orb {margin-bottom:13px}
-.chat-empty .eyebrow {font-size:8px;letter-spacing:1.05px}
+.chat-empty .eyebrow {font-size:12px;letter-spacing:1.05px}
 .chat-empty h2 {font-size:13.5px;letter-spacing:-0.4px;margin:5.5px 0}
-.chat-empty p {font-size:8px}
+.chat-empty p {font-size:12px}
 .starter-grid {gap:6.5px;margin-top:17px}
 .starter-grid button {padding:9px;gap:3px}
 .starter-grid button > svg:first-child {margin-bottom:6.5px}
-.starter-grid strong {font-size:8px}
-.starter-grid span {font-size:8px}
+.starter-grid strong {font-size:12px}
+.starter-grid span {font-size:12px}
 .composer-region, .operator-inputs {padding:9px clamp(10px, 3vw, 23px) 8px}
-.composer textarea {padding:9px 10px 4.5px;font-size:8px}
+.composer textarea {padding:9px 10px 4.5px;font-size:12px}
 .composer-toolbar {padding:4.5px 5.5px 6px 8.5px;gap:3.5px}
 .composer-left,
 .composer-right {gap:6px}
-.context-indicator {gap:2.5px;font-size:8px}
-.send-actions select {font-size:8px;padding:2px}
-.interrupt {font-size:8px;padding:3px 4px}
-.composer-footnote {margin-top:5.5px;gap:6px;font-size:8px}
+.context-indicator {gap:2.5px;font-size:12px}
+.send-actions select {font-size:12px;padding:2px}
+.interrupt {font-size:12px;padding:3px 4px}
+.composer-footnote {margin-top:5.5px;gap:6px;font-size:12px}
 .composer-footnote > span:first-child {gap:3px}
 .entry {margin-bottom:13px}
-.message-label {gap:4px;font-size:8px;letter-spacing:0.65px;margin-bottom:5px}
-.message-label > span:not(.mini-pi):not(.streaming) {letter-spacing:0;font-size:8px}
-.user-message {font-size:8px}
+.message-label {gap:4px;font-size:12px;letter-spacing:0.65px;margin-bottom:5px}
+.message-label > span:not(.mini-pi):not(.streaming) {letter-spacing:0;font-size:12px}
+.user-message {font-size:12px}
 .pi-user {padding-bottom:10px}
-.markdown {font-size:8px}
+.markdown {font-size:12px}
 .markdown p {margin:0 0 7px}
 .markdown p:last-child {margin-bottom:0}
 .markdown h1,
 .markdown h2,
-.markdown h3 {font-size:8px;margin:11px 0 6px}
+.markdown h3 {font-size:12px;margin:11px 0 6px}
 .markdown ul,
 .markdown ol {padding-left:11.5px;margin:6px 0}
 .markdown li {margin:3px 0}
-.markdown code {font-size:8px;padding:1px 2.5px}
+.markdown code {font-size:12px;padding:1px 2.5px}
 .markdown pre {padding:8px;margin:7px 0}
 .markdown pre code {padding:0}
 .markdown td,
 .markdown th {padding:4px}
-.fork-button {font-size:8px;letter-spacing:0;margin-left:auto;padding:1.5px 2.5px}
-.event-line {gap:3.5px;font-size:8px;padding:4px 0}
+.fork-button {font-size:12px;letter-spacing:0;margin-left:auto;padding:1.5px 2.5px}
+.event-line {gap:3.5px;font-size:12px;padding:4px 0}
 .pi-tool-result {margin-top:-8.5px;margin-bottom:10px}
 .tool-call,
-.tool-result {margin:5px 0;font-size:8px}
+.tool-result {margin:5px 0;font-size:12px}
 .tool-call summary,
 .tool-result summary {gap:4.5px;padding:5px 6px}
 .tool-call summary:after,
 .tool-result summary:after {margin-left:auto}
-.tool-call summary code {font-size:8px}
+.tool-call summary code {font-size:12px}
 .tool-call pre,
 .tool-result pre {padding:5.5px;margin:0}
-.tool-result summary > span {font-size:8px}
+.tool-result summary > span {font-size:12px}
 .tool-status {margin-left:auto}
 .tool-section-label {gap:6px;padding:5px 6px}
 .tool-section-label .fork-button {margin-left:auto}
-.thinking {font-size:8px;margin:4px 0 8px}
-.thinking div {font-size:8px;margin-top:6px;padding-left:6px}
-.message-error {font-size:8px;padding:5px;margin-top:5px}
-.streaming {letter-spacing:0;font-size:8px;margin-left:auto}
+.thinking {font-size:12px;margin:4px 0 8px}
+.thinking div {font-size:12px;margin-top:6px;padding-left:6px}
+.message-error {font-size:12px;padding:5px;margin-top:5px}
+.streaming {letter-spacing:0;font-size:12px;margin-left:auto}
 .typing {gap:2.5px;padding:6px 0}
 .live-tool {padding:5.5px;margin:5px 0}
-.live-tool > div {gap:4px;font-size:8px}
-.live-tool > div > span {margin-left:auto;font-size:8px}
+.live-tool > div {gap:4px;font-size:12px}
+.live-tool > div > span {margin-left:auto;font-size:12px}
 .queue {margin-bottom:5px;padding:2.5px 5px}
-.queue > div {gap:3.5px;font-size:8px}
-.history-banner {gap:3.5px;padding:4px 13px;font-size:8px}
-.empty-panel {padding:15px 0;gap:6px;font-size:8px}
+.queue > div {gap:3.5px;font-size:12px}
+.history-banner {gap:3.5px;padding:4px 13px;font-size:12px}
+.empty-panel {padding:15px 0;gap:6px;font-size:12px}
 .task-card {padding:6.5px;margin:5px 0}
 .task-card.child {margin-left:7px}
 .task-card > div:first-child {gap:3px}
-.task-card strong {font-size:8px}
-.task-card p {font-size:8px;margin:4px 0 5.5px}
+.task-card strong {font-size:12px}
+.task-card p {font-size:12px;margin:4px 0 5.5px}
 .hook-card {padding:7px;margin-bottom:10px}
 .hook-card > div {gap:4px}
-.hook-card strong {font-size:8px}
-.hook-card p {font-size:8px;margin-top:5px}
+.hook-card strong {font-size:12px}
+.hook-card p {font-size:12px;margin-top:5px}
 .switch {margin-left:auto;padding:1px}
 .tool-row {padding:6px 0}
 .tool-row summary {gap:3.5px}
-.tool-row strong {font-size:8px}
-.tool-row .tag {margin-left:auto;font-size:8px}
-.tool-row p {font-size:8px;margin:6px 0}
-.tool-signature {margin:0 0 6px;padding:6px 7px;font-size:7px}
-.prompt-chip {font-size:8px;padding:7px 0}
+.tool-row strong {font-size:12px}
+.tool-row .tag {margin-left:auto;font-size:12px}
+.tool-row p {font-size:12px;margin:6px 0}
+.tool-signature {margin:0 0 6px;padding:6px 7px;font-size:11px}
+.prompt-chip {font-size:12px;padding:7px 0}
 .sessions-drawer {padding:12px 9px}
 .sessions-drawer header {margin-bottom:11px;padding:0 3.5px}
-.sessions-drawer h2 {font-size:8.5px}
-.sessions-drawer h2 span {font-size:8px;margin-left:3px}
-.sessions-drawer > .primary {margin:0 3px 11px}
+.sessions-drawer h2 {font-size:11px}
+.sessions-drawer h2 span {font-size:12px;margin-left:3px}
+.sessions-drawer > .fleet-btn--primary {margin:0 3px 11px}
 .session-item {gap:5px;padding:7.5px;margin-bottom:3.5px}
-.session-item strong {font-size:8px}
-.session-item .path {font-size:8px}
-.session-model {gap:3px;font-size:8px}
+.session-item strong {font-size:12px}
+.session-item .path {font-size:12px}
+.session-model {gap:3px;font-size:12px}
 .session-model img {padding:0.5px}
-.sessions-drawer footer {gap:4px;padding:9px 4px 0;font-size:8px}
+.sessions-drawer footer {gap:4px;padding:9px 4px 0;font-size:12px}
 .modal-backdrop {padding:12px}
 .modal {padding:14px}
 .modal header {margin-bottom:13.5px;gap:6px}
 .modal header h2 {font-size:11px;letter-spacing:-0.25px;margin-top:3.5px}
-.modal label {gap:4.5px;margin-top:10px;font-size:8px}
+.modal label {gap:4.5px;margin-top:10px;font-size:12px}
 .modal input,
-.modal select {font-size:8px;padding:6px}
-.modal small.path {font-size:8px;margin-top:-0.5px}
+.modal select {font-size:12px;padding:6px}
+.modal small.path {font-size:12px;margin-top:-0.5px}
 .modal footer {gap:5px;margin-top:13px}
 .model-list {margin-top:6px}
 .model-list button {padding:6px 5px;gap:6px}
 .model-list button > div {gap:2.5px}
-.model-list strong {font-size:8px}
-.model-list small {font-size:8px}
+.model-list strong {font-size:12px}
+.model-list small {font-size:12px}
 .model-modal .hint {margin:7px 0 0}
 .learning-list {padding:0;gap:11.5px}
 .learning-list li {gap:8.5px}
-.learning-list li > span {font-size:8px}
-.learning-list strong {font-size:8px}
-.learning-list p {font-size:8px;margin-top:2.5px}
-.toast {gap:5px;padding:6.5px 9.5px;font-size:8px}
+.learning-list li > span {font-size:12px}
+.learning-list strong {font-size:12px}
+.learning-list p {font-size:12px;margin-top:2.5px}
+.toast {gap:5px;padding:6.5px 9.5px;font-size:12px}
 .state-json-actions {gap:5px;margin-bottom:10px}
 .state-json-actions .hint {margin:0}
 textarea.app-state-json {margin-bottom:5px}
-.error-banner {gap:5px;padding:5px 12.5px;font-size:8px}
+.error-banner {gap:5px;padding:5px 12.5px;font-size:12px}
 .welcome {padding:17.5px}
 .welcome-symbol {margin-bottom:16.5px}
-.welcome .eyebrow {font-size:8px;letter-spacing:1.3px}
+.welcome .eyebrow {font-size:12px;letter-spacing:1.3px}
 .welcome h1 {font-size:clamp(18px, 4.6vw, 32px);letter-spacing:-1.25px;margin:10px 0}
-.welcome p {font-size:8px;margin:2px 0 15px}
-.welcome-features {gap:16.5px;margin-top:35px;font-size:8px}
+.welcome p {font-size:12px;margin:2px 0 15px}
+.welcome-features {gap:16.5px;margin-top:35px;font-size:12px}
 .welcome-features > span {gap:4px}
 .session-heading,
   .model-section {padding-left:10px;padding-right:10px}
@@ -249,10 +250,10 @@ textarea.app-state-json {margin-bottom:5px}
 .topbar {padding-right:8px}
 .topbar {padding:0 6px}
 .brand {gap:4px}
-.brand strong {font-size:8px}
+.brand strong {font-size:12px}
 .top-actions {gap:2.5px}
 .session-heading {padding:8.5px 10px 5px}
-.session-heading h1 {font-size:9.5px;margin:2.5px 0}
+.session-heading h1 {font-size:11.5px;margin:2.5px 0}
 .inspector-tabs {padding:0 6.5px}
 .inspector-tabs button {padding:5.5px 1.5px}
 .inspector-body {padding:8.5px 10px}
@@ -264,7 +265,7 @@ textarea.app-state-json {margin-bottom:5px}
 .composer-right {gap:4px}
 .modal {padding:11px}
 .welcome-features {gap:10px;margin-top:20px}
-.toast {font-size:8px}
+.toast {font-size:12px}
 .model-section {padding:4.5px 10px}
 .model-button {padding:3.5px 5px}
 .model-button img,
@@ -280,7 +281,7 @@ img[src$="openai.png"] {padding:1.5px}
 .composer-left,
 .composer-right {gap:4px}
 .brand {gap:5px}
-.brand strong {font-size:8px}
+.brand strong {font-size:12px}
 .inspector-tabs {padding:0 2px}
 .inspector-tabs button {gap:2px;padding:6px 2px}
 .inspector-body {padding:9px 8px}
@@ -291,9 +292,9 @@ img[src$="openai.png"] {padding:1.5px}
 .send-actions select {padding-left:0}
 .chat-empty {padding:12px 0}
 .modal {padding:10px}
-.top-actions .primary {padding:4px}
-.full-directory {font-size:8px}
-.markdown :is(h4, h5, h6, small, sub, sup) {font-size:8px}
+.top-actions .fleet-btn--primary {padding:4px}
+.full-directory {font-size:12px}
+.markdown :is(h4, h5, h6, small, sub, sup) {font-size:12px}
 .inspector > .inspector-tabs {padding:0 4px}
 .inspector > .inspector-tabs button {gap:2.5px;padding:5px 2px}
 .inspector-body.session-panel {padding:0 0 12px}
@@ -306,27 +307,27 @@ img[src$="openai.png"] {padding:1.5px}
 .lineage-picker {padding:4px 0}
 .lineage-toolbar {gap:2px}
 .conversation-lineage {gap:2px}
-.lineage-crumb {padding:3.5px 4.5px;font-size:8px}
-.lineage-source {margin:2px 4.5px 0;font-size:8px}
+.lineage-crumb {padding:3.5px 4.5px;font-size:12px}
+.lineage-source {margin:2px 4.5px 0;font-size:12px}
 .conversation-picker {padding:4px}
-.conversation-picker-heading {font-size:8px;padding:5px 6px 7px}
+.conversation-picker-heading {font-size:12px;padding:5px 6px 7px}
 .conversation-choice {gap:7px;padding:6px}
 .conversation-choice-content {gap:3px}
-.choice-lineage {gap:2.5px;font-size:8px}
-.choice-source {font-size:8px}
+.choice-lineage {gap:2.5px;font-size:12px}
+.choice-source {font-size:12px}
 .chat-header {padding:4px 5px;gap:2px}
 .chat-header-actions {margin-left:auto}
 .lineage-crumb {padding:3.5px}
-.send-actions .queue-mode select {padding:3.5px 18px 3.5px 6px;font-size:8px}
+.send-actions .queue-mode select {padding:3.5px 18px 3.5px 6px;font-size:12px}
 .switch {padding:2px}
 .state-boolean .switch {margin-left:0}
 .task-section {margin-top:12px;padding-top:10px}
 .task-section h3,
-.task-example h4 {gap:4px;margin:0 0 5px;font-size:8px}
+.task-example h4 {gap:4px;margin:0 0 5px;font-size:12px}
 .task-example {padding:8px;margin-top:6px}
 .task-example p,
 .task-explanation p,
-.task-empty {font-size:8px;margin:4px 0 7px}
+.task-empty {font-size:12px;margin:4px 0 7px}
 .task-decision-buttons {gap:4px;margin:8px 0}
 .tasks-panel .task-note {margin-bottom:0}
 .tasks-panel .task-card .raw {margin-top:6px}
@@ -336,166 +337,166 @@ img[src$="openai.png"] {padding:1.5px}
 .draft-field #message-editor {padding:5px 22px 5px 6px}
 .composer-toolbar,.mini-usage {gap:2px}
 .mini-usage {margin-right:auto}
-.mini-usage button {gap:2px;font-size:0.375rem}
+.mini-usage button {gap:2px;font-size:0.75rem}
 .model-dialog[open] {margin:auto;padding:0}
 .send-actions {gap:3px}
 .net-workspace > .inspector-resizer {margin-right:-3px}
-.network-summary {gap:3px;font-size:7.5px;padding:1.5px 5px;margin-left:3px}
+.network-summary {gap:3px;font-size:11px;padding:1.5px 5px;margin-left:3px}
 .panel-rail {gap:3px;padding:5px 0}
 .panel-rail .panel-toggle {margin-bottom:3px}
-.rail-tab .count {font-size:5.5px;padding:0 2px}
+.rail-tab .count {font-size:9px;padding:0 2px}
 .inspector-tabs .panel-toggle {margin-left:auto}
-.tree-head {padding:5px 6px 5px 8px;font-size:7px;letter-spacing:0.8px}
+.tree-head {padding:5px 6px 5px 8px;font-size:11px;letter-spacing:0.8px}
 .tree-head span {gap:4px}
 .tree-list {padding:2px 3px 6px}
 .tree-empty {padding:6px 5px}
-.tree-row {gap:3.5px;padding:1.5px 3px 1.5px calc(2px + var(--depth) * 8px);font-size:7.5px}
+.tree-row {gap:3.5px;padding:1.5px 3px 1.5px calc(2px + var(--depth) * 8px);font-size:11px}
 .tree-row .chev {padding:0}
-.tree-row.device .name {font-size:7.5px}
-.tree-row .badge {font-size:6px;padding:0.5px 2.5px}
+.tree-row.device .name {font-size:11px}
+.tree-row .badge {font-size:10px;padding:0.5px 2.5px}
 .tree-row .meta,
-.tree-row .path {font-size:6.5px}
+.tree-row .path {font-size:10.5px}
 .tree-row .acts {margin-left:auto;gap:1px}
-.tree-row .bg-count {gap:2px;font-size:6.5px}
+.tree-row .bg-count {gap:2px;font-size:10.5px}
 .tree-row > .dot.work,
 .tree-row > .bg-count {margin-left:auto}
 .tree-row > .dot.work + .bg-count {margin-left:3px}
 .tree-resizer {margin:0 -1.5px}
 .crumbs {gap:2px;padding:1px 0}
 .crumb {gap:1px;padding:2.5px 5px 3px}
-.crumb-kind {font-size:5.5px;letter-spacing:0.6px}
-.crumb-main {gap:3.5px;font-size:8.5px}
+.crumb-kind {font-size:9px;letter-spacing:0.6px}
+.crumb-main {gap:3.5px;font-size:11px}
 .crumb-sep {margin-bottom:4px}
-.history-divider {gap:4px;font-size:7px;margin:4px 0 9px;letter-spacing:0.5px}
+.history-divider {gap:4px;font-size:11px;margin:4px 0 9px;letter-spacing:0.5px}
 .retry-note {margin-top:2px}
 .modal .field {gap:4.5px;margin-top:10px}
 .dir-browser {gap:4px}
 .dir-path {gap:4px}
-.dir-path input {font-size:7px !important}
+.dir-path input {font-size:11px !important}
 .dir-list {padding:2px}
-.dir-item {padding:3px 4px;font-size:7.5px}
+.dir-item {padding:3px 4px;font-size:11px}
 .device-result {gap:5px;margin-top:9px;padding:6px}
 .offline-panel .chat-empty {margin:0 auto;gap:3px}
 .offline-panel .eyebrow {letter-spacing:0.25px}
-.offline-error {font-size:7px}
+.offline-error {font-size:11px}
 .offline-command {gap:4px;margin:5px 0 2px;padding:5px 7px}
-.offline-command code {font-size:8.5px}
+.offline-command code {font-size:11px}
 .offline-actions {gap:5px;margin-top:8px}
 .slash-menu {margin:0;padding:3px}
 .slash-menu li {gap:5px;padding:3.5px 5px}
-.slash-menu code {font-size:7.5px}
-.slash-args {font-size:7px}
-.slash-desc {margin-left:auto;font-size:7px}
+.slash-menu code {font-size:11px}
+.slash-args {font-size:11px}
+.slash-desc {margin-left:auto;font-size:11px}
 .management-action-grid {gap:0.375rem}
 .management-action-grid button {gap:0.25rem}
 .management-action-grid span {font-size:0.425rem}
 .tree-head .manage-trigger {padding:0.125rem;font-size:0.35rem}
-.tree-head .network-device-count {font-size:0.375rem;letter-spacing:normal}
+.tree-head .network-device-count {font-size:0.75rem;letter-spacing:normal}
 .job-run {margin:7px 0 3px;padding:8px 9px 7px}
 .job-run-head {gap:6px}
-.job-run-titles h3 {margin:1px 0 0;font-size:9.5px}
-.job-run-eyebrow {gap:2px 6px;font-size:8px;letter-spacing:0.6px}
+.job-run-titles h3 {margin:1px 0 0;font-size:11.5px}
+.job-run-eyebrow {gap:2px 6px;font-size:12px;letter-spacing:0.6px}
 .job-run-repeat {gap:2.5px;letter-spacing:0}
-.job-run-status {gap:3.5px;padding:2px 4.5px;font-size:8px}
-.job-run-about {margin:6px 0 4px;font-size:8px}
-.job-run-meta {gap:3px 7px;font-size:8px}
+.job-run-status {gap:3.5px;padding:2px 4.5px;font-size:12px}
+.job-run-about {margin:6px 0 4px;font-size:12px}
+.job-run-meta {gap:3px 7px;font-size:12px}
 .job-stepper {gap:4px 0;margin:8px 0 6px;padding:0}
 .job-stepper li:not(:last-child)::after {margin:0 4px}
-.job-chip {gap:3.5px;padding:2px 5.5px 2px 2px;font-size:8px}
-.job-step-dot {font-size:7.5px}
+.job-chip {gap:3.5px;padding:2px 5.5px 2px 2px;font-size:12px}
+.job-step-dot {font-size:11px}
 .job-phases {gap:3px}
-.job-phase > summary {gap:2px 5px;padding:4.5px 6px;font-size:8px}
+.job-phase > summary {gap:2px 5px;padding:4.5px 6px;font-size:12px}
 .job-phase-time {margin-left:auto}
 .job-phase-about,
-.job-phase-empty {margin:0;padding:0 6px 4px 17px;font-size:8px}
+.job-phase-empty {margin:0;padding:0 6px 4px 17px;font-size:12px}
 .job-steps {margin:0;padding:0 6px 5px 17px;gap:2.5px}
-.job-steps > li {font-size:8px}
+.job-steps > li {font-size:12px}
 .job-steps summary,
 .job-step-line {gap:4.5px}
 .job-steps summary::after {margin-left:1px}
-.job-steps code {font-size:8px;padding:0.5px 3px}
+.job-steps code {font-size:12px;padding:0.5px 3px}
 .job-step-state {gap:2.5px}
-.job-steps pre {margin:2px 0 1px 12.5px;padding:3.5px 4.5px;font-size:8px}
+.job-steps pre {margin:2px 0 1px 12.5px;padding:3.5px 4.5px;font-size:12px}
 .job-step-link {margin:1px 0 0 12.5px}
 .job-approval {margin-top:6px;padding:6px 7px}
 .job-approval > div:first-child {gap:4px}
-.job-approval p {margin:3px 0 5px;font-size:8px}
+.job-approval p {margin:3px 0 5px;font-size:12px}
 .job-approval-buttons {gap:4px}
-.job-run-foot {gap:4px 7px;margin-top:6px;padding-top:5px;font-size:8px}
+.job-run-foot {gap:4px 7px;margin-top:6px;padding-top:5px;font-size:12px}
 .job-def {margin-top:6px;padding:6.5px}
 .job-def-head {gap:4px}
-.job-def-head strong {margin-right:auto;font-size:8px}
-.job-def p {margin:4px 0;font-size:8px}
+.job-def-head strong {margin-right:auto;font-size:12px}
+.job-def p {margin:4px 0;font-size:12px}
 .job-chain {gap:3px 2px;margin:4px 0;padding:0}
-.job-chain li {gap:2.5px;padding:1.5px 4.5px 1.5px 1.5px;font-size:8px}
-.job-chain li span {font-size:7px}
+.job-chain li {gap:2.5px;padding:1.5px 4.5px 1.5px 1.5px;font-size:12px}
+.job-chain li span {font-size:11px}
 .job-chain li:not(:last-child)::after {margin-left:2px}
 .job-def-meta {gap:3px}
-.job-def-meta code {font-size:8px}
-.job-def-last {gap:3px 5px;margin-top:5px;font-size:8px}
-.job-def-last .text-button {margin-top:0}
+.job-def-meta code {font-size:12px}
+.job-def-last {gap:3px 5px;margin-top:5px;font-size:12px}
+
 .job-def-run {margin-top:6px}
 .task-tree {margin:0 0 6px;padding:0;gap:2px}
-.task-row {gap:2px 4px;padding:3.5px 5px;margin-left:calc(var(--depth) * 9px);font-size:8px}
-.task-row small {font-size:8px}
-.task-row .text-button {margin-top:0}
+.task-row {gap:2px 4px;padding:3.5px 5px;margin-left:calc(var(--depth) * 9px);font-size:12px}
+.task-row small {font-size:12px}
+
 .context-section {margin-top:9px}
-.context-numbers {gap:3px 4px;font-size:8px}
+.context-numbers {gap:3px 4px;font-size:12px}
 .context-numbers strong {font-size:11px}
 .context-compacting {gap:3px;margin-left:auto}
 .context-bar {margin:20px 0 22px}
 .context-marker {padding:0;margin-left:-1px}
-.context-marker-label {font-size:8px}
+.context-marker-label {font-size:12px}
 .context-hint {margin:0 0 5px}
-.context-details-toggle {gap:2px;padding:0;font-size:8px;letter-spacing:0}
-.compaction-modal p {margin:0 0 6px;font-size:8px}
+.context-details-toggle {gap:2px;padding:0;font-size:12px;letter-spacing:0}
+.compaction-modal p {margin:0 0 6px;font-size:12px}
 .modal .context-toggle {gap:4px;margin-top:3px}
 .modal .context-toggle input {padding:0}
-.context-toggle {gap:2px 4px;font-size:8px}
-.context-toggle small {font-size:8px}
+.context-toggle {gap:2px 4px;font-size:12px}
+.context-toggle small {font-size:12px}
 .extensions-panel {gap:11px}
 .extensions-panel > .panel-heading {margin-bottom:0}
 .ext-core, .ext-card {padding:8px}
-.ext-core p, .ext-description {margin:5px 0 0;font-size:7px}
+.ext-core p, .ext-description {margin:5px 0 0;font-size:11px}
 .ext-core ul {gap:3px;margin:6px 0 0;padding:0}
-.ext-core li, .ext-badge {padding:2px 4px;font-size:6px}
+.ext-core li, .ext-badge {padding:2px 4px;font-size:10px}
 .ext-section {gap:6px}
 .ext-section > .hint {margin:0}
 .ext-section-heading {gap:4px 6px}
-.ext-section-heading h3 {margin:0;font-size:7.5px}
+.ext-section-heading h3 {margin:0;font-size:11px}
 .ext-section-heading > :last-child:not(h3) {margin-left:auto}
 .ext-pack-grid {gap:7px}
 .ext-head {gap:6px}
 .ext-identity {gap:2px}
-.ext-head strong {font-size:7.5px}
-.ext-head code, .ext-capabilities code {font-size:5.5px}
+.ext-head strong {font-size:11px}
+.ext-head code, .ext-capabilities code {font-size:9px}
 .ext-badges {gap:4px;margin-top:6px}
-.ext-status {font-size:6px}
-.ext-pack > .hint {margin:5px 0 0;font-size:6px}
-.ext-member-heading {gap:4px;margin-top:9px;font-size:6px}
-.ext-enable-all {padding:2.5px 5px;font-size:6px}
+.ext-status {font-size:10px}
+.ext-pack > .hint {margin:5px 0 0;font-size:10px}
+.ext-member-heading {gap:4px;margin-top:9px;font-size:10px}
+.ext-enable-all {padding:2.5px 5px;font-size:10px}
 .ext-members {margin-top:4px}
 .ext-member {padding:7px 0}
 .ext-member:last-child {padding-bottom:0}
 .ext-card > .ext-member:first-child {padding-top:0}
-.ext-member .ext-description {margin-top:3px;font-size:6.5px}
+.ext-member .ext-description {margin-top:3px;font-size:10.5px}
 .extensions-panel .switch {padding:1.5px}
 .ext-capabilities {margin-top:8px;padding-top:6px}
-.ext-capabilities h4 {margin:0 0 4px;font-size:5.5px;letter-spacing:.08em}
+.ext-capabilities h4 {margin:0 0 4px;font-size:9px;letter-spacing:.08em}
 .ext-capabilities ul {gap:5px;margin:0;padding:0}
 .ext-capabilities li {gap:2px 4px}
-.ext-capabilities strong {font-size:6.5px}
-.ext-capabilities p {margin:0;font-size:6px}
+.ext-capabilities strong {font-size:10.5px}
+.ext-capabilities p {margin:0;font-size:10px}
 .ext-notice {padding:6px}
-.ext-notice p {margin:0 0 5px;font-size:6.5px}
+.ext-notice p {margin:0 0 5px;font-size:10.5px}
 .ext-prompts {gap:6px;margin:6px 0 0;padding:6px 0 0}
-.ext-prompts li {gap:2.5px;font-size:6.5px}
+.ext-prompts li {gap:2.5px;font-size:10.5px}
 .ext-prompts label {gap:4px}
-.ext-prompts code {font-size:6px}
+.ext-prompts code {font-size:10px}
 .ext-prompts li > span {padding-left:12.5px}
 .ext-prompts details {padding-left:12.5px}
 .ext-prompts summary {padding:2px 0}
-.ext-prompts pre {margin:3px 0 0;padding:5px;font-size:6px}
+.ext-prompts pre {margin:3px 0 0;padding:5px;font-size:10px}
 .extensions-panel {gap:9px}
 .ext-core, .ext-card {padding:6.5px}
 .ext-head {gap:4px}
@@ -504,27 +505,27 @@ img[src$="openai.png"] {padding:1.5px}
 .tool-row summary .tag.tool-disabled + .tag {margin-left:auto}
 .proactive-panel {gap:7px}
 .proactive-section {gap:4.5px}
-.proactive-section h3 {gap:4px;margin:0;font-size:7px}
+.proactive-section h3 {gap:4px;margin:0;font-size:11px}
 .proactive-log, .proactive-incident-card {padding:5.5px}
-.proactive-log header, .proactive-incident-card header {gap:4px;font-size:6px}
+.proactive-log header, .proactive-incident-card header {gap:4px;font-size:10px}
 .proactive-log header > span {margin-left:auto}
 .proactive-log p, .proactive-incident-card p {margin:4px 0}
-.proactive-verdict {gap:4px;margin-top:4px;font-size:5.5px}
+.proactive-verdict {gap:4px;margin-top:4px;font-size:9px}
 .proactive-log-scroll {gap:4.5px;padding-right:2px}
 .proactive-incident-card {gap:2.5px}
 .proactive-incident-card header > span:first-child {gap:3.5px}
 .proactive-chat-toggle {gap:3px}
 .artifact-card, .pack-review-card {margin:6px 0;padding:8px}
 .artifact-heading, .pack-review-card > header {gap:4px}
-.artifact-heading > span {font-size:6px}
+.artifact-heading > span {font-size:10px}
 .artifact-card video, .artifact-card audio {margin:6px 0}
 .artifact-pdf, .artifact-sandbox {margin-top:6px}
-.artifact-source, .review-report {padding:6px;font-size:6px}
+.artifact-source, .review-report {padding:6px;font-size:10px}
 .artifact-actions {gap:6px;margin-top:6px}
 .artifact-actions dd {margin:2px 0 5px}
 .wire-images {gap:6px;margin:6px 0}
 .wire-images figure {margin:0}
-.review-facts {gap:4px 6px;font-size:6.5px}
+.review-facts {gap:4px 6px;font-size:10.5px}
 .review-facts dd {margin:0}
 .review-decision textarea {margin-top:4px}
 .pack-review-inbox-item {margin:6px 0}
@@ -579,7 +580,7 @@ img[src$="openai.png"] {padding:1.5px}
   /* Forks add a provenance line below the toolbar. Compact its controls too,
      not only the separate action group, while retaining the source text. */
   .chat-header .lineage-toolbar .icon-button { min-height: 24px; height: 24px; min-width: 24px; }
-  .chat-header .lineage-source { font-size: 8px; line-height: 12px; margin: 2px 4px 0; }
+  .chat-header .lineage-source { font-size: 12px; line-height: 16px; margin: 2px 4px 0; }
 
 }
 
