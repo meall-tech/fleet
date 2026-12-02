@@ -318,7 +318,9 @@
   opacity:0; pointer-events:none;
 }
 .tree-row:is(:hover, :focus-within, .focus) .acts { opacity:1; pointer-events:auto; }
-.tree-row .acts .fleet-btn { background:transparent; border-color:transparent; box-shadow:none; }
+/* Solid icon background: hovering/selected rows overlap the title text, so the
+   bare icons must sit on an opaque surface instead of transparent-over-text. */
+.tree-row .acts .fleet-btn { background: var(--panel); border-color:transparent; box-shadow:none; border-radius:6px; padding-inline:3px; }
 .tree-row .acts .fleet-btn:focus-visible { outline:var(--focus-ring); outline-offset:-2px; }
 .tree-row .bg-count {
   display: inline-flex;

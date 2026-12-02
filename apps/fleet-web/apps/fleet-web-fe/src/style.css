@@ -446,6 +446,11 @@ svg {
   flex: 1;
   padding: 15px 3px 13px;
   gap: 6px;
+  /* FleetButton's secondary variant draws a full 1px border; the tab rail keeps
+     only the 2px bottom underline, so strip the grey side/top borders. */
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
 }

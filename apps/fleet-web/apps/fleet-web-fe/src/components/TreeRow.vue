@@ -124,7 +124,7 @@ const title = computed(() => {
           @click="emit('action', 'new-session')"
         >
           <Plus :size="16" /></FleetButton>
-        ><FleetButton variant="icon" icon-only
+        <FleetButton variant="icon" icon-only
           class=""
           :aria-label="`Check ${label}`"
           title="Check connection now"
@@ -153,7 +153,7 @@ const title = computed(() => {
           @click="emit('action', 'new-agent')"
         >
           <Plus :size="16" /></FleetButton>
-        ><FleetButton variant="icon" icon-only
+        <FleetButton variant="icon" icon-only
           class=""
           :disabled="!online"
           :aria-label="`Rename session ${label}`"
@@ -161,7 +161,7 @@ const title = computed(() => {
           @click="emit('action', 'rename')"
         >
           <Pencil :size="16" /></FleetButton>
-        ><FleetButton variant="icon" icon-only
+        <FleetButton variant="icon" icon-only
           class=""
           :disabled="!online"
           :aria-label="`Archive session ${label}`"

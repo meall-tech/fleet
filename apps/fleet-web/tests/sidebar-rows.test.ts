@@ -98,3 +98,12 @@ test("session tree rows never surface an archived-count badge", async () => {
   assert.doesNotMatch(source, /archivedN|archivedCount/, "archived counts are not shown in the network tree");
   assert.doesNotMatch(source, /⌫/, "no archived-count marker glyph in tree rows");
 });
+
+test("tree rows: no stray '>' text nodes between action icons, solid icon backgrounds", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync("apps/fleet-web-fe/src/components/TreeRow.vue", "utf8");
+  assert.doesNotMatch(source, /\n\s*><FleetButton/, "no stray '>' text node between action icons");
+  const css = readFileSync("apps/fleet-web-fe/src/network.css", "utf8");
+  const rule = css.match(/\.tree-row \.acts \.fleet-btn \{[^}]*\}/);
+  assert.ok(rule && /background:\s*var\(--panel\)/.test(rule[0]), "action icons sit on an opaque surface, not transparent-over-text");
+});

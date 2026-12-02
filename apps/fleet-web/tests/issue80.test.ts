@@ -89,6 +89,9 @@ test('#80.6 (operator-corrected): tab bar keeps its bottom border, tabs are flat
   const block = style.match(/\.inspector-tabs \{\n[^}]*\}/) ?? [''];
   assert.equal(block[0].includes('border-top'), false, 'no top container border');
   assert.match(block[0], /border-bottom:\s*1px solid var\(--line\)/, 'bottom horizontal border kept (operator-corrected)');
+  const tabRule = style.match(/\.inspector-tabs button \{[^}]*\}/) ?? [''];
+  assert.match(tabRule[0], /border-left:\s*0/, 'tab elements have no grey side borders from the secondary FleetButton variant');
+  assert.match(tabRule[0], /border-right:\s*0/, 'tab elements have no grey side borders from the secondary FleetButton variant');
   assert.match(style, /\.inspector-tabs button\.active \{[\s\S]*?border-bottom-color: var\(--accent\);/,
     'the active accent underline remains');
   assert.doesNotMatch(style, /\.net-workspace > \.inspector \{[^}]*border-left:\s*1px/, 'no side border on the sidebar tabs panel');
