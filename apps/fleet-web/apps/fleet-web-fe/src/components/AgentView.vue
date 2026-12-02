@@ -381,6 +381,7 @@ watch(
       <span>Subagent Spawned and Owned by</span>
       <FleetButton variant="ghost" class="ownership-link" @click="choose(current.ownerAgentId)">agent #{{ current.ownerAgentId }}</FleetButton>
     </div>
+    <div class="chat-workspace">
     <div class="chat-viewport">
     <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">
       <div v-if="!agentState.ready" class="chat-empty">
@@ -477,5 +478,6 @@ watch(
         <ModelDropdown />
       </div>
     </Composer>
+    </div>
   </section>
 </template>

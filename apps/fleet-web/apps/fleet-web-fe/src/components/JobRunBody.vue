@@ -21,7 +21,7 @@ import {
 import { jobRunDone, type JobPhaseRun, type JobRun, type JobStep } from "@sdk/jobs";
 import { decide, jobDef, now, openAgent, pending, seconds, stopRun } from "../client/jobs";
 
-const props = defineProps<{ run: JobRun }>();
+const props = defineProps<{ run: JobRun; expand?: boolean }>();
 const def = computed(() => jobDef(props.run.job));
 const done = computed(() => jobRunDone(props.run));
 const stepIcon = { command: Terminal, tool: Wrench, agent: Bot, state: Braces, approval: ShieldCheck, checkpoint: Flag, note: ListChecks };
@@ -52,7 +52,9 @@ JobStepLine.props = ["step"];
 const phaseSpec = (id: string) => def.value?.phases.find((p) => p.id === id);
 const phaseTime = (p: JobPhaseRun) =>
   p.startedAt ? seconds((p.endedAt ?? (p.status === "running" || p.status === "waiting" ? now.value : p.startedAt)) - p.startedAt) : "";
-const open = (p: JobPhaseRun) => p.status !== "pending" && p.status !== "skipped";
+// Inline conversation card: phases are collapsed by default (the chat view stays
+// compact); the details overlay expands everything.
+const phaseOpen = () => !!props.expand;
 const approvalPhase = computed(() => props.run.phases.find((p) => p.status === "waiting"));
 </script>
 
@@ -77,7 +79,7 @@ const approvalPhase = computed(() => props.run.phases.find((p) => p.status === "
   </ol>
 
   <div class="job-phases">
-    <details v-for="(phase, i) in run.phases" :key="phase.id" class="job-phase" :class="`ph-${phase.status}`" :open="open(phase)">
+    <details v-for="(phase, i) in run.phases" :key="phase.id" class="job-phase" :class="`ph-${phase.status}`" :open="phaseOpen(phase)">
       <summary>
         <span class="job-phase-n">{{ i + 1 }}</span>
         <strong>{{ phase.label }}</strong>

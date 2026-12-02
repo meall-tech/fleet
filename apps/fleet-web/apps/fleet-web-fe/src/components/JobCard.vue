@@ -74,7 +74,7 @@ onUnmounted(() => {
 
     <JobParamsTable :run="run" />
 
-    <JobRunBody :run="run" />
+    <JobRunBody :run="run" :expand="false" />
 
     <div class="job-run-zoom-row">
       <FleetButton variant="ghost" size="sm" class="job-run-zoom" data-job-zoom aria-label="View job run details" @click="openDetails">
@@ -101,7 +101,7 @@ onUnmounted(() => {
           </FleetButton>
         </header>
         <JobParamsTable :run="run" :truncate="false" />
-        <JobRunBody :run="run" />
+        <JobRunBody :run="run" :expand="true" />
       </section>
     </div>
   </article>
