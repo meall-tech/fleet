@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
           @click="ui.drawer = !ui.drawer"
         >
           <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></FleetButton>
-        ><img class="brandmark" :src="brandIcon" alt="Fleet network of agents" /><strong
+        <img class="brandmark" :src="brandIcon" alt="Fleet network of agents" /><strong
           >MeAll Fleet</strong
         >
         <div class="creation-menu-wrap">
@@ -251,6 +251,15 @@ onBeforeUnmount(() => {
               <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'green'" :class="{ active: themeColor === 'green' }" @click="pickThemeColor('green')">Fleet Green</FleetButton>
               <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'amber'" :class="{ active: themeColor === 'amber' }" @click="pickThemeColor('amber')">Amber</FleetButton>
               <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'violet'" :class="{ active: themeColor === 'violet' }" @click="pickThemeColor('violet')">Violet</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'blue'" @click="pickThemeColor('blue')">Blue</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'cyan'" @click="pickThemeColor('cyan')">Cyan</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'teal'" @click="pickThemeColor('teal')">Teal</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'rose'" @click="pickThemeColor('rose')">Rose</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'pink'" @click="pickThemeColor('pink')">Pink</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'orange'" @click="pickThemeColor('orange')">Orange</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'indigo'" @click="pickThemeColor('indigo')">Indigo</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'slate'" @click="pickThemeColor('slate')">Slate</FleetButton>
+              <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'red'" @click="pickThemeColor('red')">Red</FleetButton>
             </div>
           </div>
         </div>

@@ -64,7 +64,7 @@ const stop = (run: JobRun) => attempt(() => deviceClient(props.target.deviceId).
     :title="item.title"
     @click="navigate(item)"
   >
-    <FleetButton variant="secondary" v-if="workers" class="chev" tabindex="-1" :aria-label="open ? `Collapse ${item.title}` : `Expand ${item.title}`" @click.stop="emit('toggle')">
+    <FleetButton variant="ghost" v-if="workers" class="chev" tabindex="-1" :aria-label="open ? `Collapse ${item.title}` : `Expand ${item.title}`" @click.stop="emit('toggle')">
       <ChevronDown v-if="open" :size="16" /><ChevronRight v-else :size="16" />
     </FleetButton>
     <span v-else class="chev" />

@@ -192,8 +192,10 @@ test('#70.3: primitives render their props/slots/aria contracts (mounted, non-br
 });
 
 /* -------------------------------------- 5. composer visibility + model dropdown */
-test('#70.5: composer context bar and model selector are never hidden', () => {
+test('#70.5: composer controls remain available with progressive width fallback', () => {
  const view = read('src/components/AgentView.vue');
+ const css = read('src/style.css');
+ for (const width of [640, 480, 320]) assert.ok(css.includes(`@container (max-width: ${width}px)`));
  assert.match(view, /class="mini-usage"/, 'mini-usage block present');
  assert.doesNotMatch(view, /v-if="!\(inspectorExpanded && ui\.tab === 'session'\)"/, 'the hiding gate is gone');
  assert.match(view, /composer-context-shortcut/, 'context shortcut rendered');

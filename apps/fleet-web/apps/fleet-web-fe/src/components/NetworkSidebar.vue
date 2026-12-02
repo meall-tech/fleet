@@ -593,7 +593,7 @@ function keydown(e: KeyboardEvent) {
               to that local hub.
             </p>
           </div>
-          <div v-else class="management-content">
+          <div v-else class="management-content" :class="{ 'management-detail': managementSection }">
             <FleetButton variant="secondary"
               v-if="managementSection"
               class=""
@@ -612,7 +612,7 @@ function keydown(e: KeyboardEvent) {
                 class="management-card"
                 @click="chooseManagementSection(key)"
               >
-                <strong>{{ title }}</strong><span>{{ description }}</span>
+                <span aria-hidden="true">⚙</span><strong>{{ title }}</strong><span>{{ description }}</span><span class="management-access">Open →</span>
               </FleetButton>
             </nav>
             <section v-show="managementSection === 'attach'" class="management-card">
@@ -936,7 +936,7 @@ function keydown(e: KeyboardEvent) {
 }
 .management-content {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-height: 0;
   overflow: auto;
@@ -1048,4 +1048,11 @@ function keydown(e: KeyboardEvent) {
     padding: 14px 16px;
   }
 }
+</style>
+
+<style scoped>
+.management-action-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
+.management-action-grid .management-card { align-items:flex-start; text-align:left; padding:24px; min-height:180px; }
+.management-access { margin-top:auto; color:var(--accent); }
+.management-detail > button { justify-self:start; }
 </style>

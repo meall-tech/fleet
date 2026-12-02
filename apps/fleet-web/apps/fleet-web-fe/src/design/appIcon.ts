@@ -12,6 +12,16 @@ import type { ColorTheme, ThemeMode } from "./theme";
 import { getColorTheme, getThemeMode, onThemeChange } from "./theme";
 
 export const APP_ICON_FILES: Record<ColorTheme, string> = {
+  blue: "/icons/fleet-network-blue.svg",
+  cyan: "/icons/fleet-network-cyan.svg",
+  teal: "/icons/fleet-network-teal.svg",
+  rose: "/icons/fleet-network-rose.svg",
+  pink: "/icons/fleet-network-pink.svg",
+  orange: "/icons/fleet-network-orange.svg",
+  indigo: "/icons/fleet-network-indigo.svg",
+  slate: "/icons/fleet-network-slate.svg",
+  red: "/icons/fleet-network-red.svg",
+
   green: "/icons/fleet-network-green.svg",
   amber: "/icons/fleet-network-amber.svg",
   violet: "/icons/fleet-network-violet.svg",
@@ -21,6 +31,16 @@ const RESOLVED_MODE = "light" as const;
 
 /** Browser-chrome colors per theme, applied to <meta name="theme-color">. */
 export const THEME_COLORS: Record<ColorTheme, Record<ThemeMode, string>> = {
+  blue: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  cyan: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  teal: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  rose: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  pink: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  orange: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  indigo: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  slate: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  red: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+
   green: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
   amber: { system: "#fdf6ec", light: "#fdf6ec", dark: "#171208" },
   violet: { system: "#f7f5fd", light: "#f7f5fd", dark: "#131021" },

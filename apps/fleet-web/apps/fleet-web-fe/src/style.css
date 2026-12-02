@@ -2909,3 +2909,13 @@ textarea::placeholder {
   cursor: pointer;
 }
 .ownership-link:focus-visible { outline: var(--focus-ring); outline-offset: var(--ring-offset); }
+
+/* Composer responsiveness follows its own width, not the viewport. */
+.composer { container-type:inline-size; }
+.composer-toolbar { flex-wrap:nowrap; }
+.mini-usage { flex:1; flex-wrap:nowrap; }
+.mini-usage > :last-child { margin-left:auto; }
+.composer-toolbar select { width:auto; flex:none; }
+@container (max-width: 640px) { .context-info { display:none; } }
+@container (max-width: 480px) { #composer-context-shortcut { display:none; } }
+@container (max-width: 320px) { .mini-usage > :last-child { display:none; } }

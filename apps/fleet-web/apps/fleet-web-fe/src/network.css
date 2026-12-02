@@ -803,8 +803,8 @@
 .theme-menu button:focus-visible { outline: var(--focus-ring); outline-offset: var(--ring-offset); }
 @media (max-width: 480px) { .theme-menu { position: fixed; top: 60px; right: 12px; left: 12px; width: auto; } }
 
-.creation-menu { position: absolute; z-index: 100; top: calc(100% + 8px); left: 0; width: min(280px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-overlay); }
-.creation-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 10px; border: 0; border-radius: 6px; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+.creation-menu { position: absolute; z-index: 100; top: calc(100% + 8px); left: 0; width: min-content; min-width: min(280px, calc(100vw - 24px)); max-width: calc(100vw - 24px); padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-overlay); }
+.creation-menu button { white-space: normal; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 10px; border: 0; border-radius: 6px; color: inherit; background: transparent; text-align: left; cursor: pointer; }
 .creation-menu button:hover, .creation-menu button:focus-visible { background: var(--hover); }
 .creation-menu button:disabled { opacity: .5; cursor: not-allowed; }
 .creation-menu small { opacity: .75; }

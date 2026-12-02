@@ -7,7 +7,8 @@
  * on. No component logic depends on this beyond the header picker.
  */
 export type ThemeMode = "system" | "light" | "dark";
-export type ColorTheme = "green" | "amber" | "violet";
+export const COLOR_THEMES = ["green", "amber", "violet", "blue", "cyan", "teal", "rose", "pink", "orange", "indigo", "slate", "red"] as const;
+export type ColorTheme = (typeof COLOR_THEMES)[number];
 
 const MODE_KEY = "fleet:theme-mode";
 const COLOR_KEY = "fleet:theme-color";
@@ -80,7 +81,7 @@ export function initTheme(): { mode: ThemeMode; color: ColorTheme } {
     const storedMode = localStorage.getItem(MODE_KEY) as ThemeMode | null;
     if (storedMode === "system" || storedMode === "light" || storedMode === "dark") mode = storedMode;
     const storedColor = localStorage.getItem(COLOR_KEY) as ColorTheme | null;
-    if (storedColor === "green" || storedColor === "amber" || storedColor === "violet")
+    if (storedColor && COLOR_THEMES.includes(storedColor))
       color = storedColor;
   } catch {
     /* private storage: fall back to defaults */

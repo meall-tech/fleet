@@ -102,7 +102,7 @@ const title = computed(() => {
     :title="title"
     @click="emit('activate')"
   >
-    <FleetButton variant="secondary"
+    <FleetButton variant="ghost"
       v-if="hasChildren"
       class="chev"
       tabindex="-1"

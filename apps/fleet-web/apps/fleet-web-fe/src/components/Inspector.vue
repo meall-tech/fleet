@@ -462,6 +462,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             </FleetButton>
           </div>
           <p v-if="stateDirty" class="hint">Unsaved draft</p>
+          <div class="state-workspace" :data-mode="stateMode">
           <JsonView v-if="stateMode === 'Visualizer'" :text="stateDraft" />
           <HighlightedEditor
             v-if="stateMode === 'Raw JSON'"
@@ -496,6 +497,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             :disabled="stateSaving || stateDirty || !shared"
             @change="editState"
           />
+          </div>
         </template>
         <TasksPanel v-if="ui.tab === 'tasks'" />
         <ExtensionsPanel v-if="ui.tab === 'extensions'" />
@@ -576,6 +578,18 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
 </template>
 
 <style scoped>
-.state-mode-tabs { display: flex; gap: .5rem; margin-bottom: 1rem; }
+.state-mode-tabs { display: flex; gap: .5rem; padding: .35rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
+.state-mode-tabs > * { flex: 1; border-radius: 0; min-height: 2.5rem; }
 .state-mode-tabs [aria-selected="true"] { border-color: var(--accent); background: var(--bg-hover); }
+
+.state-workspace { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 1rem; min-width: 0; overflow: auto; }
+.state-mode-tabs { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); gap: .25rem; }
+.state-mode-tabs > * { border: 0; border-radius: 7px; color: var(--muted-foreground); }
+.state-mode-tabs [aria-selected="true"] { background: var(--elevated); color: var(--accent); box-shadow: var(--shadow-1); }
+.state-mode-tabs > *:focus-visible { outline: var(--focus-ring); outline-offset: var(--ring-offset); }
+.state-json-actions { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; padding-block: .75rem; flex-wrap: wrap; }
+.state-workspace :deep(.state-field) { padding: .6rem .75rem; border-inline-start: 2px solid var(--border); margin-block: .3rem; }
+.state-workspace :deep(.state-field-heading) { display: flex; align-items: center; gap: .6rem; font-weight: 600; }
+.state-workspace :deep(.state-add) { display: flex; flex-wrap: wrap; gap: .5rem; padding-block: .75rem; }
+.state-workspace :deep(textarea) { min-height: 18rem; line-height: 1.65; tab-size: 2; }
 </style>

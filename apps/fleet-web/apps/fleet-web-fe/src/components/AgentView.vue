@@ -250,7 +250,7 @@ watch(
             class="crumbs conversation-lineage"
             aria-label="Conversation lineage"
           >
-            <FleetButton variant="secondary" class="crumb" :title="`${device?.name} · ${device?.url}`" @click="revealDevice">
+            <FleetButton variant="ghost" class="crumb" :title="`${device?.name} · ${device?.url}`" @click="revealDevice">
               <span class="crumb-kind">device</span>
               <span class="crumb-main"
                 ><DeviceIcon :device="device" :size="18" /><span class="device-chip">{{
@@ -259,7 +259,7 @@ watch(
               >
             </FleetButton>
             <ChevronRight class="crumb-sep" :size="18" aria-hidden="true" />
-            <FleetButton variant="secondary" class="crumb" :title="sessionSummary?.cwd" @click="openWorkspace">
+            <FleetButton variant="ghost" class="crumb" :title="sessionSummary?.cwd" @click="openWorkspace">
               <span class="crumb-kind">workspace</span>
               <span class="crumb-main"
                 ><FolderOpen :size="18" aria-hidden="true" /><span class="crumb-name">{{
@@ -269,7 +269,7 @@ watch(
             </FleetButton>
             <template v-for="c in activeLineage" :key="c.id">
               <ChevronRight class="crumb-sep" :size="18" aria-hidden="true" />
-              <FleetButton variant="secondary"
+              <FleetButton variant="ghost"
                 class="crumb"
                 :class="{ current: c.id === selected?.agentId }"
                 :aria-current="c.id === selected?.agentId ? 'page' : undefined"
@@ -473,7 +473,7 @@ watch(
     />
     <Composer>
       <div class="mini-usage">
-        <FleetButton variant="ghost" id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" />{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</FleetButton>
+        <FleetButton variant="ghost" id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" /><span class="context-info">{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</span></FleetButton>
         <ModelDropdown />
       </div>
     </Composer>

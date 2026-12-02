@@ -185,14 +185,6 @@ function withdraw(id: number) {
       />
       <FleetButton variant="icon" icon-only v-if="multiline" type="button" class="draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></FleetButton></div>
       <div class="composer-toolbar"><slot />
-          <FleetButton variant="danger"
-            v-if="busy"
-            class="interrupt"
-            :disabled="!busy || interrupting"
-            title="Stop foreground work and owned subagents (Escape). Background jobs continue."
-            @click="interrupt"
-          >
-            <Octagon :size="24" class="stop-sign" fill="currentColor" />Abort</FleetButton>
         <div class="send-actions">
           <div class="queue-mode" :style="{ '--mode-width': `${mode === 'steer' ? 5 : mode === 'reject' ? 13 : 9}ch` }">
             <select
@@ -205,13 +197,14 @@ function withdraw(id: number) {
               <option value="reject">Reject if busy</option></select
             ><ChevronDown :size="24" aria-hidden="true" />
           </div>
-          <FleetButton variant="primary"
+          <FleetButton :variant="busy && !ui.composer.trim() ? 'danger' : 'primary'" icon-only
             class="send"
-            aria-label="Send message"
-            :disabled="!ui.composer.trim() || pending || !agentState.ready || !online"
-            @click="send"
+            :aria-label="busy && !ui.composer.trim() ? 'Abort foreground work' : 'Send message'"
+            :disabled="busy && !ui.composer.trim() ? interrupting : !ui.composer.trim() || pending || !agentState.ready || !online"
+            @click="busy && !ui.composer.trim() ? interrupt() : send()"
           >
-            <ArrowUp :size="20" />
+            <Octagon v-if="busy && !ui.composer.trim()" :size="20" />
+            <ArrowUp v-else :size="20" />
           </FleetButton>
         </div>
       </div>
