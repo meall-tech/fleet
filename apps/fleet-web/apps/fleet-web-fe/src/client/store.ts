@@ -55,6 +55,10 @@ export function select(target: AgentTarget | undefined, revealSelection = true) 
   overviewDeviceId.value = undefined;
   selected.value = target;
   ui.drawer = false;
+  /* #80 item 8: anything that reveals the conversation (tree entries, job-run
+     navigation, right-sidebar links) also closes the inspector overlay when
+     narrow, so the conversation is actually visible. */
+  if (narrow.value) ui.inspectorOverlay = false;
   pendingReveal = !!target && revealSelection;
   reveal();
 }
@@ -429,8 +433,12 @@ export const inspectorExpanded = computed(() =>
 /** Show the inspector, optionally on a tab: expand its column, or open it over the chat when narrow. */
 export function showInspector(tab?: string) {
   if (tab) ui.tab = tab;
-  if (narrow.value) ui.inspectorOverlay = true;
-  else layout.inspector = true;
+  /* #80 item 9: at most one sidebar on mobile — opening the inspector overlay
+     closes the network drawer. Desktop is unaffected. */
+  if (narrow.value) {
+    ui.inspectorOverlay = true;
+    ui.drawer = false;
+  } else layout.inspector = true;
 }
 
 export function hideInspector() {
@@ -440,7 +448,15 @@ export function hideInspector() {
 
 export function toggleTree() {
   if (!narrow.value) layout.tree = !layout.tree;
-  else if ((ui.drawer = !ui.drawer)) layout.tree = true;
+  else {
+    /* #80 item 9: at most one sidebar on mobile — opening the network drawer
+       closes the inspector overlay. */
+    ui.drawer = !ui.drawer;
+    if (ui.drawer) {
+      layout.tree = true;
+      ui.inspectorOverlay = false;
+    }
+  }
 }
 
 export function toggleInspector() {

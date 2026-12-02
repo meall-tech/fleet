@@ -431,8 +431,8 @@ svg {
 }
 .inspector-tabs {
   display: flex;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  /* #80 item 6: container borders removed for a flatter look; the active
+     tab keeps its accent underline. */
   padding: 0 16px;
   background: var(--surface);
 }
@@ -1107,6 +1107,12 @@ svg {
   font-size: 16px;
   color: var(--foreground);
 }
+/* #80 item 5 (operator default): the "Closing this window never interrupts your
+   agent" reassurance is removed on desktop and kept on mobile, where screen
+   space for reassurance is more valuable. */
+@media (min-width: 761px) {
+  .composer-footnote { display: none; }
+}
 .composer-footnote > span:first-child {
   display: flex;
   align-items: center;
@@ -1214,15 +1220,14 @@ svg {
   padding: 8px;
   text-align: left;
 }
+/* #80: the fork affordance is a bare, icon-only control; hover/focus opacity is
+   unchanged and the classless button reset supplies borderless background. */
 .fork-button {
   display: inline-flex;
   color: var(--foreground);
-  font-size: 16px;
-  letter-spacing: 0;
   margin-left: auto;
   opacity: 1;
   padding: 3px 5px;
-  white-space: nowrap;
 }
 .entry:hover .fork-button,
 .fork-button:focus-visible {
@@ -2919,6 +2924,9 @@ textarea::placeholder {
 .composer-toolbar select { width:auto; flex:none; }
 /* Visibility is measured from content, not viewport breakpoints. */
 .composer-toolbar select { width:calc(var(--mode-width, 14ch) + 48px); max-width:28ch; }
+/* #80 item 3: the Follow-up select sizes to its widest option ("Reject if busy"),
+   not a per-mode ch estimate; width is stable instead of tracking the selection. */
+.send-actions .queue-mode select { width:max-content; min-width:14ch; max-width:none; }
 .inspector > .inspector-tabs button { border-radius:0; padding:12px 10px; }
 .inspector > .inspector-tabs button.active { border-radius:0; box-shadow:none; }
 
