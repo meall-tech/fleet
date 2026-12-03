@@ -43,3 +43,6 @@ node_modules
 *.zip
 /artifacts/
 /.fleet-pack-build/
+
+# Worktree-local implementation progress checkpoint (github-issues pack)
+.impl-progress.md

@@ -40,3 +40,25 @@ test('browser-free admission applies to every job role, with no browser evidence
   assert.match(source,/if \(task.state.checkpoint.browserFree\) prompt = browserFreePrompt\(prompt\)/);
   assert.match(source,/else if \(implementing && task.state.checkpoint.focusedVerification\)/);
 });
+
+test('hang-prevention clauses reach iteration, final and browser-free policies with operator ceilings', async () => {
+ const { hangPreventionPolicy, browserFreePolicy } = await import('./test-policy.mjs');
+ for (const role of ['implementation','implementation-followup-1','completion-review-0','final-repair-2','code-review-1']) {
+  const policy = testPolicy(role);
+  assert.match(policy,/timeout 600 <command> for a focused test command/);
+  assert.match(policy,/timeout 900 <command> for the full non-browser suite/);
+  assert.match(policy,/timeout 300 <command> for build\/typecheck/);
+  assert.match(policy,/0% CPU for more than 2 minutes is hung/);
+  assert.match(policy,/kill it and any 0-CPU child test\/build processes/);
+  assert.match(policy,/narrow the failing scope/);
+ }
+ assert.match(browserFreePolicy,/timeout 600 <command>/);
+ assert.match(browserFreePolicy,/0% CPU for more than 2 minutes is hung/);
+ assert.match(hangPreventionPolicy,/Never wait on a hung command beyond its ceiling/);
+ // verificationBudget semantics unchanged.
+ assert.equal(verificationBudget({focusedVerification:true}),4);
+ assert.equal(verificationBudget({targetedFinal:true}),16);
+ assert.equal(verificationBudget({}),8);
+ // Every role key still receives the policy (hang text is prefixed, not role-gated).
+ assert.match(testPolicy('final-validation-3'),/HANG PREVENTION/);
+});

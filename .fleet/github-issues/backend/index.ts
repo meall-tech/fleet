@@ -13,6 +13,7 @@ import { startSubagent, waitForSubagent } from '../../../apps/fleet-sdk/src/node
 import { JobRuns, startJobRun } from '../../../apps/fleet-sdk/src/node/job-runtime.js';
 import { github, list, shortlist, markerFor, findReceipt, draftFrom } from './github.mjs';
 
+import { newestEntryId, abortStalledChild, stalledWorktreeProcesses, killStalledProcesses, collectWatchdogNotes, STALL_POLL_MS, STALL_AFTER_MS } from './watchdog.mjs';
 import { syncPrompt } from './sync.mjs';
 import { setupDependencies } from './setup.mjs';
 import { completionDecision, completionInstructions, extractJson } from './completion.mjs';
@@ -54,9 +55,9 @@ export async function register(host) {
     const jobs = manifest.components.jobs.map(({description: summary, ...job}) => {
     const implementing = job.id === 'github-issue-implement';
     const definition = {...job, summary, resultPath: job.id, seconds: implementing ? 600 : 120};
-    const taskDef = defineTask<{job:string; input:Record<string,string | number>}, {phase:string; titledWorkers?:boolean; titleSdkV2?:boolean; completionGate?:boolean; isolatedSetup?:boolean; syncMain?:boolean; targetedFinal?:boolean; evidenceWorkflow?:boolean; focusedVerification?:boolean; reviewedFlow?:boolean; browserFree?:boolean}, string>({
+    const taskDef = defineTask<{job:string; input:Record<string,string | number>}, {phase:string; titledWorkers?:boolean; titleSdkV2?:boolean; completionGate?:boolean; isolatedSetup?:boolean; syncMain?:boolean; targetedFinal?:boolean; evidenceWorkflow?:boolean; focusedVerification?:boolean; reviewedFlow?:boolean; browserFree?:boolean; progressNote?:boolean}, string>({
       name: `pack.fleet-project-github-issues.${implementing ? 'implement' : 'create'}`, version: 1,
-      initial: () => ({phase:'run', titledWorkers:true, titleSdkV2:true, completionGate:true, isolatedSetup:true, syncMain:true, evidenceWorkflow:true, targetedFinal:true, focusedVerification:true, reviewedFlow:true, browserFree:true}),
+      initial: () => ({phase:'run', titledWorkers:true, titleSdkV2:true, completionGate:true, isolatedSetup:true, syncMain:true, evidenceWorkflow:true, targetedFinal:true, focusedVerification:true, reviewedFlow:true, browserFree:true, progressNote:true}),
       phases: { async run(task, runtime, context) {
         let active = 0;
         async function progress(index, child?) {
@@ -76,7 +77,40 @@ export async function register(host) {
             return {status: 'running', checkpoint: task.state.checkpoint};
           }, context);
         }
+        function stallDelay(ms: number) { return new Promise(r => setTimeout(r, ms)); }
+        // Every watchdog intervention is its own memo (runtime.memo is write-once, so an
+        // appended array would silently drop later restarts); collectWatchdogNotes reads
+        // the committed notes and the restart counter is derived from them, so it survives
+        // task restarts and finish() reports every intervention in order.
+        const watchdogNotes = () => collectWatchdogNotes((k, c) => runtime.memo(k, c), context);
+        // Watch a worker conversation: while it runs with no transcript progress for ~10
+        // minutes, kill its parked 0-CPU test/build processes and report the stall so the
+        // phase restarts it under a fresh key. Inspection failure never triggers a restart.
+        type Outcome = {kind:'outcome'; outcome: {status:string; text?:string; reason?:string}};
+        type Stall = {kind:'stalled'; killed: {pid:number; args:string}[]};
+        async function watchedOutcome(child, cwd): Promise<Outcome | Stall> {
+          const outcomePromise = waitForSubagent(runtime, child, context).then(outcome => ({kind:'outcome' as const, outcome}));
+          let lastId = await newestEntryId(runtime, child, context);
+          let changedAt = runtime.now();
+          for (;;) {
+            const settled = await Promise.race([outcomePromise, stallDelay(STALL_POLL_MS)]) as Outcome | undefined;
+            if (settled) return settled;
+            const id = await newestEntryId(runtime, child, context);
+            if (id === undefined) continue; // stale/missing conversation: inspection failure never restarts
+            if (id !== lastId) { lastId = id; changedAt = runtime.now(); continue; }
+            if (runtime.now() - changedAt < STALL_AFTER_MS) continue;
+            const found = await stalledWorktreeProcesses(cwd).catch(() => []);
+            const killed = killStalledProcesses(found);
+            try { await abortStalledChild(runtime, child, context); } catch { /* already settled: harmless */ }
+            // If the child actually finished while aborting, honor its real outcome.
+            const settledAfterAbort = await Promise.race([outcomePromise.catch(() => null), stallDelay(60000)]) as Outcome | null;
+            if (settledAfterAbort) return settledAfterAbort as Outcome;
+            return {kind:'stalled' as const, killed};
+          }
+        }
         async function finish(text, failed = false) {
+          const notes = await watchdogNotes();
+          if (notes.length) text += '\n\nWatchdog interventions:\n' + notes.map(n => n.text).join('\n');
           await runtime.commit(async tx => {
             const run = (await tx.doc(JobRuns, task.conversationId)).items[String(task.id)];
             const now = runtime.now();
@@ -112,18 +146,40 @@ export async function register(host) {
           if (implementing && cwd) await git(cwd, runtime.signal, 'rev-parse', '--show-toplevel');
           prompt = 'CHECKOUT LIFETIME: Never delete your configured checkout, remove its dependencies, run git worktree remove/prune, or invoke cleanupPreservedWorktree. Only the parent job owns cleanup AFTER all verification gates. Report readiness; do not perform parent cleanup.\n' + prompt;
           prompt = lockInstructions(await resourceLock('/tmp/fleet-github-issues-resource-lock', cwd)) + syncPrompt(key, task.state.checkpoint.syncMain) + prompt;
+          // Cheap worktree-local progress checkpoint the successor/repair workers read first.
+          if (implementing && cwd && task.state.checkpoint.progressNote) prompt = `PROGRESS CHECKPOINT: After every significant step (main synchronization, dependency reinstall, commit, before and after each test batch), append one short line to .impl-progress.md at your worktree root: branch, what is done, what remains, and the last failing command if any. It is a gitignored worktree-local file; never commit it, never delete it.\n` + prompt;
           // Old checkpoints omit this marker: preserve their admitted SDK signatures.
           const title = task.state.checkpoint.titleSdkV2 ? workerTitle(key, { ...task.input.input, issueTitle: implementing ? (await runtime.memo<{title:string; branch:string}>("target", context))?.title : undefined }) : undefined;
-          const child = await startSubagent(runtime, {key, prompt, ...(title ? {title} : {}), ...(cwd ? {agent:{cwd}} : {})}, context);
-          await progress(index, child.conversationId);
-          const outcome = await waitForSubagent(runtime, child, context);
-          if (outcome.status !== 'done') throw new Error(`${key} did not complete; no issue was published by this phase.`);
-          if (implementing) {
-            const pr = await runtime.memo<{number:number}>('early-pr', context);
-            if (pr) await postComment(pr.number, key, outcome.text);
+          let attempt = (await watchdogNotes()).filter(n => n.key === key).length;
+          for (;;) {
+            const useKey = attempt ? `${key}-restart-${attempt}` : key;
+            const usePrompt = attempt ? prompt + '\nWATCHDOG RESTART: A previous worker for this role was restarted automatically after about ten minutes without history progress, and its parked test/build processes were killed. Read .impl-progress.md at your worktree root first and resume from it; the git state, job checkpoint and committed history hold everything else.' : prompt;
+            const child = await startSubagent(runtime, {key: useKey, prompt: usePrompt, ...(title ? {title} : {}), ...(cwd ? {agent:{cwd}} : {})}, context);
+            await progress(index, child.conversationId);
+            const result: Outcome | Stall = implementing && cwd
+              ? await watchedOutcome(child, cwd)
+              : {kind:'outcome' as const, outcome: await waitForSubagent(runtime, child, context)};
+            if (result.kind === 'outcome') {
+              const outcome = result.outcome;
+              if (outcome.status !== 'done') throw new Error(`${key} did not complete; no issue was published by this phase.`);
+              if (implementing) {
+                const pr = await runtime.memo<{number:number}>('early-pr', context);
+                if (pr) await postComment(pr.number, key, outcome.text);
+              }
+              if (outcome.text === undefined) throw new Error('Worker returned no text');
+              return outcome.text;
+            }
+            const notes = await watchdogNotes();
+            attempt = notes.filter(n => n.key === key).length + 1;
+            const note = `Watchdog restart ${attempt} for ${useKey}: no worker history progress for ~10 minutes while running; killed ${result.killed.length} parked test/build process(es) in the worktree before restarting.`;
+            await runtime.memo(`watchdog-note-${notes.length + 1}`, {key, attempt, text: note}, context);
+            await runtime.commit(async tx => {
+              const run = (await tx.doc(JobRuns, task.conversationId)).items[String(task.id)];
+              run.phases[index].summary = note;
+              run.updatedAt = runtime.now();
+              return {status: 'running', checkpoint: task.state.checkpoint};
+            }, context);
           }
-          if (outcome.text === undefined) throw new Error('Worker returned no text');
-          return outcome.text;
         }
         // Verification gates require a JSON verdict. Models frequently end with prose around the
         // JSON, which used to be scored as a failed verification and consumed a whole repair loop.

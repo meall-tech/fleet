@@ -87,3 +87,25 @@ Network fetches have a 60-second timeout and one npm fetch retry. An install
 retries once only for network timeout/reset/DNS or executable-busy errors; all
 other errors stop immediately. Each install attempt remains bounded to ten minutes.
 Persistent failures still fail the job, never skip checks or launch continuation loops.
+
+### Hang prevention, progress checkpoints and stalled-worker watchdog (1.4.22)
+Implementation and verification workers must run every test/build command under a
+bounded wrapper: 600 seconds per focused test command, 900 seconds for the full
+non-browser suite, and 300 seconds for build/typecheck. A command parked at 0% CPU
+for more than two minutes is killed and narrowed to a smaller failing scope instead
+of waited on. The `apps/fleet-web` npm test script runs with `--test-timeout=300000`
+and `--test-force-exit`, so a leaked open handle fails its file instead of hanging
+the suite; the known offender files (spawned hub servers, MessageChannel TTL waits,
+pwa-share real waits) were audited and already use fake timers or bounded waits.
+Workers append a short progress line to the gitignored worktree-local
+`.impl-progress.md` after every significant step; recovery surfaces it so a successor
+reads it first and resumes cheaply after restarts. If an implementation worker shows
+no history progress for about ten minutes while its phase is running, the job kills
+its parked 0-CPU test/build processes in the worktree, aborts the worker and restarts
+it under a fresh subagent key, recording every intervention in the run result either
+way. Post-install smoke imports (dynamic import first, require fallback, type-only
+packages excluded) run after each `npm ci`, so a missing transitive dependency fails
+in Prepare with a precise package/cwd error instead of surfacing at the first test
+run. The runs that observed mid-implementation `ERR_MODULE_NOT_FOUND` failures
+predate the per-package discovery introduced with 1.4.2; discovery covers every
+nested package root and the smoke import closes the remaining gap.
