@@ -134,10 +134,17 @@ app.put(
   "/api/stream/:streamId",
   safe((req, res) => res.json(mux.subscribe(String(req.params.streamId), req.body))),
 );
-// Presence heartbeat (#99): refreshes the 45 s freshness window (15 s cadence
-// from the tab) without touching the subscription set.
+// Presence heartbeat (#99, #103): refreshes the 25 s freshness window (12 s
+// cadence from the tab) without touching the subscription set.
 app.put(
   "/api/stream/:streamId/heartbeat",
+  safe((req, res) => res.json(mux.heartbeat(String(req.params.streamId), req.body))),
+);
+// sendBeacon unload fallback (#103): the tab beacon-POSTs a small focused:false
+// presence JSON when a fetch PUT may not complete during unload. Same stamping
+// as the heartbeat, no subscription changes.
+app.post(
+  "/api/stream/:streamId/presence",
   safe((req, res) => res.json(mux.heartbeat(String(req.params.streamId), req.body))),
 );
 app.all("/api/devices/:id/v1/{*rest}", proxy(registry, monitor));

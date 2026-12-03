@@ -8,7 +8,7 @@
 //   "fleet-web-shell-v1" + __FLEET_BUILD__  → versioned cache name per build
 //   /*__FLEET_PRECACHE__*/[]                → build-generated hashed asset list
 const CACHE_PREFIX = "fleet-web-shell-v1";
-const BUILD_ID = /*__FLEET_BUILD__*/ "9780dc5a9ff4";
+const BUILD_ID = /*__FLEET_BUILD__*/ "f3b2740af0ba";
 const CACHE_NAME = BUILD_ID ? `${CACHE_PREFIX}-${BUILD_ID}` : CACHE_PREFIX;
 
 const STATIC_PRECACHE = [
@@ -34,7 +34,7 @@ const STATIC_PRECACHE = [
   "/pwa/fleet-icon-maskable-192.png",
   "/pwa/fleet-icon-maskable-512.png",
 ];
-const PRECACHE = STATIC_PRECACHE.concat(["/assets/index-BDtC4CtP.js","/assets/index-CBTr0xx9.css"]);
+const PRECACHE = STATIC_PRECACHE.concat(["/assets/index-BmigS0_p.js","/assets/index-CBTr0xx9.css"]);
 
 const OFFLINE_PAGE = "/offline.html";
 const NAVIGATION_TIMEOUT = 8000;

@@ -7,10 +7,14 @@ import type { Frame, MuxFrame, NetworkDevice } from "@sdk/api";
 export type Slot = "device" | "session" | "agent";
 export type StreamState = "connecting" | "live" | "offline";
 
-// Presence heartbeat (#99): while the page is open the tab re-reports focus
-// + shown conversation every 15 s; the hub drops presence older than 45 s, so
-// a stale "focused, viewing K" report cannot suppress pushes forever.
-export const HEARTBEAT_MS = 15_000;
+// Presence heartbeat (#99, cadence revised by #103): while the page is open
+// the tab re-reports focus + shown conversation every 12 s; the hub drops
+// presence older than 25 s (PRESENCE_TTL_MS), so a stale "focused, viewing K"
+// report cannot suppress pushes forever. 12 s keeps two heartbeats inside the
+// 25 s window despite mobile timer jitter; going hidden is covered by the
+// immediate focused:false report below, not by the heartbeat (background
+// timers are throttled and cannot be relied on).
+export const HEARTBEAT_MS = 12_000;
 // Background resilience (#99): on returning to a visible tab, a frame older
 // than this means the SSE socket was likely suspended (it may sit in
 // CONNECTING forever without firing onerror), so the stream is recreated and
@@ -42,6 +46,17 @@ export class HubStream {
   private heartbeat?: ReturnType<typeof setInterval>;
   private lastFrameAt = 0;
   private flushing = Promise.resolve();
+
+  /** #103: injectable transport for non-browser tests. `fetch` replaces the
+   * global fetch used for every PUT; `beacon` replaces
+   * `navigator.sendBeacon` on unload paths (undefined = use the real one). */
+  constructor(
+    private readonly transport: { fetch?: typeof fetch; beacon?: (url: string, data: string) => boolean } = {},
+  ) {}
+
+  private get fetcher(): typeof fetch {
+    return this.transport.fetch ?? ((url, init) => globalThis.fetch(url, init));
+  }
 
   start() {
     this.source?.close();
@@ -183,6 +198,64 @@ export class HubStream {
     this.heartbeat = setInterval(() => this.sendPresence(), HEARTBEAT_MS);
   }
 
+  /** #103 immediate hidden report: the moment the app goes hidden the
+   * heartbeat can no longer be trusted (browsers throttle background timers),
+   * so flip the reported presence to focused:false right away with a
+   * keepalive PUT — no wait for the next heartbeat tick. The heartbeat is
+   * cleared while hidden; reportVisible() restarts it on the way back. */
+  reportHidden() {
+    this.clearHeartbeat();
+    this.presenceState = { focused: false };
+    const streamId = this.streamId;
+    if (!streamId) return;
+    void this.putHidden(streamId);
+  }
+
+  /** #103 unload report (pagehide): fetch may not complete during unload, so
+   * prefer `navigator.sendBeacon` (POST /api/stream/:id/presence, small JSON
+   * body); a missing or failing beacon falls back to a keepalive PUT. */
+  reportUnload() {
+    const streamId = this.streamId;
+    if (!streamId) return;
+    const body = JSON.stringify({
+      focused: false,
+      ...(this.installId ? { installId: this.installId } : {}),
+    });
+    const beacon =
+      this.transport.beacon ??
+      (typeof navigator !== "undefined" && navigator.sendBeacon
+        ? navigator.sendBeacon.bind(navigator)
+        : undefined);
+    if (beacon?.(`/api/stream/${streamId}/presence`, body)) return;
+    void this.putHidden(streamId);
+  }
+
+  /** #103: the tab is visible again — resume the heartbeat (cleared while
+   * hidden) and let the caller re-report hasFocus()/the shown conversation. */
+  reportVisible() {
+    this.startHeartbeat();
+  }
+
+  /** The hidden/unload presence PUT: focused:false, keepalive so the browser
+   * tries to complete it even while unloading. Fire-and-forget: an unload
+   * report must never schedule reconnects or throw. */
+  private async putHidden(streamId: string) {
+    try {
+      await this.fetcher(`/api/stream/${streamId}`, {
+        method: "PUT",
+        keepalive: true,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          subs: [...new Set(this.slots.values())],
+          focused: false,
+          ...(this.installId ? { installId: this.installId } : {}),
+        }),
+      });
+    } catch {
+      /* nothing left to do on an unload path */
+    }
+  }
+
   private clearHeartbeat() {
     if (this.heartbeat !== undefined) clearInterval(this.heartbeat);
     this.heartbeat = undefined;
@@ -225,7 +298,7 @@ export class HubStream {
 
   private async put(streamId: string, subs: string[], presence = true) {
     try {
-      const r = await fetch(`/api/stream/${streamId}`, {
+      const r = await this.fetcher(`/api/stream/${streamId}`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

@@ -144,7 +144,7 @@ test("stream: presence reports focus and the shown conversation; changes PUT at 
 
 // ---------------------------------------------------------------- heartbeat
 
-test("stream: a ~15 s heartbeat re-PUTs presence while the page is open", async () => {
+test("stream: a ~12 s heartbeat re-PUTs presence while the page is open", async () => {
   StubEventSource.instances = [];
   puts.length = 0;
   stubFetch();
@@ -155,10 +155,10 @@ test("stream: a ~15 s heartbeat re-PUTs presence while the page is open", async 
     stream.start();
     const source = StubEventSource.instances[0];
     hello(source);
-    assert.equal(HEARTBEAT_MS, 15_000, "the heartbeat constant is 15 s");
+    assert.equal(HEARTBEAT_MS, 12_000, "the heartbeat constant is 12 s (#103)");
     puts.length = 0;
     await new Promise((r) => setTimeout(r, 0));
-    assert.equal(puts.length, 0, "no heartbeat before 15 s");
+    assert.equal(puts.length, 0, "no heartbeat before 12 s");
     mock.timers.tick(HEARTBEAT_MS);
     await new Promise((r) => setTimeout(r, 0));
     assert.ok(puts.length >= 1, "the heartbeat PUT fires at the 15 s cadence");

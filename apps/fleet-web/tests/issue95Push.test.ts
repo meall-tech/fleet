@@ -217,19 +217,19 @@ test("suppression: expired presence fails open; a fresh heartbeat re-arms it (#9
   const presence = new PresenceMap();
   presence.set("a", { focused: true, viewing: key, installId: install }, now);
   assert.equal(
-    shouldDeliver(presence.list(now + 30_000), key, install),
+    shouldDeliver(presence.list(now + 10_000), key, install),
     false,
     "a fresh focused presence suppresses",
   );
   assert.equal(
-    shouldDeliver(presence.list(now + 44_999), key, install),
+    shouldDeliver(presence.list(now + 24_999), key, install),
     false,
     "still fresh at the TTL boundary",
   );
   assert.equal(
-    shouldDeliver(presence.list(now + 45_001), key, install),
+    shouldDeliver(presence.list(now + 25_001), key, install),
     true,
-    "past 45 s without a heartbeat the presence expires and delivery fails open",
+    "past 25 s without a heartbeat the presence expires and delivery fails open",
   );
   // A fresh heartbeat refreshes the window.
   presence.set("a", { focused: true, viewing: key, installId: install }, now + 50_000);

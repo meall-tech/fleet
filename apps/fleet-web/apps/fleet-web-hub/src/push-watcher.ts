@@ -15,6 +15,7 @@ import {
   conversationKey,
   inputEvents,
   jobEvents,
+  parseConversationKey,
   replyEvents,
   type PushEvent,
   type ReplyIndex,
@@ -40,6 +41,19 @@ export interface PushDeps {
 }
 
 const JOB_UPSTREAM_IDLE = 60_000; // forget an agent's job state this long after it goes idle
+
+/** #103: secret-free per-decision logging. Short install tag (first 8 hex of
+ * the subscription id — it is a sha256(endpoint) prefix, not a secret) and a
+ * conversation-key suffix (`session/agent`, no device id). */
+const installTag = (id: string) => id.slice(0, 8);
+const keySuffix = (key: string) => {
+  try {
+    const { sessionId, agentId } = parseConversationKey(key);
+    return `${sessionId}/${agentId}`;
+  } catch {
+    return "?";
+  }
+};
 
 interface AgentJobState {
   deviceId: string;
@@ -98,17 +112,32 @@ export class PushWatcher {
     const notification = buildNotification(event);
     const deliver = this.deps.deliver ?? defaultDeliver(this.deps.keys);
     const presences = this.deps.presences();
+    // #103: one concise, secret-free console line per decision, with the
+    // per-install outcome, so real-device tests are no longer guesswork.
+    const outcomes: string[] = [];
     for (const subscription of this.deps.store.list()) {
-      if (!shouldDeliverTo(subscription, event.key)) continue;
-      if (!shouldDeliver(presences, event.key, subscription.id)) continue;
+      const tag = installTag(subscription.id);
+      if (!shouldDeliverTo(subscription, event.key)) {
+        outcomes.push(`${tag} filtered-thread`);
+        continue;
+      }
+      if (!shouldDeliver(presences, event.key, subscription.id)) {
+        outcomes.push(`${tag} suppressed-self`);
+        continue;
+      }
+      outcomes.push(`${tag} delivered`);
       try {
         await deliver(subscription, notification);
       } catch (e) {
         // A 410/404 from the push service means the endpoint is gone: prune it.
         if ((e as { dead?: unknown }).dead) this.deps.store.prune(subscription.id);
+        outcomes[outcomes.length - 1] = `${tag} delivery-failed`;
         /* one failing install must not block the others */
       }
     }
+    console.log(
+      `push ${event.kind} ${keySuffix(event.key)}: ${outcomes.join(", ") || "no-subscribers"}`,
+    );
   }
 
   /** One pass over every online device's latest tree. */
