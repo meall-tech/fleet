@@ -378,7 +378,7 @@ test("pushUi covers the permission × available × active matrix with honest cop
             } else if (active) {
               assert.equal(ui.badge, "Push active");
               assert.equal(ui.tone, "positive");
-              assert.match(ui.description, /while no visible Fleet tab/i);
+              assert.match(ui.description, /focused Fleet tab/i);
             } else {
               assert.equal(ui.badge, "Not subscribed");
               assert.equal(ui.tone, "neutral");
