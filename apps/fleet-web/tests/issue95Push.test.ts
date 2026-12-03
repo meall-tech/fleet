@@ -14,7 +14,7 @@ import type { MuxFrame } from "../../fleet-sdk/src/api.js";
 import { SubscriptionStore } from "../apps/fleet-web-hub/src/push-subscriptions.js";
 import { loadVapidKeys } from "../apps/fleet-web-hub/src/push-vapid.js";
 import { buildNotification } from "../apps/fleet-web-hub/src/push.js";
-import { PresenceMap, shouldPush } from "../apps/fleet-web-hub/src/push-presence.js";
+import { PresenceMap, shouldDeliver } from "../apps/fleet-web-hub/src/push-presence.js";
 import {
   conversationKey,
   inputEvents,
@@ -167,56 +167,74 @@ test("vapid: environment pair overrides the file, halves fail closed", () => {
 
 // ---------------------------------------------------------------- suppression
 
-test("suppression: a focused tab showing the conversation suppresses; everything else delivers (#99)", () => {
+test("suppression: a focused tab of the SAME install suppresses; everything else delivers (#101)", () => {
   const key = conversationKey("box", "s1", 7);
+  const install = "a".repeat(32);
   assert.equal(
-    shouldPush([{ focused: true, viewing: key }], key),
+    shouldDeliver([{ focused: true, viewing: key, installId: install }], key, install),
     false,
-    "focused-and-showing suppresses",
+    "the install's own focused-and-showing tab suppresses",
   );
   assert.equal(
-    shouldPush([{ focused: true, viewing: conversationKey("box", "s1", 8) }], key),
+    shouldDeliver([{ focused: true, viewing: conversationKey("box", "s1", 8), installId: install }], key, install),
     true,
-    "focused tab showing another conversation delivers",
+    "a focused tab of the same install showing another conversation delivers",
   );
   // #99: focus is the suppression basis, not visibility.
   assert.equal(
-    shouldPush([{ focused: false, viewing: key }], key),
+    shouldDeliver([{ focused: false, viewing: key, installId: install }], key, install),
     true,
     "open-but-unfocused tab never suppresses",
   );
-  assert.equal(shouldPush([], key), true, "no tabs delivers");
-  assert.equal(shouldPush([{ focused: true }], key), true, "presence not yet reported delivers");
+  assert.equal(shouldDeliver([], key, install), true, "no tabs delivers");
+  assert.equal(
+    shouldDeliver([{ focused: true, installId: install }], key, install),
+    true,
+    "presence not yet reported delivers",
+  );
+  // #101: suppression is per install — another install's focused tab on this
+  // conversation never mutes this one.
+  const other = "b".repeat(32);
+  assert.equal(
+    shouldDeliver([{ focused: true, viewing: key, installId: other }], key, install),
+    true,
+    "a focused tab of ANOTHER install delivers",
+  );
   const presence = new PresenceMap();
-  presence.set("a", { focused: true, viewing: key });
+  presence.set("a", { focused: true, viewing: key, installId: install });
   presence.delete("a");
-  assert.equal(shouldPush(presence.list(), key), true, "disconnected tab stops suppressing");
+  assert.equal(
+    shouldDeliver(presence.list(), key, install),
+    true,
+    "disconnected tab stops suppressing",
+  );
 });
 
 test("suppression: expired presence fails open; a fresh heartbeat re-arms it (#99)", () => {
   const key = conversationKey("box", "s1", 7);
   let now = 1_000;
+  const install = "c".repeat(32);
   const presence = new PresenceMap();
-  presence.set("a", { focused: true, viewing: key }, now);
+  presence.set("a", { focused: true, viewing: key, installId: install }, now);
   assert.equal(
-    shouldPush(presence.list(now + 30_000), key),
+    shouldDeliver(presence.list(now + 30_000), key, install),
     false,
     "a fresh focused presence suppresses",
   );
   assert.equal(
-    shouldPush(presence.list(now + 44_999), key),
+    shouldDeliver(presence.list(now + 44_999), key, install),
     false,
     "still fresh at the TTL boundary",
   );
   assert.equal(
-    shouldPush(presence.list(now + 45_001), key),
+    shouldDeliver(presence.list(now + 45_001), key, install),
     true,
     "past 45 s without a heartbeat the presence expires and delivery fails open",
   );
   // A fresh heartbeat refreshes the window.
-  presence.set("a", { focused: true, viewing: key }, now + 50_000);
+  presence.set("a", { focused: true, viewing: key, installId: install }, now + 50_000);
   assert.equal(
-    shouldPush(presence.list(now + 70_000), key),
+    shouldDeliver(presence.list(now + 70_000), key, install),
     false,
     "a heartbeat re-arms suppression",
   );
@@ -443,7 +461,9 @@ test("watcher emission: presence suppression honored, dead subscriptions pruned"
 
     // A focused tab showing this conversation suppresses the push entirely; an
     // unfocused one does not (#99).
-    presence.set("tab", { focused: true, viewing: key });
+    // #101: the tab belongs to this install (the live subscription's id) and
+    // is focused on the conversation, so this install is suppressed.
+    presence.set("tab", { focused: true, viewing: key, installId: live.id });
     seen.length = 0;
     tree = treeOf([{ id: "s1", agents: [agentSummary(7, { busy: true, completedReplyId: 9 })] }]);
     change?.();
@@ -451,7 +471,23 @@ test("watcher emission: presence suppression honored, dead subscriptions pruned"
     tree = treeOf([{ id: "s1", agents: [agentSummary(7, { busy: false, completedReplyId: 11 })] }]);
     change?.();
     await new Promise((r) => setTimeout(r, 50));
-    assert.deepEqual(seen, [], "suppressed when a visible tab shows the conversation");
+    assert.deepEqual(seen, [], "suppressed when the SAME install's focused tab shows the conversation");
+
+    // A focused tab of ANOTHER install no longer suppresses this one (#101).
+    seen.length = 0;
+    presence.delete("tab");
+    presence.set("other", { focused: true, viewing: key, installId: "f".repeat(32) });
+    tree = treeOf([{ id: "s1", agents: [agentSummary(7, { busy: true, completedReplyId: 11 })] }]);
+    change?.();
+    await new Promise((r) => setTimeout(r, 20));
+    tree = treeOf([{ id: "s1", agents: [agentSummary(7, { busy: false, completedReplyId: 12 })] }]);
+    change?.();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(
+      seen.map((x) => x.endpoint),
+      [live.endpoint],
+      "another install's focused tab on the thread delivers (#101)",
+    );
     watcher.stop();
   } finally {
     rmSync(home, { recursive: true, force: true });

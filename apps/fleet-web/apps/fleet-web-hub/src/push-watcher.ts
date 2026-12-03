@@ -10,7 +10,7 @@ import { JOB_RUNS_DOC, type JobRun } from "../../../../fleet-sdk/src/jobs.js";
 import type { OperatorInputRequest } from "../../../../fleet-sdk/src/operator-input.js";
 import type { NetworkRegistry } from "../../../../fleet-sdk/src/node/registry.js";
 import type { DeviceMonitor } from "./monitor.js";
-import { shouldPush, type TabPresence } from "./push-presence.js";
+import { shouldDeliver, type TabPresence } from "./push-presence.js";
 import {
   conversationKey,
   inputEvents,
@@ -89,13 +89,18 @@ export class PushWatcher {
   }
 
   /** Deliver an event to every persisted subscription, honoring tab presence
-   * and the per-install mode/threads/muted matrix (#99; muted always wins). */
+   * and the per-install mode/threads/muted matrix (#99; muted always wins).
+   * #101: presence suppression is per install — install S misses the push
+   * only when one of its own fresh tabs is focused on the conversation. */
   async emit(event: PushEvent): Promise<void> {
-    if (!shouldPush(this.deps.presences(), event.key)) return;
+    // #101: suppression is per install. There is no global early return; each
+    // subscription is checked against fresh presence of ITS OWN install.
     const notification = buildNotification(event);
     const deliver = this.deps.deliver ?? defaultDeliver(this.deps.keys);
+    const presences = this.deps.presences();
     for (const subscription of this.deps.store.list()) {
       if (!shouldDeliverTo(subscription, event.key)) continue;
+      if (!shouldDeliver(presences, event.key, subscription.id)) continue;
       try {
         await deliver(subscription, notification);
       } catch (e) {

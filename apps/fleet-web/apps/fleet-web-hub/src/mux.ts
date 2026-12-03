@@ -44,17 +44,41 @@ export function parseSubKey(key: string) {
   throw Error(`Invalid subscription key: ${key}`);
 }
 
+/** #101: an install id is the subscription id the FE derives (sha256(endpoint),
+ * first 32 lowercase hex characters). */
+const INSTALL_ID_RE = /^[0-9a-f]{32}$/;
+
+/** `{ installId }` only when the tab reported one; otherwise an empty spread. */
+const withInstallId = (installId?: string) => (installId ? { installId } : {});
+
 /** Validate and read a tab's presence report. Unknown fields are ignored; a
  * `viewing` key must parse as a conversation key. #99: the suppression basis
  * is focus (`focused`, from `document.hasFocus()`); the legacy `visible`
- * field is still accepted and mapped onto `focused` for old clients. */
+ * field is still accepted and mapped onto `focused` for old clients. It can
+ * be dropped once every installed PWA build has refreshed past this change —
+ * anonymous presence never suppresses, so keeping it is harmless. */
 export function readPresence(body: unknown): TabPresence {
-  const p = (body ?? {}) as { visible?: unknown; focused?: unknown; viewing?: unknown };
+  const p = (body ?? {}) as {
+    visible?: unknown;
+    focused?: unknown;
+    viewing?: unknown;
+    installId?: unknown;
+  };
   const focused = p.focused === undefined ? p.visible : p.focused;
-  if (focused === undefined && p.viewing === undefined) return { focused: false };
+  // #101: an optional install id (the tab's push subscription id). A missing
+  // id means a legacy/anonymous tab, which never suppresses anything.
+  let installId: string | undefined;
+  if (p.installId !== undefined && p.installId !== null) {
+    if (typeof p.installId !== "string" || !INSTALL_ID_RE.test(p.installId))
+      throw Object.assign(Error("installId must be 32 lowercase hex characters"), {
+        status: 400,
+      });
+    installId = p.installId;
+  }
+  if (focused === undefined && p.viewing === undefined) return { focused: false, ...withInstallId(installId) };
   if (typeof focused !== "boolean")
     throw Object.assign(Error("focused must be a boolean"), { status: 400 });
-  if (p.viewing === undefined || p.viewing === null) return { focused };
+  if (p.viewing === undefined || p.viewing === null) return { focused, ...withInstallId(installId) };
   if (typeof p.viewing !== "string")
     throw Object.assign(Error("viewing must be a conversation key"), { status: 400 });
   try {
@@ -62,7 +86,7 @@ export function readPresence(body: unknown): TabPresence {
   } catch {
     throw Object.assign(Error("viewing must be a conversation key"), { status: 400 });
   }
-  return { focused, viewing: p.viewing };
+  return { focused, viewing: p.viewing, ...withInstallId(installId) };
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -123,7 +147,8 @@ export class StreamMux {
 
   /** Presence reported by every connected tab, for push suppression. A
    * presence not refreshed within the TTL is dropped (fails open to push) so
-   * a backgrounded tab cannot suppress forever (#99). */
+   * a backgrounded tab cannot suppress forever (#99). Entries carry the
+   * tab's install id when it reported one (#101). */
   presences(now: number = Date.now()): TabPresence[] {
     return [...this.streams.values()]
       .filter((stream) => now - stream.lastSeen <= PRESENCE_TTL_MS)

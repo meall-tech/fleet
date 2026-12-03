@@ -1,10 +1,13 @@
-// Presence bookkeeping for push suppression (#95, revised by #99).
+// Presence bookkeeping for push suppression (#95, revised by #99 and #101).
 //
 // Every browser tab reports, over its /api/stream connection, whether it is
-// focused (document.hasFocus()) and which conversation it currently shows.
-// The decided suppression policy (#99, operator decision A): push is
-// suppressed ONLY when a tab is focused-and-showing-that-conversation AND its
-// presence is fresh. Open-but-unfocused desktop windows and
+// focused (document.hasFocus()), which conversation it currently shows and —
+// since #101 — which install (push subscription) it belongs to.
+// The decided suppression policy (#99, revised by #101 operator decision):
+// delivery to install S for conversation key K is suppressed ONLY when a tab
+// belonging to S itself is focused-and-showing-K AND its presence is fresh.
+// A focused window on ANOTHER install never mutes this install's push (#101:
+// per-install, not global, suppression). Open-but-unfocused windows and
 // backgrounded/closed phone apps always receive the push.
 //
 // Freshness: the tab re-reports (heartbeat) about every 15 s while the page
@@ -17,6 +20,9 @@ export interface TabPresence {
   focused: boolean;
   /** `conversationKey` of the conversation the tab currently shows, if any. */
   viewing?: string;
+  /** #101: sha256(endpoint) prefix identifying the tab's push subscription
+   * (its install). Absent = a legacy/anonymous tab, which never suppresses. */
+  installId?: string;
   /** Hub clock (ms) of the last presence report; stamped by the mux. */
   lastSeen?: number;
 }
@@ -47,13 +53,22 @@ export class PresenceMap {
 }
 
 /**
- * Push is suppressed exactly when some fresh presence is focused and currently
- * showing the conversation. A visible-but-unfocused tab, a tab viewing another
- * conversation, an expired presence and a stream that never reported presence
- * all fail open to delivery.
+ * #101 per-install suppression: deliver to install `installId` for conversation
+ * key `key` exactly when no FRESH presence of that SAME install is focused and
+ * currently showing the conversation. A tab without `installId` (legacy or a
+ * browser that never subscribed — it has no push to suppress anyway) and an
+ * expired presence never suppress: everything else fails open to delivery.
  */
-export function shouldPush(presences: readonly TabPresence[], key: string): boolean {
+export function shouldDeliver(
+  presences: readonly TabPresence[],
+  key: string,
+  installId: string | undefined,
+): boolean {
+  if (!installId) return true;
   return !presences.some(
-    (presence) => presence.focused && presence.viewing === key,
+    (presence) =>
+      presence.installId === installId &&
+      presence.focused &&
+      presence.viewing === key,
   );
 }
