@@ -10,11 +10,13 @@
 // per-install, not global, suppression). Open-but-unfocused windows and
 // backgrounded/closed phone apps always receive the push.
 //
-// Freshness: the tab re-reports (heartbeat) about every 15 s while the page
-// is open (browser timer clamping in the background only makes heartbeats
-// rarer, which fails open to delivery — acceptable and intended). A presence
-// older than the TTL is ignored entirely, so a backgrounded tab whose last
-// report said "focused, viewing K" cannot suppress pushes to K forever.
+// Freshness: the tab re-reports (heartbeat) about every 12 s while the page
+// is open and reports focused:false the instant it goes hidden or unloads
+// (#103); browser timer clamping in the background only makes heartbeats
+// rarer, and the shorter TTL bounds a killed app, both failing open to
+// delivery — acceptable and intended. A presence older than the TTL is
+// ignored entirely, so a backgrounded tab whose last report said "focused,
+// viewing K" cannot suppress pushes to K forever.
 export interface TabPresence {
   /** Focused per document.hasFocus(); only a focused tab can suppress. */
   focused: boolean;
@@ -27,10 +29,18 @@ export interface TabPresence {
   lastSeen?: number;
 }
 
-/** Presence expires this long after its last report (hard-coded per #99). */
-export const PRESENCE_TTL_MS = 45_000;
-/** The tab's heartbeat cadence while the page is open (hard-coded per #99). */
-export const HEARTBEAT_MS = 15_000;
+// Freshness (#99, revised by #103): a hidden app reports focused:false
+// immediately (visibilitychange→hidden / pagehide), so suppression now ends
+// at the moment the app stops being looked at, not when throttled timers
+// next fire. The TTL bounds a KILLED app (pagehide may not fire): the last
+// report can ghost-suppress for at most PRESENCE_TTL_MS. Operator decision
+// for #103: 25 s TTL with a 12 s heartbeat — 12 s keeps two heartbeats
+// inside the 25 s window despite mobile timer jitter (a 20 s TTL with the
+// 15 s heartbeat left only ~5 s of margin). Expiry always fails open to
+// delivery.
+export const PRESENCE_TTL_MS = 25_000;
+/** The tab's heartbeat cadence while the page is open (#103: 12 s). */
+export const HEARTBEAT_MS = 12_000;
 
 export class PresenceMap {
   private tabs = new Map<string, TabPresence>();

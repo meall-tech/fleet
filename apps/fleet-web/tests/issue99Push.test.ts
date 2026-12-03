@@ -43,8 +43,8 @@ const baseRecord = (patch: Partial<PushSubscriptionRecord> = {}): PushSubscripti
 
 // ---------------------------------------------------------------- presence
 
-test("presence: per-install suppression matrix, anonymous fail-open and expiry constants (#101)", () => {
-  assert.equal(PRESENCE_TTL_MS, 45_000, "presence TTL is hard-coded at 45 s");
+test("presence: per-install suppression matrix, anonymous fail-open and expiry constants (#101, TTL revised by #103)", () => {
+  assert.equal(PRESENCE_TTL_MS, 25_000, "presence TTL is hard-coded at 25 s (#103)");
   const key = conversationKey("box", "s1", 7);
   const phone = "a".repeat(32);
   const desktop = "b".repeat(32);
@@ -116,7 +116,7 @@ test("presence: per-install suppression matrix, anonymous fail-open and expiry c
   assert.deepEqual(
     map.list(now + PRESENCE_TTL_MS + 10_001),
     [],
-    "past 45 s without a heartbeat every presence expires (fails open)",
+    "past 25 s without a heartbeat every presence expires (fails open)",
   );
 });
 

@@ -557,7 +557,16 @@ watch([network.devices, selected], () => {
 // Returning to a visible tab is viewing its selected conversation, even without a network update.
 document.addEventListener("visibilitychange", () => {
   const t = selected.value;
-  if (!document.hidden && t) {
+  if (document.hidden) {
+    // #103: going hidden must correct presence IMMEDIATELY — background
+    // timers are throttled, so the heartbeat cannot be relied on and the
+    // stale "focused, viewing K" report would otherwise keep suppressing
+    // pushes for the whole TTL. HubStream.reportHidden() sends a focused:false
+    // keepalive PUT at once (the call is idempotent; pagehide repeats it).
+    stream.reportHidden();
+    return;
+  }
+  if (t) {
     const unread = new Set(unreadReplies.value);
     unread.delete(replyKey(t.deviceId, t.sessionId, t.agentId));
     unreadReplies.value = unread;
@@ -565,9 +574,14 @@ document.addEventListener("visibilitychange", () => {
   // Background resilience (#99): if the tab was suspended, the EventSource may
   // have sat in CONNECTING and missed frames; recreate it when its last frame
   // is stale. A healthy socket (recent frame) is left alone.
-  if (!document.hidden) stream.noteVisible();
+  stream.reportVisible();
+  stream.noteVisible();
   reportPresence();
 });
+
+// #103: the page is being unloaded (app killed / closed): sendBeacon the
+// focused:false report; fetch PUTs may not complete during unload.
+document.addEventListener("pagehide", () => stream.reportUnload());
 
 // Focus changes are the suppression basis (#99): focusin/focusout re-report
 // so the hub always knows whether some tab is focused on this conversation.
@@ -580,7 +594,9 @@ document.addEventListener("focusout", reportPresence);
 // machine no longer mutes this install; visibility alone, an unfocused
 // window and a closed or backgrounded app all fail open to delivery. Reports
 // ride on the stream connection (re-sent on reconnect from this latest
-// value); the 15 s cadence lives in HubStream's heartbeat timer.
+// value); the 12 s cadence lives in HubStream's heartbeat timer. #103: going
+// hidden or unloading reports focused:false at once, so a backgrounded or
+// killed app stops suppressing its own push immediately.
 function reportPresence() {
   const t = selected.value;
   const focused = document.hasFocus();

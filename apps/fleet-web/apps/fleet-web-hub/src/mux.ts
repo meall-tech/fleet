@@ -156,7 +156,9 @@ export class StreamMux {
   }
 
   /** Lightweight presence heartbeat: refresh the freshness window without
-   * touching the subscription set (#99; 15 s cadence from the tab, 45 s TTL). */
+   * touching the subscription set (#99; 12 s cadence from the tab, 25 s TTL,
+   * #103). Also serves the sendBeacon unload fallback (#103): the tab POSTs
+   * the same focused:false report to /api/stream/:id/presence. */
   heartbeat(streamId: string, body: unknown) {
     const stream = this.streams.get(streamId);
     if (!stream) throw Object.assign(Error("Stream closed; reconnect"), { status: 404 });
