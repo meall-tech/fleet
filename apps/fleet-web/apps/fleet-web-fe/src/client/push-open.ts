@@ -11,6 +11,9 @@ export function listenPushOpen() {
       | { type?: string; deviceId?: unknown; sessionId?: unknown; agentId?: unknown }
       | undefined;
     if (data?.type !== "fleet:push-open") return;
+    // Only a visible tab acts on the tap; a hidden tab must not change its
+    // selection behind the operator's back. The SW broadcasts to all clients.
+    if (document.visibilityState !== "visible") return;
     if (
       typeof data.deviceId !== "string" ||
       typeof data.sessionId !== "string" ||
