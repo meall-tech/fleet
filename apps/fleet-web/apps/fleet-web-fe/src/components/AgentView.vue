@@ -13,6 +13,7 @@ import {
   GitFork,
   MessageSquare,
   Pencil,
+  Bell,
   Archive,
   ArchiveRestore,
 } from "@lucide/vue";
@@ -150,6 +151,12 @@ function renameAgent() {
     submit: "Save name",
     run: (name) => handle.rename(name),
   };
+}
+
+/** Per-thread push control (#99): the bell opens the install's state dialog. */
+function threadNotifications() {
+  if (!selected.value) return;
+  ui.dialog = { kind: "thread-push" };
 }
 
 const isArchived = computed(() => !!detail.value?.archived);
@@ -330,6 +337,16 @@ watch(
             @click="renameAgent"
           >
             <Pencil :size="18" />
+          </FleetButton>
+          <FleetButton variant="icon" icon-only
+            class=""
+            aria-label="Notification options for this thread"
+            title="Notifications for this thread (subscribe, mute)"
+            aria-haspopup="dialog"
+            :disabled="!current"
+            @click="threadNotifications"
+          >
+            <Bell :size="18" />
           </FleetButton>
           <FleetButton variant="ghost" icon-only
             class="conversation-menu-toggle"

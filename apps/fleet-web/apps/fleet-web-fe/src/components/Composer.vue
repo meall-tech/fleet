@@ -11,6 +11,7 @@ import {
   agentHandle,
   agentState,
   attempt,
+  autoSubscribeSelectedThread,
   busy,
   interrupt,
   interrupting,
@@ -158,6 +159,9 @@ async function send() {
     ui.composer = "";
   });
   pending.value = false;
+  // Global auto-subscribe (#99): a message sent in this thread selects it for
+  // push (per the install's toggle; muted threads are skipped hub-side).
+  void autoSubscribeSelectedThread();
 }
 
 function withdraw(id: number) {

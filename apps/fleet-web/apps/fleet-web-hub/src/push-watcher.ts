@@ -22,6 +22,7 @@ import {
 import { buildNotification, sendWebPush, type PushNotification } from "./push.js";
 import type { VapidKeys } from "./push-vapid.js";
 import type { SubscriptionStore } from "./push-subscriptions.js";
+import { shouldDeliverTo } from "./push-subscriptions.js";
 
 export interface PushDeps {
   registry: NetworkRegistry;
@@ -87,12 +88,14 @@ export class PushWatcher {
     this.inputs.clear();
   }
 
-  /** Deliver an event to every persisted subscription, honoring tab presence. */
+  /** Deliver an event to every persisted subscription, honoring tab presence
+   * and the per-install mode/threads/muted matrix (#99; muted always wins). */
   async emit(event: PushEvent): Promise<void> {
     if (!shouldPush(this.deps.presences(), event.key)) return;
     const notification = buildNotification(event);
     const deliver = this.deps.deliver ?? defaultDeliver(this.deps.keys);
     for (const subscription of this.deps.store.list()) {
+      if (!shouldDeliverTo(subscription, event.key)) continue;
       try {
         await deliver(subscription, notification);
       } catch (e) {

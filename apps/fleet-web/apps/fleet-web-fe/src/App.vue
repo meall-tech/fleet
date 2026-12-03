@@ -34,6 +34,7 @@ import DeviceOverview from "./components/DeviceOverview.vue";
 import NewSessionDialog from "./components/NewSessionDialog.vue";
 import PromptDialog from "./components/PromptDialog.vue";
 import ModelPicker from "./components/ModelPicker.vue";
+import ThreadPushDialog from "./components/ThreadPushDialog.vue";
 import {
   attempt,
   boot,
@@ -413,6 +414,10 @@ onBeforeUnmount(() => {
       @close="ui.dialog = undefined"
     />
     <ModelPicker v-else-if="ui.dialog?.kind === 'models'" @close="ui.dialog = undefined" />
+    <ThreadPushDialog
+      v-else-if="ui.dialog?.kind === 'thread-push'"
+      @close="ui.dialog = undefined"
+    />
     <div
       v-else-if="ui.dialog?.kind === 'path'"
       class="modal-backdrop"
