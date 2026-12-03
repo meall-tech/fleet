@@ -2,6 +2,7 @@
 // authenticated subscription endpoints. The hub is the single authenticated
 // aggregation point, so pushes for completed turns, durable-job completions
 // and operator-input-pending originate here; device backends are untouched.
+import { timingSafeEqual } from "node:crypto";
 import type { Request, Response, RequestHandler, Express } from "express";
 import * as webpush from "web-push";
 import type { PushEvent } from "./push-detect.js";
@@ -73,21 +74,67 @@ const SUBJECT = process.env.FLEET_VAPID_SUBJECT ?? "mailto:operator@fleet.local"
 const err = (status: number, message: string) => Object.assign(Error(message), { status });
 
 /**
- * Subscription endpoints. They reuse the hub's local operator authorization
- * (the same Bearer key that /api/network/management hands to loopback
- * requests), on top of the existing host/origin guard: single-operator
- * deployment, no #38 identities.
+ * Dual authorization (#97). The subscription endpoints accept either the
+ * admin operator key via the existing loopback-only `operatorAuthorize`
+ * handler (unchanged local pairing behavior) or the scoped push-registration
+ * token as Bearer. The token path intentionally has no loopback or Host
+ * restriction beyond the app-wide guard (421 unknown Host, 403 cross-origin):
+ * remote browsers are the primary push use case, and the token authorizes
+ * nothing but these endpoints. Security note: any LAN peer that can reach the
+ * hub could fetch the token and self-subscribe, so it learns that work
+ * finished (turn pushes carry no reply text, but job-failure detail lines may
+ * be visible). This matches the hub's no-login/LAN-trust model; a stricter
+ * pairing-code flow is a possible follow-up (#97).
+ */
+export function pushAuthorize(
+  operatorAuthorize: RequestHandler,
+  registrationToken: string,
+): RequestHandler {
+  return (req, res, next) => {
+    const credential = req.get("authorization") ?? "";
+    if (credential.startsWith("Bearer ")) {
+      const token = credential.slice(7);
+      if (
+        /^[a-f0-9]{64}$/.test(token) &&
+        token.length === registrationToken.length &&
+        timingSafeEqual(Buffer.from(token), Buffer.from(registrationToken))
+      )
+        return next();
+    }
+    // Not the scoped token: fall through to the loopback-only operator check.
+    return operatorAuthorize(req, res, next);
+  };
+}
+
+/**
+ * Subscription endpoints. They accept the dual credential above on top of the
+ * existing host/origin guard: single-operator deployment, no #38 identities.
+ * `/api/notifications/register-token` hands the scoped token to any
+ * guard-passing request so remote installs can subscribe (#97).
  */
 export function mountPush(
   app: Express,
-  deps: { keys: VapidKeys; store: SubscriptionStore; authorize: RequestHandler },
+  deps: {
+    keys: VapidKeys;
+    store: SubscriptionStore;
+    authorize: RequestHandler;
+    /** Scoped push-registration token from loadPushRegistrationToken (#97). */
+    registrationToken: string;
+  },
 ): void {
+  const authorize = pushAuthorize(deps.authorize, deps.registrationToken);
   // Feature detection for the settings surface; the public key is public.
   app.get("/api/notifications/feature", (_req: Request, res: Response) =>
     res.json({ available: true, publicKey: deps.keys.publicKey }),
   );
   app.get("/api/notifications/vapid", (_req: Request, res: Response) =>
     res.json({ publicKey: deps.keys.publicKey }),
+  );
+  // Scoped registration credential for remote browser installs (#97). No
+  // loopback/operator-key gate: the app-wide guard still rejects unknown
+  // hosts (421) and cross-origin origins (403).
+  app.get("/api/notifications/register-token", (_req: Request, res: Response) =>
+    res.json({ token: deps.registrationToken }),
   );
 
   const validSubscription = (body: unknown) => {
@@ -112,13 +159,13 @@ export function mountPush(
     };
   };
 
-  app.post("/api/notifications/subscriptions", deps.authorize, (req: Request, res: Response) => {
+  app.post("/api/notifications/subscriptions", authorize, (req: Request, res: Response) => {
     const record = deps.store.upsert(validSubscription(req.body));
     res.json({ ok: true, id: record.id });
   });
   app.delete(
     "/api/notifications/subscriptions/:id",
-    deps.authorize,
+    authorize,
     (req: Request, res: Response) => {
       if (!deps.store.delete(String(req.params.id))) throw err(404, "No such subscription");
       res.json({ ok: true });

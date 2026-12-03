@@ -97,6 +97,32 @@ export function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
 
 const SUBSCRIPTION_ENDPOINT = "/api/notifications/subscriptions";
 
+/**
+ * The scoped push-registration token (#97) the hub serves to any
+ * guard-passing request. Falls back to this when the loopback-only operator
+ * key is unavailable — i.e. the remote-browser path. Empty on any failure.
+ */
+export async function fetchRegisterToken(): Promise<string> {
+  try {
+    const r = await fetch("/api/notifications/register-token");
+    if (!r.ok) return "";
+    const data = (await r.json()) as { token?: unknown };
+    return typeof data.token === "string" && /^[a-f0-9]{64}$/.test(data.token) ? data.token : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Resolves the credential used for the subscription endpoints: the local
+ * operator key when management handed one out, otherwise the scoped
+ * registration token fetched from the hub (#97). Empty when neither exists.
+ */
+export async function resolvePushCredential(operatorKey: string): Promise<string> {
+  if (operatorKey) return operatorKey;
+  return fetchRegisterToken();
+}
+
 async function pushRegistration(): Promise<ServiceWorkerRegistration | undefined> {
   try {
     return await navigator.serviceWorker.ready;
@@ -108,9 +134,9 @@ async function pushRegistration(): Promise<ServiceWorkerRegistration | undefined
 async function sendSubscription(
   subscription: PushSubscription,
   method: "POST" | "DELETE",
-  operatorKey: string,
+  credential: string,
 ): Promise<boolean> {
-  if (!operatorKey) return false;
+  if (!credential) return false;
   const body =
     method === "POST"
       ? JSON.stringify({ endpoint: subscription.endpoint, keys: subscription.toJSON().keys })
@@ -124,7 +150,7 @@ async function sendSubscription(
         method,
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${operatorKey}`,
+          authorization: `Bearer ${credential}`,
         },
         ...(body === undefined ? {} : { body }),
       },
@@ -161,9 +187,11 @@ export async function pushSubscription(): Promise<PushSubscription | undefined> 
 /**
  * Subscribes this browser install to hub push and registers the subscription
  * with the hub (or re-syncs an existing subscription). `operatorKey` is the
- * local operator credential from `/api/network/management`; without it the
- * hub rejects the write. Re-sync on `pushsubscriptionchange` is wired via
- * `listenPushResync()` (the SW signals clients; they re-run this flow).
+ * local operator credential from `/api/network/management`; on a remote
+ * browser (management disabled) the scoped push-registration token is fetched
+ * from the hub instead (#97), so remote installs subscribe normally. Re-sync
+ * on `pushsubscriptionchange` is wired via `listenPushResync()` (the SW
+ * signals clients; they re-run this flow).
  */
 export async function subscribeToPush(operatorKey: string): Promise<PushSubscribeState> {
   if (!notificationsSupported()) return "unsupported";
@@ -180,7 +208,7 @@ export async function subscribeToPush(operatorKey: string): Promise<PushSubscrib
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(feature.publicKey),
       }));
-    const sent = await sendSubscription(subscription, "POST", operatorKey);
+    const sent = await sendSubscription(subscription, "POST", await resolvePushCredential(operatorKey));
     if (!sent) {
       // The hub never learned about it; an unregistered subscription only
       // wastes browser quota, so roll it back.
@@ -205,11 +233,18 @@ export function listenPushResync(
   if (!notificationsSupported()) return () => {};
   const resync = async () => {
     try {
+      let credential = "";
       const r = await fetch("/api/network/management");
-      if (!r.ok) return;
-      const data = (await r.json()) as { enabled?: boolean; operatorKey?: string };
-      if (data.enabled !== true || typeof data.operatorKey !== "string" || !data.operatorKey) return;
-      await onSubscribe(data.operatorKey);
+      if (r.ok) {
+        const data = (await r.json()) as { enabled?: boolean; operatorKey?: string };
+        if (data.enabled === true && typeof data.operatorKey === "string" && data.operatorKey)
+          credential = data.operatorKey;
+      }
+      // #97: remote browsers get no operator key; fall back to the scoped
+      // registration token so the re-sync still registers the subscription.
+      if (!credential) credential = await fetchRegisterToken();
+      if (!credential) return;
+      await onSubscribe(credential);
     } catch {
       /* a failed re-sync is retried on the next subscription change */
     }
@@ -225,7 +260,7 @@ export function listenPushResync(
 export async function unsubscribePush(operatorKey: string): Promise<boolean> {
   const subscription = await pushSubscription();
   if (!subscription) return false;
-  const sent = await sendSubscription(subscription, "DELETE", operatorKey);
+  const sent = await sendSubscription(subscription, "DELETE", await resolvePushCredential(operatorKey));
   const dropped = await subscription.unsubscribe().catch(() => false);
   return sent || dropped;
 }
