@@ -27,6 +27,14 @@ export class HubStream {
   private presenceState: { focused?: boolean; viewing?: string } = {};
   /** A changed presence must reach the hub even when the subscription set is unchanged. */
   private presenceDirty = false;
+  /** #101: this tab's install id (push subscription id) carried on every
+   * presence report; undefined = anonymous, which never suppresses anything. */
+  private installId?: string;
+  /** #101: resolves the current install id from the push subscription. The
+   * subscription can change at runtime (subscribe/unsubscribe/re-sync), so
+   * each heartbeat re-resolves; a transient failure fails open for that
+   * report and the next heartbeat retries. */
+  private installIdResolver?: () => Promise<string | undefined>;
   private routes = new Map<Slot, Set<(frame: Frame) => void>>();
   private networkFns = new Set<(devices: NetworkDevice[]) => void>();
   private stateFns = new Set<(state: StreamState) => void>();
@@ -48,6 +56,9 @@ export class HubStream {
       if (this.source?.readyState === EventSource.CLOSED) setTimeout(() => this.start(), 2000);
     };
     this.startHeartbeat();
+    // #101: resolve the install id for the first/re-connected reports too;
+    // a resolution failure fails open until the next heartbeat.
+    void this.refreshInstallId();
   }
 
   stop() {
@@ -81,6 +92,37 @@ export class HubStream {
   onState(fn: (state: StreamState) => void) {
     this.stateFns.add(fn);
     return () => void this.stateFns.delete(fn);
+  }
+
+  /** #101: inject the install-id resolver (reads the push subscription and
+   * derives the id the hub assigns). Call after the stream is created. */
+  setInstallIdResolver(resolver?: () => Promise<string | undefined>) {
+    this.installIdResolver = resolver;
+  }
+
+  /** #101: set the reported install id. `undefined` = no push subscription:
+   * presence is reported anonymously, which can never suppress a push. */
+  setInstallId(id: string | undefined) {
+    if (this.installId === id) return;
+    this.installId = id;
+    // The next PUT (heartbeat cadence) must carry the new identity so a
+    // re-subscribe does not leave the hub matching the old install id.
+    this.presenceDirty = true;
+    this.schedule(0);
+  }
+
+  /** #101: re-resolve the install id from the current push subscription.
+   * A resolution failure fails open for the next report (no install id);
+   * the heartbeat retries. */
+  async refreshInstallId(): Promise<void> {
+    if (!this.installIdResolver) return;
+    let id: string | undefined;
+    try {
+      id = await this.installIdResolver();
+    } catch {
+      id = undefined; // transient failure: fail open this report
+    }
+    this.setInstallId(id);
   }
 
   /** Report tab presence for push suppression (#99): focus + shown
@@ -147,10 +189,15 @@ export class HubStream {
   }
 
   /** Presence heartbeat: an unconditional PUT carrying the current presence
-   * (and subscription set — idempotent hub-side, replay-safe). */
+   * (and subscription set — idempotent hub-side, replay-safe). The install id
+   * is re-resolved first (#101) so a changed subscription is reported at once. */
   private sendPresence() {
     if (!this.streamId) return;
-    void this.put(this.streamId, [...new Set(this.slots.values())]);
+    this.flushing = this.flushing.then(async () => {
+      await this.refreshInstallId();
+      if (this.streamId) await this.put(this.streamId, [...new Set(this.slots.values())]);
+    });
+    void this.flushing;
   }
 
   private async flush() {
@@ -181,7 +228,10 @@ export class HubStream {
       const r = await fetch(`/api/stream/${streamId}`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ subs, ...(presence ? this.presenceState : {}) }),
+        body: JSON.stringify({
+          subs,
+          ...(presence ? { ...this.presenceState, ...(this.installId ? { installId: this.installId } : {}) } : {}),
+        }),
       });
       if (r.ok) {
         this.applied = subs;

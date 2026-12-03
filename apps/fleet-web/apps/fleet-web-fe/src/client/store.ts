@@ -10,6 +10,7 @@ import { deviceClient, hub, message } from "./hub";
 import {
   autoSubscribePushThread,
   currentPushSubscriptionId,
+  onPushSubscriptionChange,
   resolvePushCredential,
 } from "../pwa/notifications";
 import { useAgent, useDevice, useNetwork, useSession, type AgentTarget } from "./composables";
@@ -17,6 +18,12 @@ import { useAgent, useDevice, useNetwork, useSession, type AgentTarget } from ".
 export const stream = new HubStream();
 export const streamState = ref(stream.state);
 stream.onState((s) => (streamState.value = s));
+// #101: presence reports carry this install's push-subscription id so hub
+// suppression is per install. Resolution is best-effort: no subscription or a
+// transient failure reports anonymously (fail open) and heartbeats retry.
+stream.setInstallIdResolver(() => currentPushSubscriptionId());
+void stream.refreshInstallId();
+onPushSubscriptionChange(() => void stream.refreshInstallId());
 export const network = useNetwork(stream);
 export const configFile = ref<string>();
 
@@ -567,12 +574,13 @@ document.addEventListener("visibilitychange", () => {
 document.addEventListener("focusin", reportPresence);
 document.addEventListener("focusout", reportPresence);
 
-// Push suppression (#99): the hub pushes unless a FOCUSED tab (document
-// hasFocus) is currently showing the conversation and its presence is fresh
-// (heartbeat-refreshed). Visibility alone, an unfocused window and a closed
-// or backgrounded app all fail open to delivery. Reports ride on the stream
-// connection (re-sent on reconnect from this latest value); the 15 s cadence
-// lives in HubStream's heartbeat timer.
+// Push suppression (#99, revised by #101): the hub pushes unless one of THIS
+// install's own tabs is FOCUSED (document hasFocus) showing the conversation
+// with fresh (heartbeat-refreshed) presence. A focused window on another
+// machine no longer mutes this install; visibility alone, an unfocused
+// window and a closed or backgrounded app all fail open to delivery. Reports
+// ride on the stream connection (re-sent on reconnect from this latest
+// value); the 15 s cadence lives in HubStream's heartbeat timer.
 function reportPresence() {
   const t = selected.value;
   const focused = document.hasFocus();

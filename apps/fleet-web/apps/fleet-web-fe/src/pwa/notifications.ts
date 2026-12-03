@@ -215,11 +215,35 @@ export async function subscribeToPush(operatorKey: string): Promise<PushSubscrib
       if (!existing) await subscription.unsubscribe().catch(() => {});
       return "failed";
     }
+    notifySubscriptionChange(); // #101: the install id may have changed
     return "subscribed";
   } catch {
     return "failed";
   }
 }
+
+// ---------------------------------------------------------------- subscription change hook (#101)
+
+/** #101: notified whenever this install's push subscription may have changed
+ * (subscribe success, unsubscribe, `pushsubscriptionchange` re-sync) so the
+ * presence reporter can refresh the install id it sends. */
+const subscriptionListeners = new Set<() => void>();
+
+/** Register a subscription-change listener; returns a detach function. */
+export function onPushSubscriptionChange(listener: () => void): () => void {
+  subscriptionListeners.add(listener);
+  return () => void subscriptionListeners.delete(listener);
+}
+
+const notifySubscriptionChange = () => {
+  for (const listener of subscriptionListeners) {
+    try {
+      listener();
+    } catch {
+      /* one failing listener must not block the others */
+    }
+  }
+};
 
 /**
  * Re-sync on `pushsubscriptionchange` (#95): the service worker signals every
@@ -245,6 +269,7 @@ export function listenPushResync(
       if (!credential) credential = await fetchRegisterToken();
       if (!credential) return;
       await onSubscribe(credential);
+      notifySubscriptionChange(); // #101: re-sync may rotate the install id
     } catch {
       /* a failed re-sync is retried on the next subscription change */
     }
@@ -262,6 +287,7 @@ export async function unsubscribePush(operatorKey: string): Promise<boolean> {
   if (!subscription) return false;
   const sent = await sendSubscription(subscription, "DELETE", await resolvePushCredential(operatorKey));
   const dropped = await subscription.unsubscribe().catch(() => false);
+  if (sent || dropped) notifySubscriptionChange(); // #101: the install is gone
   return sent || dropped;
 }
 
