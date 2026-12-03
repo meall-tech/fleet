@@ -121,8 +121,10 @@ watch(
   selected,
   (v) => uiLoaded.value && void hub.uiSet("tree.selected", v ?? null).catch(() => {}),
 );
-watch(overviewDeviceId, v =>
-  uiLoaded.value && void hub.uiSet("device.overview", v ?? null).catch(() => {}));
+watch(
+  overviewDeviceId,
+  (v) => uiLoaded.value && void hub.uiSet("device.overview", v ?? null).catch(() => {}),
+);
 watch(treeWidth, (v) => uiLoaded.value && saveLater("tree.width", v));
 watch(inspectorWidth, (v) => uiLoaded.value && saveLater("inspector.width", v));
 watch(layout, (v) => uiLoaded.value && saveLater("layout.panels", { ...v }));
@@ -146,7 +148,7 @@ export async function boot() {
     expanded.value = new Set();
     if (width) treeWidth.value = width;
     if (rightWidth) inspectorWidth.value = Math.max(320, Math.min(560, rightWidth));
-    if (overview && net.devices.some(d => d.id === overview)) openDevice(overview);
+    if (overview && net.devices.some((d) => d.id === overview)) openDevice(overview);
     else if (sel && net.devices.some((d) => d.id === sel.deviceId)) select(sel);
     else autoSelect(net.devices);
   } catch (e) {
@@ -353,7 +355,11 @@ export const displayTree = computed<TreeNode[]>(() => {
             const agents = archivedLists.value.get(`${node.deviceId}/${node.session.id}`) ?? [];
             const next: Extract<TreeNode, { type: "session" }> = {
               ...node,
-              children: agentTree(node.deviceId, { ...node.session, busy: agents.some((a) => a.busy), agents }, node.stale),
+              children: agentTree(
+                node.deviceId,
+                { ...node.session, busy: agents.some((a) => a.busy), agents },
+                node.stale,
+              ),
             };
             return next;
           }),
@@ -486,12 +492,21 @@ const replyVersions = new Map<string, number | undefined>();
 export { replyKey };
 watch([network.devices, selected], () => {
   const unread = new Set(unreadReplies.value);
-  for (const d of network.devices.value) for (const s of d.tree?.sessions ?? []) for (const a of s.agents) {
-    const key = replyKey(d.id, s.id, a.id);
-    observeReply(replyVersions, unread, key, a.completedReplyId);
-    const t = selected.value;
-    if (t && t.deviceId === d.id && t.sessionId === s.id && t.agentId === a.id && !document.hidden) unread.delete(key);
-  }
+  for (const d of network.devices.value)
+    for (const s of d.tree?.sessions ?? [])
+      for (const a of s.agents) {
+        const key = replyKey(d.id, s.id, a.id);
+        observeReply(replyVersions, unread, key, a.completedReplyId);
+        const t = selected.value;
+        if (
+          t &&
+          t.deviceId === d.id &&
+          t.sessionId === s.id &&
+          t.agentId === a.id &&
+          !document.hidden
+        )
+          unread.delete(key);
+      }
   unreadReplies.value = unread;
 });
 
@@ -503,4 +518,17 @@ document.addEventListener("visibilitychange", () => {
     unread.delete(replyKey(t.deviceId, t.sessionId, t.agentId));
     unreadReplies.value = unread;
   }
+  reportPresence();
 });
+
+// Push suppression (#95): the hub pushes only when no visible tab shows the
+// conversation, so visibility and selection changes are reported over the
+// stream connection (re-sent on reconnect from this latest value).
+function reportPresence() {
+  const t = selected.value;
+  stream.presence(
+    !document.hidden,
+    t && !document.hidden ? replyKey(t.deviceId, t.sessionId, t.agentId) : undefined,
+  );
+}
+watch(selected, reportPresence, { flush: "sync" });

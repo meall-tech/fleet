@@ -19,7 +19,10 @@ import {
   readRunningDockerToken,
   setDockerPaused,
 } from "../../../../fleet-sdk/src/node/docker-device.js";
-import { deleteDockerDevice, finishDockerDeletion } from "../../../../fleet-sdk/src/node/docker-delete.js";
+import {
+  deleteDockerDevice,
+  finishDockerDeletion,
+} from "../../../../fleet-sdk/src/node/docker-delete.js";
 
 import { readProvision, submitProvision } from "./provision.js";
 const validPort = (value: unknown): value is number =>
@@ -86,28 +89,25 @@ const requestUsesLoopbackHost = (host: string | undefined) => {
   }
 };
 
-export function mountManagement(
-  app: Express,
-  file: string,
+export interface OperatorAuthorization {
+  key: string;
+  enabled: boolean;
+  authorize: RequestHandler;
+}
+
+/**
+ * Local operator authorization: a 64-hex Bearer key, served only over loopback
+ * (host and socket address), to the local operator UI. Shared by device
+ * management (#70) and push subscription endpoints (#95).
+ */
+export function operatorAuthorization(
   host: string,
-  registry: NetworkRegistry,
-  monitor: DeviceMonitor,
-  root: string,
-) {
-  const configuredKey = process.env.FLEET_HUB_OPERATOR_KEY;
+  env: NodeJS.ProcessEnv = process.env,
+): OperatorAuthorization {
+  const configuredKey = env.FLEET_HUB_OPERATOR_KEY;
   const validConfiguredKey = configuredKey === undefined || /^[a-f0-9]{64}$/.test(configuredKey);
-  const key =
-    configuredKey === undefined ? randomBytes(32).toString("hex") : configuredKey;
+  const key = configuredKey === undefined ? randomBytes(32).toString("hex") : configuredKey;
   const enabled = loopbackHost(host) && validConfiguredKey;
-  const path = "/api/network/management";
-  app.get(path, (req, res) => {
-    res.set("cache-control", "no-store");
-    const localRequest =
-      enabled &&
-      loopbackAddress(req.socket.remoteAddress) &&
-      requestUsesLoopbackHost(req.get("host"));
-    res.json(localRequest ? { enabled, operatorKey: key } : { enabled: false });
-  });
   const authorize: RequestHandler = (req, res, next) => {
     const credential = req.get("authorization") ?? "";
     if (
@@ -124,6 +124,28 @@ export function mountManagement(
     }
     next();
   };
+  return { key, enabled, authorize };
+}
+
+export function mountManagement(
+  app: Express,
+  file: string,
+  host: string,
+  registry: NetworkRegistry,
+  monitor: DeviceMonitor,
+  root: string,
+  authorization: OperatorAuthorization = operatorAuthorization(host),
+) {
+  const { enabled, key, authorize } = authorization;
+  const path = "/api/network/management";
+  app.get(path, (req, res) => {
+    res.set("cache-control", "no-store");
+    const localRequest =
+      enabled &&
+      loopbackAddress(req.socket.remoteAddress) &&
+      requestUsesLoopbackHost(req.get("host"));
+    res.json(localRequest ? { enabled, operatorKey: key } : { enabled: false });
+  });
   app.post(`${path}/attach-url`, authorize, async (req, res) => {
     const fail = (status: number, message: string) =>
       res.status(status).json({ error: { message } });
@@ -150,10 +172,7 @@ export function mountManagement(
       )
         throw Error();
     } catch {
-      return fail(
-        400,
-        "Use an HTTP or HTTPS origin, without credentials or a path.",
-      );
+      return fail(400, "Use an HTTP or HTTPS origin, without credentials or a path.");
     }
     let uid: string;
     try {
@@ -312,7 +331,8 @@ export function mountManagement(
       !DEVICE_ID.test(id) ||
       (port !== undefined && !validPort(port)) ||
       (kind !== "docker" && kind !== "exe-dev") ||
-      (kind === "docker" && desktopPort !== undefined &&
+      (kind === "docker" &&
+        desktopPort !== undefined &&
         (!validPort(desktopPort) || desktopPort === port))
     )
       return res.status(400).json({ error: { message: "Invalid provision request." } });
@@ -363,8 +383,11 @@ export function mountManagement(
       });
       return res.json({ id });
     } catch (cause) {
-      const detail = cause instanceof Error ? cause.message.slice(0, 1200) : "Unknown cleanup failure.";
-      return res.status(409).json({ error: { message: `Deletion incomplete: ${detail} Refresh before retrying.` } });
+      const detail =
+        cause instanceof Error ? cause.message.slice(0, 1200) : "Unknown cleanup failure.";
+      return res
+        .status(409)
+        .json({ error: { message: `Deletion incomplete: ${detail} Refresh before retrying.` } });
     }
   });
   app.post(`${path}/desktop`, authorize, async (req, res) => {
@@ -395,15 +418,13 @@ export function mountManagement(
       if (response.status >= 500) throw Error();
       return res.json({ url, passwordAvailable: container.secretSource === secret });
     } catch {
-      return res
-        .status(404)
-        .json({
-          error: {
-            message: reveal
-              ? "Password unavailable."
-              : "Desktop unavailable. Check the local Docker container and desktop port.",
-          },
-        });
+      return res.status(404).json({
+        error: {
+          message: reveal
+            ? "Password unavailable."
+            : "Desktop unavailable. Check the local Docker container and desktop port.",
+        },
+      });
     }
   });
 }

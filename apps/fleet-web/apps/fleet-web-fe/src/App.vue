@@ -65,6 +65,7 @@ import { appIconUrl, ensureIconReactivity } from "./design/appIcon";
 import { createInstallController, manualInstallSteps, type InstallState } from "./pwa/install";
 import { clearShareQuery, parseShareQuery, readSharedDraft, SHARE_ERRORS } from "./pwa/share";
 import { ScreenWakeLock } from "./client/wake-lock";
+import { listenPushOpen } from "./client/push-open";
 
 initTheme();
 const themeMode = ref<ThemeMode>(getThemeMode());
@@ -229,6 +230,7 @@ watch(busy, (active) => (active ? wakeLock.start() : wakeLock.stop()), { immedia
 
 onMounted(() => {
   document.addEventListener("keydown", keydown);
+  listenPushOpen();
   document.addEventListener("pointerdown", dismissCreationMenu);
   document.addEventListener("pointerdown", dismissThemeMenu);
   const detachInstall = install.connect(window);

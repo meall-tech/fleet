@@ -11,7 +11,16 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import FleetButton from "../design/Button.vue";
-import { CircleCheck, Download, Info, Palette, Bell, CircleHelp, ExternalLink, X } from "@lucide/vue";
+import {
+  CircleCheck,
+  Download,
+  Info,
+  Palette,
+  Bell,
+  CircleHelp,
+  ExternalLink,
+  X,
+} from "@lucide/vue";
 import {
   COLOR_THEMES,
   getThemeMode,
@@ -24,17 +33,17 @@ import {
 } from "../design/theme";
 import { appIconUrl } from "../design/appIcon";
 import { appVersionInfo } from "../version";
-import {
-  installUi,
-  notificationUi,
-  versionLabel,
-} from "../pwa/settingsModel";
+import { installUi, notificationUi, pushUi, versionLabel } from "../pwa/settingsModel";
 import {
   notificationPermission,
+  pushFeature,
+  pushSubscription,
   requestNotificationAccess,
   showLocalNotification,
+  subscribeToPush,
   type NotificationPermission,
 } from "../pwa/notifications";
+import { hub } from "../client/hub";
 import type { InstallController, InstallState } from "../pwa/install";
 import {
   APP_REPO_URL,
@@ -73,7 +82,9 @@ function pickColor(next: ColorTheme) {
   setColorTheme(next);
 }
 
-const active = ref<SettingsSection>(isSection(props.initialSection) ? props.initialSection : "about");
+const active = ref<SettingsSection>(
+  isSection(props.initialSection) ? props.initialSection : "about",
+);
 function isSection(value: string | undefined): value is SettingsSection {
   return SETTINGS_SECTIONS.some((s) => s.id === value);
 }
@@ -91,7 +102,20 @@ function openRepo() {
 const permission = ref<NotificationPermission>(notificationPermission());
 const notice = ref("");
 const testing = ref(false);
-const notification = computed(() => notificationUi(permission.value));
+const pushAvailable = ref(false);
+const pushActive = ref(false);
+const pushBusy = ref(false);
+const push = computed(() => pushUi(permission.value, pushAvailable.value, pushActive.value));
+const notification = computed(() => notificationUi(permission.value, push.value));
+async function refreshPush() {
+  const feature = await pushFeature();
+  pushAvailable.value = feature.available;
+  if (!feature.available) {
+    pushActive.value = false;
+    return;
+  }
+  pushActive.value = (await pushSubscription()) !== undefined;
+}
 async function enable() {
   if (testing.value) return;
   testing.value = true;
@@ -103,8 +127,38 @@ async function enable() {
         : permission.value === "no-worker"
           ? "Permission granted, but the service worker is not active yet. Reload the page."
           : "Permission request dismissed. Notifications stay off.";
+    if (permission.value === "granted") {
+      await refreshPush();
+      await subscribe();
+    }
   } finally {
     testing.value = false;
+  }
+}
+/** Registers (or re-syncs) this browser install with the hub's push source (#95). */
+async function subscribe() {
+  if (pushBusy.value) return;
+  pushBusy.value = true;
+  try {
+    const management = await hub.management();
+    if (!management.enabled || !management.operatorKey) {
+      notice.value = "Push needs the local hub operator key; open Fleet through the hub itself.";
+      return;
+    }
+    const state = await subscribeToPush(management.operatorKey);
+    await refreshPush();
+    notice.value =
+      state === "subscribed"
+        ? "Push subscribed. You will be notified when work finishes in the background."
+        : state === "failed"
+          ? "The push subscription could not be registered with the hub."
+          : state === "no-feature"
+            ? "This hub has no Web Push source yet."
+            : "Push could not be enabled.";
+  } catch {
+    notice.value = "The push subscription could not be registered with the hub.";
+  } finally {
+    pushBusy.value = false;
   }
 }
 async function test() {
@@ -124,18 +178,27 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
   const index = SETTINGS_SECTIONS.findIndex((s) => s.id === active.value);
   const delta = e.key === "ArrowRight" ? 1 : -1;
-  const next = SETTINGS_SECTIONS[(index + delta + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length];
+  const next =
+    SETTINGS_SECTIONS[(index + delta + SETTINGS_SECTIONS.length) % SETTINGS_SECTIONS.length];
   show(next.id);
   e.preventDefault();
   navEl.value?.querySelector<HTMLElement>(`[data-section-id="${next.id}"]`)?.focus();
 }
-onMounted(() => document.addEventListener("keydown", onKeydown));
+onMounted(() => {
+  document.addEventListener("keydown", onKeydown);
+  void refreshPush();
+});
 onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
   <div class="modal-backdrop" @click.self="emit('close')">
-    <section class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <section
+      class="modal settings-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-title"
+    >
       <header>
         <div>
           <span class="eyebrow">FLEET SETTINGS</span>
@@ -201,7 +264,8 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
                   :aria-checked="mode === m.id"
                   :class="{ active: mode === m.id }"
                   @click="pickMode(m.id)"
-                >{{ m.label }}</FleetButton>
+                  >{{ m.label }}</FleetButton
+                >
               </div>
             </div>
             <div class="settings-row" role="radiogroup" aria-label="Color theme">
@@ -215,10 +279,14 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
                   :aria-checked="color === c"
                   :class="{ active: color === c }"
                   @click="pickColor(c)"
-                >{{ c }}</FleetButton>
+                  >{{ c }}</FleetButton
+                >
               </div>
             </div>
-            <p class="settings-note">Changes apply immediately and persist on this device. The header theme picker shows the same choices.</p>
+            <p class="settings-note">
+              Changes apply immediately and persist on this device. The header theme picker shows
+              the same choices.
+            </p>
           </section>
 
           <!-- PWA install -->
@@ -226,43 +294,68 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
             <h3><Download :size="16" />Install as an app</h3>
             <p class="settings-status" data-test="install-status">{{ installStatus.status }}</p>
             <div v-if="installStatus.showInstall" class="settings-row">
-              <FleetButton variant="primary" :disabled="installing" @click="emit('request-install')">
+              <FleetButton
+                variant="primary"
+                :disabled="installing"
+                @click="emit('request-install')"
+              >
                 <strong>Install Fleet</strong><small>Run as an app in its own window.</small>
               </FleetButton>
             </div>
             <div v-if="installStatus.showManualSteps" class="settings-manual">
               <strong>Manual installation</strong>
-              <ol><li v-for="step in installSteps" :key="step">{{ step }}</li></ol>
+              <ol>
+                <li v-for="step in installSteps" :key="step">{{ step }}</li>
+              </ol>
             </div>
-            <p v-if="installStatus.installed" class="settings-note">Fleet is installed on this device.</p>
+            <p v-if="installStatus.installed" class="settings-note">
+              Fleet is installed on this device.
+            </p>
           </section>
 
           <!-- Notifications -->
           <section v-else-if="active === 'notifications'" class="settings-section">
             <h3><Bell :size="16" />Notifications</h3>
             <p>
-              <span class="settings-badge" :data-tone="notification.tone" data-test="permission-badge">{{ notification.badge }}</span>
+              <span
+                class="settings-badge"
+                :data-tone="notification.tone"
+                data-test="permission-badge"
+                >{{ notification.badge }}</span
+              >
             </p>
-            <p class="settings-status" data-test="permission-description">{{ notification.description }}</p>
+            <p class="settings-status" data-test="permission-description">
+              {{ notification.description }}
+            </p>
+            <p class="settings-status" data-test="push-status">{{ push.badge }}</p>
             <div class="settings-row">
               <FleetButton
                 v-if="notification.canEnable"
                 variant="primary"
                 data-test="enable-notifications"
                 @click="enable"
-              >Enable notifications</FleetButton>
+                >Enable notifications</FleetButton
+              >
+              <FleetButton
+                v-if="push.available && permission === 'granted' && !pushActive"
+                variant="secondary"
+                data-test="subscribe-push"
+                :disabled="pushBusy"
+                @click="subscribe"
+                >Subscribe to push</FleetButton
+              >
               <FleetButton
                 variant="secondary"
                 data-test="test-notification"
                 :disabled="!notification.canTest || testing"
                 @click="test"
-              >Send test notification</FleetButton>
+                >Send test notification</FleetButton
+              >
             </div>
-            <p class="settings-note">
-              Notifications currently cover local tests only. Real push activates once the Fleet
-              backend has a notification source; the routing plumbing is already in place.
+            <p class="settings-note">{{ push.description }}</p>
+            <p v-if="notice" class="settings-note" role="status" data-test="notification-notice">
+              {{ notice }}
             </p>
-            <p v-if="notice" class="settings-note" role="status" data-test="notification-notice">{{ notice }}</p>
           </section>
 
           <!-- Getting started (preserved help content) -->
@@ -272,7 +365,10 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
             <ol class="learning-list">
               <li v-for="step in LEARNING_STEPS" :key="step.n">
                 <span>{{ step.n }}</span>
-                <div><strong>{{ step.title }}</strong><p>{{ step.body }}</p></div>
+                <div>
+                  <strong>{{ step.title }}</strong>
+                  <p>{{ step.body }}</p>
+                </div>
               </li>
             </ol>
             <div class="callout"><Info :size="18" /><span>{{ LEARNING_CALLOUT }}</span></div>
@@ -280,7 +376,9 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
         </div>
       </div>
       <footer>
-        <FleetButton variant="secondary" data-test="settings-done" @click="emit('close')">Done</FleetButton>
+        <FleetButton variant="secondary" data-test="settings-done" @click="emit('close')"
+          >Done</FleetButton
+        >
       </footer>
     </section>
   </div>

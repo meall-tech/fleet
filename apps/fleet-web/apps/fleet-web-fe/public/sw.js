@@ -274,12 +274,24 @@ self.addEventListener("notificationclick", (event) => {
     (async () => {
       event.notification.close();
       const url = event.notification.data?.url || "/";
+      const data = event.notification.data;
       try {
         new URL(url, self.location.origin);
       } catch {
         return;
       }
       await focusOrOpen(new URL(url, self.location.origin).href);
+      // Deep-link (#95): hand the conversation identity to the focused client.
+      if (data && typeof data.deviceId === "string" && typeof data.sessionId === "string" && typeof data.agentId === "number") {
+        const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (const client of clients)
+          client.postMessage({
+            type: "fleet:push-open",
+            deviceId: data.deviceId,
+            sessionId: data.sessionId,
+            agentId: data.agentId,
+          });
+      }
     })(),
   );
 });

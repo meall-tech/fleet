@@ -1,15 +1,23 @@
 /**
- * Notification permission flow (#89 item 7) — client substrate only.
- * No backend notification source or Web Push subscription exists yet, so
- * everything degrades to a safe no-op; the SW already carries push /
- * notificationclick handlers for when a source lands.
+ * Notification permission flow (#89 item 7) and Web Push (#95) — client side.
+ * The hub is the push server: `subscribeToPush()` registers this browser
+ * install with it so the hub can deliver pushes when no visible tab shows the
+ * conversation. Everything degrades to a safe no-op; never throws.
  */
-export type NotificationPermission =
-  | "granted"
-  | "denied"
-  | "default"
+export type NotificationPermission = "granted" | "denied" | "default" | "unsupported" | "no-worker";
+
+export type PushSubscribeState =
+  | "subscribed"
   | "unsupported"
-  | "no-worker";
+  | "no-worker"
+  | "permission"
+  | "no-feature"
+  | "failed";
+
+export interface PushFeature {
+  available: boolean;
+  publicKey?: string;
+}
 
 export function notificationsSupported(): boolean {
   return typeof Notification !== "undefined" && "serviceWorker" in navigator;
@@ -59,4 +67,137 @@ export async function showLocalNotification(title: string, body: string): Promis
   } catch {
     return false;
   }
+}
+
+// ------------------------------------------------------------------ Web Push (#95)
+
+/** Feature detection against the hub; never throws. */
+export async function pushFeature(): Promise<PushFeature> {
+  try {
+    const r = await fetch("/api/notifications/feature");
+    if (!r.ok) return { available: false };
+    const data = (await r.json()) as { available?: boolean; publicKey?: string };
+    return {
+      available: data.available === true && typeof data.publicKey === "string",
+      publicKey: data.publicKey,
+    };
+  } catch {
+    return { available: false };
+  }
+}
+
+/** The push service and browsers disagree about key encoding; this is the standard fix. */
+export function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const decoded = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  const output = new Uint8Array(new ArrayBuffer(decoded.length));
+  for (let i = 0; i < decoded.length; i++) output[i] = decoded.charCodeAt(i);
+  return output;
+}
+
+const SUBSCRIPTION_ENDPOINT = "/api/notifications/subscriptions";
+
+async function pushRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  try {
+    return await navigator.serviceWorker.ready;
+  } catch {
+    return undefined;
+  }
+}
+
+async function sendSubscription(
+  subscription: PushSubscription,
+  method: "POST" | "DELETE",
+  operatorKey: string,
+): Promise<boolean> {
+  if (!operatorKey) return false;
+  const body =
+    method === "POST"
+      ? JSON.stringify({ endpoint: subscription.endpoint, keys: subscription.toJSON().keys })
+      : undefined;
+  try {
+    const r = await fetch(
+      method === "POST"
+        ? SUBSCRIPTION_ENDPOINT
+        : `${SUBSCRIPTION_ENDPOINT}/${await idOf(subscription)}`,
+      {
+        method,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${operatorKey}`,
+        },
+        ...(body === undefined ? {} : { body }),
+      },
+    );
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Same derivation as the hub: sha256(endpoint) hex, first 32 characters. */
+async function idOf(subscription: PushSubscription): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(subscription.endpoint),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 32);
+}
+
+/** Current push subscription, if the browser has one. Never throws. */
+export async function pushSubscription(): Promise<PushSubscription | undefined> {
+  if (!notificationsSupported()) return undefined;
+  const registration = await pushRegistration();
+  try {
+    return (await registration?.pushManager.getSubscription()) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Subscribes this browser install to hub push and registers the subscription
+ * with the hub (or re-syncs an existing subscription). `operatorKey` is the
+ * local operator credential from `/api/network/management`; without it the
+ * hub rejects the write. Re-sync on `pushsubscriptionchange` by calling this
+ * again with a fresh key.
+ */
+export async function subscribeToPush(operatorKey: string): Promise<PushSubscribeState> {
+  if (!notificationsSupported()) return "unsupported";
+  if (notificationPermission() !== "granted") return "permission";
+  const registration = await pushRegistration();
+  if (!registration?.pushManager) return "no-worker";
+  const feature = await pushFeature();
+  if (!feature.publicKey) return "no-feature";
+  try {
+    const existing = await registration.pushManager.getSubscription();
+    const subscription =
+      existing ??
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(feature.publicKey),
+      }));
+    const sent = await sendSubscription(subscription, "POST", operatorKey);
+    if (!sent) {
+      // The hub never learned about it; an unregistered subscription only
+      // wastes browser quota, so roll it back.
+      if (!existing) await subscription.unsubscribe().catch(() => {});
+      return "failed";
+    }
+    return "subscribed";
+  } catch {
+    return "failed";
+  }
+}
+
+/** Unsubscribe from both the browser and the hub. Never throws. */
+export async function unsubscribePush(operatorKey: string): Promise<boolean> {
+  const subscription = await pushSubscription();
+  if (!subscription) return false;
+  const sent = await sendSubscription(subscription, "DELETE", operatorKey);
+  const dropped = await subscription.unsubscribe().catch(() => false);
+  return sent || dropped;
 }
