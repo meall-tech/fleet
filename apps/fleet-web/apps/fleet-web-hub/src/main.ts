@@ -14,6 +14,7 @@ import { seedFromConfig } from "./seed.js";
 import { dockerIsPaused, mountManagement, operatorAuthorization } from "./manage.js";
 import { SubscriptionStore } from "./push-subscriptions.js";
 import { loadVapidKeys } from "./push-vapid.js";
+import { loadPushRegistrationToken } from "./push-registration.js";
 import { mountPush } from "./push.js";
 import { PushWatcher } from "./push-watcher.js";
 
@@ -40,6 +41,9 @@ const mux = new StreamMux(registry, monitor);
 // overridden by environment, subscriptions persist next to them, and the
 // watcher owns all upstream/poll detection so device backends stay untouched.
 const vapidKeys = loadVapidKeys(process.env.FLEET_HOME ?? "", process.env);
+// #97: scoped push-registration token, persisted next to the VAPID keys so
+// remote browsers keep subscribing across hub restarts; no auto-rotation.
+const registrationToken = loadPushRegistrationToken(process.env.FLEET_HOME ?? "", process.env);
 const subscriptions = new SubscriptionStore(
   resolve(process.env.FLEET_HOME ?? "", "push-subscriptions.json"),
 );
@@ -100,7 +104,12 @@ mountManagement(
   resolve(appDir, "../.."),
   authorization,
 );
-mountPush(app, { keys: vapidKeys, store: subscriptions, authorize: authorization.authorize });
+mountPush(app, {
+  keys: vapidKeys,
+  store: subscriptions,
+  authorize: authorization.authorize,
+  registrationToken,
+});
 app.post(
   "/api/devices/:id/check",
   safe(async (req, res) => {

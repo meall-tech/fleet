@@ -141,11 +141,11 @@ async function subscribe() {
   pushBusy.value = true;
   try {
     const management = await hub.management();
-    if (!management.enabled || !management.operatorKey) {
-      notice.value = "Push needs the local hub operator key; open Fleet through the hub itself.";
-      return;
-    }
-    const state = await subscribeToPush(management.operatorKey);
+    // #97: with no operator key (remote browser), subscribeToPush falls back
+    // to the scoped push-registration token, so the remote path just works.
+    const state = await subscribeToPush(
+      management.enabled ? (management.operatorKey ?? "") : "",
+    );
     await refreshPush();
     notice.value =
       state === "subscribed"
