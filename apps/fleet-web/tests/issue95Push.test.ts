@@ -167,29 +167,59 @@ test("vapid: environment pair overrides the file, halves fail closed", () => {
 
 // ---------------------------------------------------------------- suppression
 
-test("suppression: visible tab showing the conversation suppresses; everything else delivers", () => {
+test("suppression: a focused tab showing the conversation suppresses; everything else delivers (#99)", () => {
   const key = conversationKey("box", "s1", 7);
   assert.equal(
-    shouldPush([{ visible: true, viewing: key }], key),
+    shouldPush([{ focused: true, viewing: key }], key),
     false,
-    "visible-and-showing suppresses",
+    "focused-and-showing suppresses",
   );
   assert.equal(
-    shouldPush([{ visible: true, viewing: conversationKey("box", "s1", 8) }], key),
+    shouldPush([{ focused: true, viewing: conversationKey("box", "s1", 8) }], key),
     true,
-    "visible tab showing another conversation delivers",
+    "focused tab showing another conversation delivers",
   );
+  // #99: focus is the suppression basis, not visibility.
   assert.equal(
-    shouldPush([{ visible: false, viewing: key }], key),
+    shouldPush([{ focused: false, viewing: key }], key),
     true,
-    "hidden tab never suppresses",
+    "open-but-unfocused tab never suppresses",
   );
   assert.equal(shouldPush([], key), true, "no tabs delivers");
-  assert.equal(shouldPush([{ visible: true }], key), true, "presence not yet reported delivers");
+  assert.equal(shouldPush([{ focused: true }], key), true, "presence not yet reported delivers");
   const presence = new PresenceMap();
-  presence.set("a", { visible: true, viewing: key });
+  presence.set("a", { focused: true, viewing: key });
   presence.delete("a");
   assert.equal(shouldPush(presence.list(), key), true, "disconnected tab stops suppressing");
+});
+
+test("suppression: expired presence fails open; a fresh heartbeat re-arms it (#99)", () => {
+  const key = conversationKey("box", "s1", 7);
+  let now = 1_000;
+  const presence = new PresenceMap();
+  presence.set("a", { focused: true, viewing: key }, now);
+  assert.equal(
+    shouldPush(presence.list(now + 30_000), key),
+    false,
+    "a fresh focused presence suppresses",
+  );
+  assert.equal(
+    shouldPush(presence.list(now + 44_999), key),
+    false,
+    "still fresh at the TTL boundary",
+  );
+  assert.equal(
+    shouldPush(presence.list(now + 45_001), key),
+    true,
+    "past 45 s without a heartbeat the presence expires and delivery fails open",
+  );
+  // A fresh heartbeat refreshes the window.
+  presence.set("a", { focused: true, viewing: key }, now + 50_000);
+  assert.equal(
+    shouldPush(presence.list(now + 70_000), key),
+    false,
+    "a heartbeat re-arms suppression",
+  );
 });
 
 test("conversation key round-trips like the browser's replyKey", () => {
@@ -395,7 +425,7 @@ test("watcher emission: presence suppression honored, dead subscriptions pruned"
     });
     watcher.start();
     // Baseline: the busy agent is first seen; no push.
-    presence.set("tab", { visible: false });
+    presence.set("tab", { focused: false });
     change?.();
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(seen, [], "first sighting baselines");
@@ -411,8 +441,9 @@ test("watcher emission: presence suppression honored, dead subscriptions pruned"
     assert.ok(store.get(dead.id) === undefined, "dead endpoint pruned");
     assert.ok(store.get(live.id), "live endpoint kept");
 
-    // A visible tab showing this conversation suppresses the push entirely.
-    presence.set("tab", { visible: true, viewing: key });
+    // A focused tab showing this conversation suppresses the push entirely; an
+    // unfocused one does not (#99).
+    presence.set("tab", { focused: true, viewing: key });
     seen.length = 0;
     tree = treeOf([{ id: "s1", agents: [agentSummary(7, { busy: true, completedReplyId: 9 })] }]);
     change?.();

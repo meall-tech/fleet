@@ -134,6 +134,12 @@ app.put(
   "/api/stream/:streamId",
   safe((req, res) => res.json(mux.subscribe(String(req.params.streamId), req.body))),
 );
+// Presence heartbeat (#99): refreshes the 45 s freshness window (15 s cadence
+// from the tab) without touching the subscription set.
+app.put(
+  "/api/stream/:streamId/heartbeat",
+  safe((req, res) => res.json(mux.heartbeat(String(req.params.streamId), req.body))),
+);
 app.all("/api/devices/:id/v1/{*rest}", proxy(registry, monitor));
 app.use("/api", (_req, res) => res.status(404).json(err("not_found", "API route not found")));
 

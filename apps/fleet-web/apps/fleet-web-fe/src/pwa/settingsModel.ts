@@ -75,7 +75,7 @@ export function pushUi(
       badge: "Push active",
       tone: "positive",
       description:
-        "Web Push is active. You get a notification when an agent finishes, a durable job completes or input is needed — while no visible Fleet tab shows that conversation.",
+        "Web Push is active. You get a notification when an agent finishes, a durable job completes or input is needed — unless a focused Fleet tab is showing that conversation.",
       available,
       active,
     };
@@ -197,4 +197,88 @@ export function versionLabel(version: string, build: string): string {
   if (version) parts.push(`Version ${version}`);
   if (build) parts.push(`Build ${build}`);
   return parts.join(" · ");
+}
+
+// ------------------------------------------------------------------ #99 per-thread push model
+
+/** This install's per-thread push state for one conversation. */
+export type ThreadPushState = "subscribed" | "muted" | "not-subscribed";
+
+/** Which per-thread actions make sense from a given state. */
+export interface ThreadPushActions {
+  subscribe: boolean;
+  unsubscribe: boolean;
+  mute: boolean;
+  unmute: boolean;
+}
+
+/**
+ * Derives the bell-modal state for one conversation from the install's
+ * subscription state (#99). A thread in both `threads` and `muted` counts as
+ * muted — the operator decision is that muted always wins.
+ */
+export function threadPushState(
+  mode: "all" | "selected",
+  threads: readonly string[],
+  muted: readonly string[],
+  key: string,
+): ThreadPushState {
+  if (muted.includes(key)) return "muted";
+  if (mode === "selected" && threads.includes(key)) return "subscribed";
+  return "not-subscribed";
+}
+
+/** Action availability per state; the modal disables what does not apply. */
+export function threadPushActions(state: ThreadPushState): ThreadPushActions {
+  switch (state) {
+    case "subscribed":
+      return { subscribe: false, unsubscribe: true, mute: true, unmute: false };
+    case "muted":
+      return { subscribe: false, unsubscribe: false, mute: false, unmute: true };
+    case "not-subscribed":
+      return { subscribe: true, unsubscribe: false, mute: true, unmute: false };
+  }
+}
+
+/** Plain-language badge for the bell modal's state line. */
+export function threadPushBadge(state: ThreadPushState): { badge: string; tone: "positive" | "negative" | "neutral" | "warn" } {
+  switch (state) {
+    case "subscribed":
+      return { badge: "Subscribed", tone: "positive" };
+    case "muted":
+      return { badge: "Muted", tone: "negative" };
+    case "not-subscribed":
+      return { badge: "Not subscribed", tone: "neutral" };
+  }
+}
+
+/**
+ * Settings-surface summary of this install's notification mode (#99):
+ * "All conversations" or "N selected threads".
+ */
+export function subscriptionModeUi(
+  mode: "all" | "selected",
+  threadCount: number,
+): { label: string; badge: string } {
+  if (mode === "all")
+    return { label: "All conversations", badge: "All conversations" };
+  return {
+    label: `${threadCount} selected thread${threadCount === 1 ? "" : "s"}`,
+    badge: `${threadCount} selected thread${threadCount === 1 ? "" : "s"}`,
+  };
+}
+
+/** Copy for the global auto-subscribe toggle in the Notifications section. */
+export function autoSubscribeUi(enabled: boolean): { label: string; description: string } {
+  return enabled
+    ? {
+        label: "Auto-subscribe to threads you message",
+        description:
+          "On. Sending a message in a thread selects it for push notifications. Muted threads are never re-added.",
+      }
+    : {
+        label: "Auto-subscribe to threads you message",
+        description:
+          "Off. Nothing is auto-added; you choose threads from the bell button in each conversation.",
+      };
 }

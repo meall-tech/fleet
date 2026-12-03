@@ -11,7 +11,7 @@ import { DpiError } from "../../../../fleet-sdk/src/errors.js";
 import type { MuxFrame } from "../../../../fleet-sdk/src/api.js";
 import type { NetworkRegistry } from "../../../../fleet-sdk/src/node/registry.js";
 import type { DeviceMonitor } from "./monitor.js";
-import type { TabPresence } from "./push-presence.js";
+import { PRESENCE_TTL_MS, type TabPresence } from "./push-presence.js";
 import { parseConversationKey } from "./push-detect.js";
 
 interface BrowserStream {
@@ -19,6 +19,8 @@ interface BrowserStream {
   upstreams: Map<string, AbortController>;
   /** Reported by the tab for push suppression; absent until the first report. */
   presence: TabPresence;
+  /** Hub clock of the last presence report; stale presence fails open. */
+  lastSeen: number;
 }
 
 const KEY =
@@ -43,13 +45,16 @@ export function parseSubKey(key: string) {
 }
 
 /** Validate and read a tab's presence report. Unknown fields are ignored; a
- * `viewing` key must parse as a conversation key. */
-function readPresence(body: unknown): TabPresence {
-  const p = (body ?? {}) as { visible?: unknown; viewing?: unknown };
-  if (p.visible === undefined && p.viewing === undefined) return { visible: false };
-  if (typeof p.visible !== "boolean")
-    throw Object.assign(Error("visible must be a boolean"), { status: 400 });
-  if (p.viewing === undefined || p.viewing === null) return { visible: p.visible };
+ * `viewing` key must parse as a conversation key. #99: the suppression basis
+ * is focus (`focused`, from `document.hasFocus()`); the legacy `visible`
+ * field is still accepted and mapped onto `focused` for old clients. */
+export function readPresence(body: unknown): TabPresence {
+  const p = (body ?? {}) as { visible?: unknown; focused?: unknown; viewing?: unknown };
+  const focused = p.focused === undefined ? p.visible : p.focused;
+  if (focused === undefined && p.viewing === undefined) return { focused: false };
+  if (typeof focused !== "boolean")
+    throw Object.assign(Error("focused must be a boolean"), { status: 400 });
+  if (p.viewing === undefined || p.viewing === null) return { focused };
   if (typeof p.viewing !== "string")
     throw Object.assign(Error("viewing must be a conversation key"), { status: 400 });
   try {
@@ -57,7 +62,7 @@ function readPresence(body: unknown): TabPresence {
   } catch {
     throw Object.assign(Error("viewing must be a conversation key"), { status: 400 });
   }
-  return { visible: p.visible, viewing: p.viewing };
+  return { focused, viewing: p.viewing };
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -81,6 +86,7 @@ export class StreamMux {
 
   open(_req: Request, res: Response) {
     const streamId = randomUUID();
+    const now = Date.now();
     res.status(200).set({
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache, no-transform",
@@ -91,7 +97,8 @@ export class StreamMux {
     let closed = false;
     const stream: BrowserStream = {
       upstreams: new Map(),
-      presence: { visible: false },
+      presence: { focused: false },
+      lastSeen: now,
       send: (frame) => {
         if (closed) return;
         if (res.writableLength > 4_000_000) return void res.end();
@@ -114,9 +121,23 @@ export class StreamMux {
     });
   }
 
-  /** Presence reported by every connected tab, for push suppression. */
-  presences(): TabPresence[] {
-    return [...this.streams.values()].map((stream) => stream.presence);
+  /** Presence reported by every connected tab, for push suppression. A
+   * presence not refreshed within the TTL is dropped (fails open to push) so
+   * a backgrounded tab cannot suppress forever (#99). */
+  presences(now: number = Date.now()): TabPresence[] {
+    return [...this.streams.values()]
+      .filter((stream) => now - stream.lastSeen <= PRESENCE_TTL_MS)
+      .map((stream) => stream.presence);
+  }
+
+  /** Lightweight presence heartbeat: refresh the freshness window without
+   * touching the subscription set (#99; 15 s cadence from the tab, 45 s TTL). */
+  heartbeat(streamId: string, body: unknown) {
+    const stream = this.streams.get(streamId);
+    if (!stream) throw Object.assign(Error("Stream closed; reconnect"), { status: 404 });
+    stream.presence = readPresence(body);
+    stream.lastSeen = Date.now();
+    return { ok: true };
   }
 
   /** Replace a tab's subscription set and presence: open new upstreams, close dropped ones. */
@@ -127,6 +148,7 @@ export class StreamMux {
     if (!Array.isArray(keys) || keys.some((k) => typeof k !== "string") || keys.length > 20)
       throw Object.assign(Error("subs must be a list of up to 20 keys"), { status: 400 });
     stream.presence = readPresence(body);
+    stream.lastSeen = Date.now();
     const wanted = new Map(
       (keys as string[]).filter((k) => k !== "network").map((k) => [k, parseSubKey(k)]),
     );

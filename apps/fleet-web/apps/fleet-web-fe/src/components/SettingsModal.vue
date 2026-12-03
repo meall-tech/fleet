@@ -33,15 +33,20 @@ import {
 } from "../design/theme";
 import { appIconUrl } from "../design/appIcon";
 import { appVersionInfo } from "../version";
-import { installUi, notificationUi, pushUi, versionLabel } from "../pwa/settingsModel";
+import { installUi, autoSubscribeUi, notificationUi, pushUi, subscriptionModeUi, versionLabel } from "../pwa/settingsModel";
 import {
+  currentPushSubscriptionId,
+  fetchPushInstallState,
   notificationPermission,
   pushFeature,
   pushSubscription,
   requestNotificationAccess,
+  setPushAutoSubscribe,
+  fetchRegisterToken,
   showLocalNotification,
   subscribeToPush,
   type NotificationPermission,
+  type PushInstallState,
 } from "../pwa/notifications";
 import { hub } from "../client/hub";
 import type { InstallController, InstallState } from "../pwa/install";
@@ -107,6 +112,54 @@ const pushActive = ref(false);
 const pushBusy = ref(false);
 const push = computed(() => pushUi(permission.value, pushAvailable.value, pushActive.value));
 const notification = computed(() => notificationUi(permission.value, push.value));
+
+// Per-install push mode + global auto-subscribe toggle (#99), loaded lazily
+// when a subscription exists. Failures leave the section's current copy alone.
+const installState = ref<PushInstallState>();
+const modeSummary = computed(() =>
+  installState.value
+    ? subscriptionModeUi(installState.value.mode, installState.value.threads.length).label
+    : undefined,
+);
+const autoSub = computed(() =>
+  installState.value ? autoSubscribeUi(installState.value.autoSubscribe) : undefined,
+);
+async function refreshInstallState() {
+  try {
+    const id = await currentPushSubscriptionId();
+    if (!id) return void (installState.value = undefined);
+    const management = await hub.management();
+    const credential =
+      management.enabled && management.operatorKey ? management.operatorKey : "";
+    installState.value =
+      (await fetchPushInstallState(id, credential)) ??
+      (await fetchPushInstallState(id, await fetchRegisterToken()));
+  } catch {
+    installState.value = undefined;
+  }
+}
+async function toggleAutoSubscribe() {
+  if (!installState.value || autoBusy.value) return;
+  autoBusy.value = true;
+  try {
+    const id = await currentPushSubscriptionId();
+    if (!id) return;
+    const management = await hub.management();
+    const credential =
+      management.enabled && management.operatorKey ? management.operatorKey : "";
+    const next =
+      (await setPushAutoSubscribe(id, !installState.value.autoSubscribe, credential)) ??
+      (await setPushAutoSubscribe(
+        id,
+        !installState.value.autoSubscribe,
+        await fetchRegisterToken(),
+      ));
+    if (next) installState.value = next;
+  } finally {
+    autoBusy.value = false;
+  }
+}
+const autoBusy = ref(false);
 async function refreshPush() {
   const feature = await pushFeature();
   pushAvailable.value = feature.available;
@@ -187,6 +240,7 @@ function onKeydown(e: KeyboardEvent) {
 onMounted(() => {
   document.addEventListener("keydown", onKeydown);
   void refreshPush();
+  void refreshInstallState();
 });
 onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 </script>
@@ -353,6 +407,20 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
               >
             </div>
             <p class="settings-note">{{ push.description }}</p>
+            <template v-if="installState">
+              <p class="settings-status" data-test="push-mode-summary">
+                Notification scope: {{ modeSummary }}
+              </p>
+              <label class="settings-row" data-test="auto-subscribe-toggle">
+                <input
+                  type="checkbox"
+                  :checked="installState.autoSubscribe"
+                  :disabled="autoBusy"
+                  @change="toggleAutoSubscribe"
+                />
+                <span>{{ autoSub?.label }}<br /><small>{{ autoSub?.description }}</small></span>
+              </label>
+            </template>
             <p v-if="notice" class="settings-note" role="status" data-test="notification-notice">
               {{ notice }}
             </p>

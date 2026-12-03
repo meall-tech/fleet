@@ -1,7 +1,7 @@
 /**
  * Notification permission flow (#89 item 7) and Web Push (#95) — client side.
  * The hub is the push server: `subscribeToPush()` registers this browser
- * install with it so the hub can deliver pushes when no visible tab shows the
+ * install with it so the hub can deliver pushes when no focused tab shows the
  * conversation. Everything degrades to a safe no-op; never throws.
  */
 export type NotificationPermission = "granted" | "denied" | "default" | "unsupported" | "no-worker";
@@ -162,7 +162,7 @@ async function sendSubscription(
 }
 
 /** Same derivation as the hub: sha256(endpoint) hex, first 32 characters. */
-async function idOf(subscription: PushSubscription): Promise<string> {
+export async function idOf(subscription: PushSubscription): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(subscription.endpoint),
@@ -263,4 +263,128 @@ export async function unsubscribePush(operatorKey: string): Promise<boolean> {
   const sent = await sendSubscription(subscription, "DELETE", await resolvePushCredential(operatorKey));
   const dropped = await subscription.unsubscribe().catch(() => false);
   return sent || dropped;
+}
+
+// ------------------------------------------------------------------ per-thread control (#99)
+
+/** This install's per-thread push state, as the hub persists it. */
+export interface PushInstallState {
+  id: string;
+  mode: "all" | "selected";
+  threads: string[];
+  muted: string[];
+  autoSubscribe: boolean;
+  deviceId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * This install's hub subscription id, derived exactly like the hub does
+ * (sha256 of the push endpoint). Undefined when this browser has no push
+ * subscription (push was never enabled here). Never throws.
+ */
+export async function currentPushSubscriptionId(): Promise<string | undefined> {
+  const subscription = await pushSubscription();
+  if (!subscription) return undefined;
+  try {
+    return await idOf(subscription);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Shared request helper for the per-thread endpoints: same dual credential as
+ * the subscription endpoints (operator key locally, scoped registration token
+ * remotely, #97). Returns the parsed response or undefined; never throws.
+ */
+async function threadRequest<T>(
+  subscriptionId: string,
+  path: string,
+  method: "GET" | "PUT" | "POST",
+  body: unknown,
+  credential: string,
+): Promise<T | undefined> {
+  try {
+    const r = await fetch(`/api/notifications/subscriptions/${subscriptionId}/${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${credential}`,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!r.ok) return undefined;
+    return (await r.json()) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads this install's per-thread push state from the hub; undefined when unknown. */
+export async function fetchPushInstallState(
+  subscriptionId: string,
+  credential: string,
+): Promise<PushInstallState | undefined> {
+  return threadRequest<PushInstallState>(subscriptionId, "state", "GET", undefined, credential);
+}
+
+/** Switches this install between "all conversations" and "selected" mode. */
+export async function setPushMode(
+  subscriptionId: string,
+  mode: "all" | "selected",
+  credential: string,
+): Promise<PushInstallState | undefined> {
+  return threadRequest<PushInstallState>(subscriptionId, "mode", "PUT", { mode }, credential);
+}
+
+/** Toggles the global auto-subscribe setting for this install. */
+export async function setPushAutoSubscribe(
+  subscriptionId: string,
+  enabled: boolean,
+  credential: string,
+): Promise<PushInstallState | undefined> {
+  return threadRequest<PushInstallState>(
+    subscriptionId,
+    "auto-subscribe",
+    "PUT",
+    { enabled },
+    credential,
+  );
+}
+
+/** Subscribe / unsubscribe / mute / unmute one conversation for this install. */
+export async function pushThreadAction(
+  subscriptionId: string,
+  key: string,
+  action: "subscribe" | "unsubscribe" | "mute" | "unmute",
+  credential: string,
+): Promise<PushInstallState | undefined> {
+  return threadRequest<PushInstallState>(
+    subscriptionId,
+    "threads",
+    "POST",
+    { key, action },
+    credential,
+  );
+}
+
+/**
+ * Auto-subscribe hook (#99): called after sending a message in `key`. The hub
+ * applies the global rule — toggle ON switches the install to mode "selected"
+ * and adds the thread unless it is muted (muted always wins, never re-added).
+ */
+export async function autoSubscribePushThread(
+  subscriptionId: string,
+  key: string,
+  credential: string,
+): Promise<PushInstallState | undefined> {
+  return threadRequest<PushInstallState>(
+    subscriptionId,
+    "auto-subscribe",
+    "POST",
+    { key },
+    credential,
+  );
 }

@@ -7,6 +7,11 @@ import { sumUsage } from "@sdk/transcript";
 import { agentTree, lineage, type TreeNode } from "@sdk/models";
 import { HubStream } from "./stream";
 import { deviceClient, hub, message } from "./hub";
+import {
+  autoSubscribePushThread,
+  currentPushSubscriptionId,
+  resolvePushCredential,
+} from "../pwa/notifications";
 import { useAgent, useDevice, useNetwork, useSession, type AgentTarget } from "./composables";
 
 export const stream = new HubStream();
@@ -273,6 +278,7 @@ export type Dialog =
   | { kind: "new-session"; deviceId?: string }
   | { kind: "models" }
   | { kind: "settings"; section?: string }
+  | { kind: "thread-push" }
   | { kind: "path"; path: string }
   | { kind: "compaction" }
   | {
@@ -303,6 +309,37 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
   } catch (e) {
     ui.error = message(e);
     return undefined;
+  }
+}
+
+// ------------------------------------------------------------------ per-thread push (#99)
+
+/**
+ * Global auto-subscribe hook (#99): called after a message was sent in the
+ * selected thread. The hub applies the rule — when the install's toggle is
+ * ON, the install switches to mode "selected" and the parent-agent
+ * conversation key is added, unless the thread is muted (muted always wins,
+ * muted threads are never re-added). Best effort: any failure is ignored,
+ * messaging must never depend on push bookkeeping.
+ */
+export async function autoSubscribeSelectedThread(): Promise<void> {
+  const t = selected.value;
+  if (!t) return;
+  try {
+    const id = await currentPushSubscriptionId();
+    if (!id) return;
+    let credential = "";
+    try {
+      const management = await hub.management();
+      if (management.enabled) credential = management.operatorKey ?? "";
+    } catch {
+      /* management disabled or unreachable: remote path below */
+    }
+    if (!credential) credential = await resolvePushCredential("");
+    if (!credential) return;
+    await autoSubscribePushThread(id, replyKey(t.deviceId, t.sessionId, t.agentId), credential);
+  } catch {
+    /* push bookkeeping never blocks messaging */
   }
 }
 
@@ -518,17 +555,27 @@ document.addEventListener("visibilitychange", () => {
     unread.delete(replyKey(t.deviceId, t.sessionId, t.agentId));
     unreadReplies.value = unread;
   }
+  // Background resilience (#99): if the tab was suspended, the EventSource may
+  // have sat in CONNECTING and missed frames; recreate it when its last frame
+  // is stale. A healthy socket (recent frame) is left alone.
+  if (!document.hidden) stream.noteVisible();
   reportPresence();
 });
 
-// Push suppression (#95): the hub pushes only when no visible tab shows the
-// conversation, so visibility and selection changes are reported over the
-// stream connection (re-sent on reconnect from this latest value).
+// Focus changes are the suppression basis (#99): focusin/focusout re-report
+// so the hub always knows whether some tab is focused on this conversation.
+document.addEventListener("focusin", reportPresence);
+document.addEventListener("focusout", reportPresence);
+
+// Push suppression (#99): the hub pushes unless a FOCUSED tab (document
+// hasFocus) is currently showing the conversation and its presence is fresh
+// (heartbeat-refreshed). Visibility alone, an unfocused window and a closed
+// or backgrounded app all fail open to delivery. Reports ride on the stream
+// connection (re-sent on reconnect from this latest value); the 15 s cadence
+// lives in HubStream's heartbeat timer.
 function reportPresence() {
   const t = selected.value;
-  stream.presence(
-    !document.hidden,
-    t && !document.hidden ? replyKey(t.deviceId, t.sessionId, t.agentId) : undefined,
-  );
+  const focused = document.hasFocus();
+  stream.presence(focused, focused && t ? replyKey(t.deviceId, t.sessionId, t.agentId) : undefined);
 }
 watch(selected, reportPresence, { flush: "sync" });

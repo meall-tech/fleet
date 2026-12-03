@@ -7,6 +7,16 @@ import type { Frame, MuxFrame, NetworkDevice } from "@sdk/api";
 export type Slot = "device" | "session" | "agent";
 export type StreamState = "connecting" | "live" | "offline";
 
+// Presence heartbeat (#99): while the page is open the tab re-reports focus
+// + shown conversation every 15 s; the hub drops presence older than 45 s, so
+// a stale "focused, viewing K" report cannot suppress pushes forever.
+export const HEARTBEAT_MS = 15_000;
+// Background resilience (#99): on returning to a visible tab, a frame older
+// than this means the SSE socket was likely suspended (it may sit in
+// CONNECTING forever without firing onerror), so the stream is recreated and
+// re-subscribed from the hub's snapshots.
+export const RESYNC_STALE_MS = 15_000;
+
 export class HubStream {
   state: StreamState = "connecting";
   private source?: EventSource;
@@ -14,16 +24,21 @@ export class HubStream {
   private slots = new Map<Slot, string>();
   private fresh = new Set<string>();
   private applied: string[] = [];
-  private presenceState: { visible?: boolean; viewing?: string } = {};
+  private presenceState: { focused?: boolean; viewing?: string } = {};
+  /** A changed presence must reach the hub even when the subscription set is unchanged. */
+  private presenceDirty = false;
   private routes = new Map<Slot, Set<(frame: Frame) => void>>();
   private networkFns = new Set<(devices: NetworkDevice[]) => void>();
   private stateFns = new Set<(state: StreamState) => void>();
   private timer?: ReturnType<typeof setTimeout>;
+  private heartbeat?: ReturnType<typeof setInterval>;
+  private lastFrameAt = 0;
   private flushing = Promise.resolve();
 
   start() {
     this.source?.close();
     this.streamId = "";
+    this.lastFrameAt = Date.now();
     this.source = new EventSource("/api/stream");
     this.source.onmessage = (e) => this.receive(JSON.parse(e.data) as MuxFrame);
     // EventSource reconnects on its own; the next hello re-sends the subscriptions.
@@ -32,10 +47,12 @@ export class HubStream {
       this.setState(this.source?.readyState === EventSource.CLOSED ? "offline" : "connecting");
       if (this.source?.readyState === EventSource.CLOSED) setTimeout(() => this.start(), 2000);
     };
+    this.startHeartbeat();
   }
 
   stop() {
     clearTimeout(this.timer);
+    this.clearHeartbeat();
     this.source?.close();
   }
 
@@ -66,12 +83,26 @@ export class HubStream {
     return () => void this.stateFns.delete(fn);
   }
 
-  /** Report tab presence for push suppression (#95): visibility + shown conversation. */
-  presence(visible: boolean, viewing?: string) {
-    const next = { visible, ...(viewing ? { viewing } : {}) };
+  /** Report tab presence for push suppression (#99): focus + shown
+   * conversation. Only a focused tab can suppress; the value is re-sent on
+   * every (re)connect from this latest state. */
+  presence(focused: boolean, viewing?: string) {
+    const next = { focused, ...(focused && viewing ? { viewing } : {}) };
     const before = this.presenceState;
     this.presenceState = next;
-    if (before.visible !== visible || before.viewing !== viewing) this.schedule(0);
+    if (before.focused !== focused || before.viewing !== viewing) {
+      this.presenceDirty = true;
+      this.schedule(0);
+    }
+  }
+
+  /** Background resilience (#99): when the tab becomes visible again after a
+   * likely suspension, recreate the EventSource so missed frames are replayed
+   * from the hub snapshots. With a recent frame nothing happens — the socket
+   * is healthy and the CLOSED-state reconnect path still owns failures. */
+  noteVisible(now: number = Date.now()) {
+    if (now - this.lastFrameAt <= RESYNC_STALE_MS) return;
+    this.start();
   }
 
   private setState(state: StreamState) {
@@ -82,6 +113,7 @@ export class HubStream {
 
   private receive(m: MuxFrame) {
     const frame = m.frame;
+    this.lastFrameAt = Date.now();
     if (frame.type === "stream") {
       this.streamId = frame.streamId;
       this.applied = [];
@@ -104,10 +136,31 @@ export class HubStream {
     }, ms);
   }
 
+  private startHeartbeat() {
+    this.clearHeartbeat();
+    this.heartbeat = setInterval(() => this.sendPresence(), HEARTBEAT_MS);
+  }
+
+  private clearHeartbeat() {
+    if (this.heartbeat !== undefined) clearInterval(this.heartbeat);
+    this.heartbeat = undefined;
+  }
+
+  /** Presence heartbeat: an unconditional PUT carrying the current presence
+   * (and subscription set — idempotent hub-side, replay-safe). */
+  private sendPresence() {
+    if (!this.streamId) return;
+    void this.put(this.streamId, [...new Set(this.slots.values())]);
+  }
+
   private async flush() {
     const streamId = this.streamId;
     if (!streamId) return;
     const subs = [...new Set(this.slots.values())];
+    // A changed presence always PUTs, even with an unchanged subscription set:
+    // the subscription PUT is the presence carrier the hub timestamps (#99).
+    const presenceChanged = this.presenceDirty;
+    this.presenceDirty = false;
     // A key re-selected while its upstream is still open would get no new snapshot: drop it once.
     const reopen = subs.filter((k) => this.fresh.has(k) && this.applied.includes(k));
     this.fresh.clear();
@@ -119,7 +172,7 @@ export class HubStream {
       ))
     )
       return;
-    if (subs.join("\n") !== this.applied.join("\n") || reopen.length)
+    if (subs.join("\n") !== this.applied.join("\n") || reopen.length || presenceChanged)
       await this.put(streamId, subs);
   }
 

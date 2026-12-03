@@ -6,7 +6,13 @@ import { timingSafeEqual } from "node:crypto";
 import type { Request, Response, RequestHandler, Express } from "express";
 import * as webpush from "web-push";
 import type { PushEvent } from "./push-detect.js";
-import type { SubscriptionStore } from "./push-subscriptions.js";
+import {
+  type PushSubscriptionMode,
+  type PushSubscriptionRecord,
+  type SubscriptionStore,
+  type ThreadAction,
+} from "./push-subscriptions.js";
+import { parseConversationKey } from "./push-detect.js";
 import type { VapidKeys } from "./push-vapid.js";
 export type { VapidKeys };
 
@@ -169,6 +175,95 @@ export function mountPush(
     (req: Request, res: Response) => {
       if (!deps.store.delete(String(req.params.id))) throw err(404, "No such subscription");
       res.json({ ok: true });
+    },
+  );
+
+  // ------------------------------------------------------------------ per-thread control (#99)
+
+  const keyOf = (body: unknown): string => {
+    const key = (body as { key?: unknown } | null)?.key;
+    if (typeof key !== "string") throw err(400, "A conversation key is required.");
+    try {
+      parseConversationKey(key);
+    } catch {
+      throw err(400, "A valid conversation key is required.");
+    }
+    return key;
+  };
+
+  /** This install's per-thread push state (no secrets beyond the endpoint). */
+  const publicRecord = (record: PushSubscriptionRecord) => ({
+    id: record.id,
+    mode: record.mode,
+    threads: record.threads,
+    muted: record.muted,
+    autoSubscribe: record.autoSubscribe,
+    deviceId: record.deviceId,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+
+  app.get(
+    "/api/notifications/subscriptions/:id/state",
+    authorize,
+    (req: Request, res: Response) => {
+      const record = deps.store.get(String(req.params.id));
+      if (!record) throw err(404, "No such subscription");
+      res.json(publicRecord(record));
+    },
+  );
+
+  app.put(
+    "/api/notifications/subscriptions/:id/mode",
+    authorize,
+    (req: Request, res: Response) => {
+      const mode = (req.body as { mode?: unknown } | null)?.mode;
+      if (mode !== "all" && mode !== "selected") throw err(400, "mode must be 'all' or 'selected'.");
+      const record = deps.store.setMode(String(req.params.id), mode as PushSubscriptionMode);
+      if (!record) throw err(404, "No such subscription");
+      res.json(publicRecord(record));
+    },
+  );
+
+  app.put(
+    "/api/notifications/subscriptions/:id/auto-subscribe",
+    authorize,
+    (req: Request, res: Response) => {
+      const enabled = (req.body as { enabled?: unknown } | null)?.enabled;
+      if (typeof enabled !== "boolean") throw err(400, "enabled must be a boolean.");
+      const record = deps.store.setAutoSubscribe(String(req.params.id), enabled);
+      if (!record) throw err(404, "No such subscription");
+      res.json(publicRecord(record));
+    },
+  );
+
+  app.post(
+    "/api/notifications/subscriptions/:id/threads",
+    authorize,
+    (req: Request, res: Response) => {
+      const action = (req.body as { action?: unknown } | null)?.action;
+      if (action !== "subscribe" && action !== "unsubscribe" && action !== "mute" && action !== "unmute")
+        throw err(400, "action must be subscribe, unsubscribe, mute or unmute.");
+      const key = keyOf(req.body);
+      const record = deps.store.applyThreadAction(
+        String(req.params.id),
+        key,
+        action as ThreadAction,
+      );
+      if (!record) throw err(404, "No such subscription");
+      res.json(publicRecord(record));
+    },
+  );
+
+  /** Auto-subscribe hook: the FE calls it after sending a message in a thread. */
+  app.post(
+    "/api/notifications/subscriptions/:id/auto-subscribe",
+    authorize,
+    (req: Request, res: Response) => {
+      const key = keyOf(req.body);
+      const record = deps.store.applyAutoSubscribe(String(req.params.id), key);
+      if (!record) throw err(404, "No such subscription");
+      res.json(publicRecord(record));
     },
   );
 }
