@@ -9,7 +9,7 @@ const source = (await readFile(new URL('./index.ts', import.meta.url), 'utf8')).
 async function fixture(implementing) {
   let pushes = 0;
   const run = { phases: [{ status: 'running' }, {status:'pending'}] };
-  const sandbox = { manifest: {components:{jobs:[{id: implementing ? 'github-issue-implement' : 'github-issue-create', phases:[{id:'run'}]}]}}, defineDoc:x=>x, defineTask:x=>x, JobRuns:{}, preserveCommittedWork:async()=>{pushes++; return 'RECOVERED';}, structuredClone, SyntaxError };
+  const sandbox = { manifest: {components:{jobs:[{id: implementing ? 'github-issue-implement' : 'github-issue-create', phases:[{id:'run'}]}]}}, defineDoc:x=>x, defineTask:x=>x, JobRuns:{}, collectWatchdogNotes:async()=>[], preserveCommittedWork:async()=>{pushes++; return 'RECOVERED';}, structuredClone, SyntaxError };
   vm.createContext(sandbox);
   vm.runInContext(transformSync(source, {loader:'ts',format:'cjs'}).code + '\nglobalThis.register = register;', sandbox);
   const pack = await sandbox.register({durable:{open:async()=>{throw new SyntaxError('invalid fixture');}}});
@@ -36,6 +36,7 @@ test('actual phase admits proxied coordinator document and reaches preparation',
  const run={phases:[{status:'pending'}]};
  const sandbox={manifest:{components:{jobs:[{id:'github-issue-implement',phases:[{id:'prepare'}]}]}},defineDoc:x=>x,defineTask:x=>x,JobRuns:{},structuredClone,SyntaxError,
  admitSlot:(state,terminal,key,owner)=>{assert.deepEqual(Array.from(terminal),['old:7']);state[key]=owner;admitted=true;},
+ collectWatchdogNotes:async()=>[],
  chooseTarget:async()=>{throw Error('PREPARATION_REACHED');}};
  vm.createContext(sandbox);
  vm.runInContext(transformSync(source,{loader:'ts',format:'cjs'}).code+'\nglobalThis.register=register;',sandbox);
@@ -48,7 +49,7 @@ test('actual phase admits proxied coordinator document and reaches preparation',
 });
 for (const failSetup of [false,true]) test(`preparation ${failSetup?'failure skips worker':'success precedes worker launch'}`,async()=>{
  const run={phases:[{status:'pending'},{status:'pending'},{status:'pending'}]};let workers=0;
- const sandbox={manifest:{components:{jobs:[{id:'github-issue-implement',phases:[{id:'prepare'},{id:'implement'},{id:'report'}]}]}},defineDoc:x=>x,defineTask:x=>x,JobRuns:{},SyntaxError,
+ const sandbox={manifest:{components:{jobs:[{id:'github-issue-implement',phases:[{id:'prepare'},{id:'implement'},{id:'report'}]}]}},defineDoc:x=>x,defineTask:x=>x,JobRuns:{}, collectWatchdogNotes:async()=>[], SyntaxError,
  admitSlot:()=>{},git:async()=> '/fixture/tree',resourceLock:async()=>'',lockedRunner:()=>{},promisify:()=>{},execFile:()=>{},
  setupDependencies:async()=>{assert.equal(run.phase,'prepare');assert.equal(run.phases[1].status,'pending');if(failSetup)throw Error('INSTALL_FAILED');return 2;},
  lockInstructions:()=>'',syncPrompt:()=>'',startSubagent:async()=>{workers++;assert.equal(run.phases[0].status,'done');assert.match(run.phases[0].summary,/Preparation succeeded/);throw Error('WORKER_LAUNCH_REACHED');}};

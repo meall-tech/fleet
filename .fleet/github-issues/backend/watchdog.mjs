@@ -18,14 +18,38 @@ export const STALL_AFTER_MS = 600000;
 export const STALL_POLL_MS = 60000;
 
 /**
- * Newest visible transcript entry id of a conversation, or undefined when the
- * conversation cannot be inspected. Inspection failure must never trigger a restart.
+ * Newest committed entry id of a subagent conversation, via TaskRuntime.context()
+ * (the supported progress scan for a conversation this task owns; TaskRuntime.entries
+ * queries the task's own conversation only). Returns:
+ *   number  - newest visible entry id
+ *   null    - the conversation has no committed entries
+ *   undefined - the conversation cannot be inspected (missing/stale, or read threw):
+ *               inspection failure must never trigger a restart.
  */
-export async function newestEntryId(child, context) {
+export async function newestEntryId(runtime, child, context) {
   try {
-    const page = await child.entries({ order: 'descending' }, 1, undefined, context);
-    return page.items[0]?.id ?? null;
+    const view = await runtime.context(child.conversationId, context);
+    // Missing conversation (undefined view) or an empty view: no evidence of progress.
+    if (!view || !Array.isArray(view.entries)) return undefined;
+    let newest = null;
+    for (const entry of view.entries) {
+      if (typeof entry?.id === 'number' && (newest === null || entry.id > newest)) newest = entry.id;
+    }
+    return newest;
   } catch { return undefined; }
+}
+
+/**
+ * Abort a stalled subagent conversation through its ConversationHandle
+ * (`runtime.conversation(id, context).abort`): withdraw queued inputs and stop the
+ * run. A missing/stale conversation resolves without aborting; failures are reported
+ * as an error so the caller can still decide to restart on the evidence it already has.
+ */
+export async function abortStalledChild(runtime, child, context) {
+  const handle = await runtime.conversation(child.conversationId, context);
+  if (!handle) return { aborted: false, reason: 'conversation missing' };
+  await handle.abort(context);
+  return { aborted: true, reason: 'aborted' };
 }
 
 /**
@@ -60,4 +84,20 @@ export function killStalledProcesses(found, kill = (pid, sig) => process.kill(pi
     try { kill(pid, 'SIGKILL'); killed.push({ pid, args }); } catch { /* already gone */ }
   }
   return killed;
+}
+
+/**
+ * Watchdog intervention notes, durable across task restarts. Each intervention is its
+ * own memo key `watchdog-note-<n>` (runtime.memo is write-once, so an appended array
+ * would silently drop later restarts); n = committed notes + 1 keeps the sequence
+ * contiguous and ordered, and restart counters are derived from the committed notes.
+ */
+export async function collectWatchdogNotes(memo, context) {
+  const notes = [];
+  for (let n = 1; ; n++) {
+    const note = await memo(`watchdog-note-${n}`, context);
+    if (note === undefined) break;
+    notes.push(note);
+  }
+  return notes;
 }
