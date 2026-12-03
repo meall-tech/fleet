@@ -11,7 +11,11 @@ import { StreamMux } from "./mux.js";
 import { proxy } from "./proxy.js";
 import { guard } from "./guard.js";
 import { seedFromConfig } from "./seed.js";
-import { dockerIsPaused, mountManagement } from "./manage.js";
+import { dockerIsPaused, mountManagement, operatorAuthorization } from "./manage.js";
+import { SubscriptionStore } from "./push-subscriptions.js";
+import { loadVapidKeys } from "./push-vapid.js";
+import { mountPush } from "./push.js";
+import { PushWatcher } from "./push-watcher.js";
 
 const args = process.argv.slice(2);
 const option = (key: string, fallback: string) => {
@@ -31,6 +35,22 @@ const managementFile =
 const monitor = new DeviceMonitor(registry, (id) => dockerIsPaused(managementFile, id));
 monitor.start();
 const mux = new StreamMux(registry, monitor);
+
+// Web Push (#95): VAPID keys live in the hub data dir (FLEET_HOME) unless
+// overridden by environment, subscriptions persist next to them, and the
+// watcher owns all upstream/poll detection so device backends stay untouched.
+const vapidKeys = loadVapidKeys(process.env.FLEET_HOME ?? "", process.env);
+const subscriptions = new SubscriptionStore(
+  resolve(process.env.FLEET_HOME ?? "", "push-subscriptions.json"),
+);
+const authorization = operatorAuthorization(host, process.env);
+const watcher = new PushWatcher({
+  registry,
+  monitor,
+  presences: () => mux.presences(),
+  store: subscriptions,
+  keys: vapidKeys,
+});
 
 const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]);
 // Explicit reverse-proxy authorities; retain Host and same-origin CSRF checks.
@@ -71,7 +91,16 @@ app.disable("x-powered-by");
 app.use("/api", guard(allowedHosts), express.json({ limit: "256kb" }));
 
 app.get("/api/network", (_req, res) => res.json({ configFile, devices: monitor.network() }));
-mountManagement(app, managementFile, host, registry, monitor, resolve(appDir, "../.."));
+mountManagement(
+  app,
+  managementFile,
+  host,
+  registry,
+  monitor,
+  resolve(appDir, "../.."),
+  authorization,
+);
+mountPush(app, { keys: vapidKeys, store: subscriptions, authorize: authorization.authorize });
 app.post(
   "/api/devices/:id/check",
   safe(async (req, res) => {
@@ -94,7 +123,7 @@ app.put(
 app.get("/api/stream", (req, res) => mux.open(req, res));
 app.put(
   "/api/stream/:streamId",
-  safe((req, res) => res.json(mux.subscribe(String(req.params.streamId), req.body?.subs))),
+  safe((req, res) => res.json(mux.subscribe(String(req.params.streamId), req.body))),
 );
 app.all("/api/devices/:id/v1/{*rest}", proxy(registry, monitor));
 app.use("/api", (_req, res) => res.status(404).json(err("not_found", "API route not found")));
@@ -117,6 +146,7 @@ if (args.includes("--dev")) {
 
 server.listen(port, host, () => {
   console.log(`Durable Pi hub: http://${host === "0.0.0.0" ? "localhost" : host}:${port}`);
+  watcher.start();
   console.log(
     `registry: ${registry.path}${configFile ? `  config: ${configFile}` : "  (no fleet-network.yaml)"}`,
   );
@@ -138,6 +168,7 @@ let closing = false;
 const shutdown = async () => {
   if (closing) return;
   closing = true;
+  watcher.stop();
   monitor.stop();
   server.close();
   server.closeAllConnections();

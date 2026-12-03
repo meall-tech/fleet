@@ -11,10 +11,14 @@ import { DpiError } from "../../../../fleet-sdk/src/errors.js";
 import type { MuxFrame } from "../../../../fleet-sdk/src/api.js";
 import type { NetworkRegistry } from "../../../../fleet-sdk/src/node/registry.js";
 import type { DeviceMonitor } from "./monitor.js";
+import type { TabPresence } from "./push-presence.js";
+import { parseConversationKey } from "./push-detect.js";
 
 interface BrowserStream {
   send(frame: MuxFrame): void;
   upstreams: Map<string, AbortController>;
+  /** Reported by the tab for push suppression; absent until the first report. */
+  presence: TabPresence;
 }
 
 const KEY =
@@ -36,6 +40,24 @@ export function parseSubKey(key: string) {
       path: `/v1/sessions/${enc(decodeURIComponent(a))}/agents/${enc(decodeURIComponent(b))}/events${q}`,
     };
   throw Error(`Invalid subscription key: ${key}`);
+}
+
+/** Validate and read a tab's presence report. Unknown fields are ignored; a
+ * `viewing` key must parse as a conversation key. */
+function readPresence(body: unknown): TabPresence {
+  const p = (body ?? {}) as { visible?: unknown; viewing?: unknown };
+  if (p.visible === undefined && p.viewing === undefined) return { visible: false };
+  if (typeof p.visible !== "boolean")
+    throw Object.assign(Error("visible must be a boolean"), { status: 400 });
+  if (p.viewing === undefined || p.viewing === null) return { visible: p.visible };
+  if (typeof p.viewing !== "string")
+    throw Object.assign(Error("viewing must be a conversation key"), { status: 400 });
+  try {
+    parseConversationKey(p.viewing);
+  } catch {
+    throw Object.assign(Error("viewing must be a conversation key"), { status: 400 });
+  }
+  return { visible: p.visible, viewing: p.viewing };
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -69,6 +91,7 @@ export class StreamMux {
     let closed = false;
     const stream: BrowserStream = {
       upstreams: new Map(),
+      presence: { visible: false },
       send: (frame) => {
         if (closed) return;
         if (res.writableLength > 4_000_000) return void res.end();
@@ -91,12 +114,19 @@ export class StreamMux {
     });
   }
 
-  /** Replace a tab's subscription set: open new upstreams, close dropped ones. */
-  subscribe(streamId: string, keys: unknown) {
+  /** Presence reported by every connected tab, for push suppression. */
+  presences(): TabPresence[] {
+    return [...this.streams.values()].map((stream) => stream.presence);
+  }
+
+  /** Replace a tab's subscription set and presence: open new upstreams, close dropped ones. */
+  subscribe(streamId: string, body: unknown) {
     const stream = this.streams.get(streamId);
     if (!stream) throw Object.assign(Error("Stream closed; reconnect"), { status: 404 });
+    const keys = (body as { subs?: unknown } | undefined)?.subs;
     if (!Array.isArray(keys) || keys.some((k) => typeof k !== "string") || keys.length > 20)
       throw Object.assign(Error("subs must be a list of up to 20 keys"), { status: 400 });
+    stream.presence = readPresence(body);
     const wanted = new Map(
       (keys as string[]).filter((k) => k !== "network").map((k) => [k, parseSubKey(k)]),
     );

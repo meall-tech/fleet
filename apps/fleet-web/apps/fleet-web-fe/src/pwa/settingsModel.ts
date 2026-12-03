@@ -21,14 +21,90 @@ export interface NotificationUi {
   canTest: boolean;
 }
 
+export interface PushUi {
+  /** Short status line, e.g. "Push active" or "Not subscribed". */
+  badge: string;
+  /** Visual tone for the badge (maps to Fleet Badge styling). */
+  tone: "positive" | "negative" | "neutral" | "warn";
+  /** Plain-language status sentence shown under the badge. */
+  description: string;
+  /** Whether the hub exposes a Web Push source. */
+  available: boolean;
+  /** Whether this browser install is subscribed with the hub. */
+  active: boolean;
+}
+
+/**
+ * Push status for the settings surface (#95). `available` means the hub
+ * exposes a Web Push source; `active` means this browser install is
+ * subscribed with the hub. Permission still gates everything: without it the
+ * push state cannot exist.
+ */
+export function pushUi(
+  permission: NotificationPermission,
+  available: boolean,
+  active: boolean,
+): PushUi {
+  if (permission === "denied")
+    return {
+      badge: "Push unavailable",
+      tone: "negative",
+      description:
+        "Notifications were blocked in this browser, so push cannot be enabled. Re-enable them in the site settings of your browser.",
+      available,
+      active,
+    };
+  if (permission !== "granted")
+    return {
+      badge: "Not subscribed",
+      tone: "neutral",
+      description: "Enable notifications first; push is then registered with the Fleet hub.",
+      available,
+      active,
+    };
+  if (!available)
+    return {
+      badge: "No push source",
+      tone: "warn",
+      description: "This hub has no Web Push source, so notifications work locally only.",
+      available,
+      active,
+    };
+  if (active)
+    return {
+      badge: "Push active",
+      tone: "positive",
+      description:
+        "Web Push is active. You get a notification when an agent finishes, a durable job completes or input is needed — while no visible Fleet tab shows that conversation.",
+      available,
+      active,
+    };
+  return {
+    badge: "Not subscribed",
+    tone: "neutral",
+    description:
+      "Notifications are granted but this browser is not subscribed to the Fleet hub yet.",
+    available,
+    active,
+  };
+}
+
 /** Copy and action availability for each of the five permission states. */
-export function notificationUi(permission: NotificationPermission): NotificationUi {
+export function notificationUi(permission: NotificationPermission, push?: PushUi): NotificationUi {
+  const grantedCopy = push
+    ? push.tone === "positive"
+      ? "Notifications are enabled and Web Push is active: finished turns, durable jobs and operator-input requests reach you while Fleet is in the background."
+      : push.available === false
+        ? "Notifications are enabled; local test notifications work. This hub has no Web Push source yet, so background delivery is unavailable."
+        : "Notifications are enabled. Finish the push subscription below to be notified while Fleet is in the background."
+    : undefined;
   switch (permission) {
     case "granted":
       return {
         badge: "Granted",
         tone: "positive",
         description:
+          grantedCopy ??
           "Notifications are enabled. Local test notifications work now; real push starts once the Fleet backend has a notification source.",
         canEnable: false,
         canTest: true,
@@ -86,12 +162,33 @@ export interface InstallUi {
 /** Copy and action availability derived from the #89 install state machine. */
 export function installUi(state: InstallState): InstallUi {
   if (state.installed)
-    return { status: "Installed — Fleet runs as an app in its own window.", showInstall: false, showManualSteps: false, installed: true };
+    return {
+      status: "Installed — Fleet runs as an app in its own window.",
+      showInstall: false,
+      showManualSteps: false,
+      installed: true,
+    };
   if (state.event)
-    return { status: "Your browser offers to install Fleet.", showInstall: true, showManualSteps: false, installed: false };
+    return {
+      status: "Your browser offers to install Fleet.",
+      showInstall: true,
+      showManualSteps: false,
+      installed: false,
+    };
   if (state.manual)
-    return { status: "This browser has no install prompt; install manually.", showInstall: false, showManualSteps: true, installed: false };
-  return { status: "Not installed. Open Fleet as a normal tab; the browser will offer installation when eligible.", showInstall: false, showManualSteps: false, installed: false };
+    return {
+      status: "This browser has no install prompt; install manually.",
+      showInstall: false,
+      showManualSteps: true,
+      installed: false,
+    };
+  return {
+    status:
+      "Not installed. Open Fleet as a normal tab; the browser will offer installation when eligible.",
+    showInstall: false,
+    showManualSteps: false,
+    installed: false,
+  };
 }
 
 /** About-section identity line, e.g. "Version 0.1.0 · build 6bd9f5f". */

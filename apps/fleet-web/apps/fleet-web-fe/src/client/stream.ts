@@ -14,6 +14,7 @@ export class HubStream {
   private slots = new Map<Slot, string>();
   private fresh = new Set<string>();
   private applied: string[] = [];
+  private presenceState: { visible?: boolean; viewing?: string } = {};
   private routes = new Map<Slot, Set<(frame: Frame) => void>>();
   private networkFns = new Set<(devices: NetworkDevice[]) => void>();
   private stateFns = new Set<(state: StreamState) => void>();
@@ -65,6 +66,14 @@ export class HubStream {
     return () => void this.stateFns.delete(fn);
   }
 
+  /** Report tab presence for push suppression (#95): visibility + shown conversation. */
+  presence(visible: boolean, viewing?: string) {
+    const next = { visible, ...(viewing ? { viewing } : {}) };
+    const before = this.presenceState;
+    this.presenceState = next;
+    if (before.visible !== visible || before.viewing !== viewing) this.schedule(0);
+  }
+
   private setState(state: StreamState) {
     if (state === this.state) return;
     this.state = state;
@@ -114,12 +123,12 @@ export class HubStream {
       await this.put(streamId, subs);
   }
 
-  private async put(streamId: string, subs: string[]) {
+  private async put(streamId: string, subs: string[], presence = true) {
     try {
       const r = await fetch(`/api/stream/${streamId}`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ subs }),
+        body: JSON.stringify({ subs, ...(presence ? this.presenceState : {}) }),
       });
       if (r.ok) {
         this.applied = subs;

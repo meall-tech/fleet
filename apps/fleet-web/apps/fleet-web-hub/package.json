@@ -1,5 +1,8 @@
 {
   "name": "fleet-web-hub",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
 }
