@@ -162,8 +162,8 @@ export async function pushSubscription(): Promise<PushSubscription | undefined> 
  * Subscribes this browser install to hub push and registers the subscription
  * with the hub (or re-syncs an existing subscription). `operatorKey` is the
  * local operator credential from `/api/network/management`; without it the
- * hub rejects the write. Re-sync on `pushsubscriptionchange` by calling this
- * again with a fresh key.
+ * hub rejects the write. Re-sync on `pushsubscriptionchange` is wired via
+ * `listenPushResync()` (the SW signals clients; they re-run this flow).
  */
 export async function subscribeToPush(operatorKey: string): Promise<PushSubscribeState> {
   if (!notificationsSupported()) return "unsupported";
@@ -191,6 +191,34 @@ export async function subscribeToPush(operatorKey: string): Promise<PushSubscrib
   } catch {
     return "failed";
   }
+}
+
+/**
+ * Re-sync on `pushsubscriptionchange` (#95): the service worker signals every
+ * connected client when the browser rotates the push subscription. Each
+ * client then re-runs `subscribeToPush` with the operator credential it reads
+ * from the hub. Returns a detach function. Never throws.
+ */
+export function listenPushResync(
+  onSubscribe: (operatorKey: string) => Promise<unknown> = subscribeToPush,
+): () => void {
+  if (!notificationsSupported()) return () => {};
+  const resync = async () => {
+    try {
+      const r = await fetch("/api/network/management");
+      if (!r.ok) return;
+      const data = (await r.json()) as { enabled?: boolean; operatorKey?: string };
+      if (data.enabled !== true || typeof data.operatorKey !== "string" || !data.operatorKey) return;
+      await onSubscribe(data.operatorKey);
+    } catch {
+      /* a failed re-sync is retried on the next subscription change */
+    }
+  };
+  const listener = (event: MessageEvent) => {
+    if ((event.data as { type?: unknown } | null)?.type === "fleet:push-resync") void resync();
+  };
+  navigator.serviceWorker.addEventListener("message", listener);
+  return () => navigator.serviceWorker.removeEventListener("message", listener);
 }
 
 /** Unsubscribe from both the browser and the hub. Never throws. */

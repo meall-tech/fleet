@@ -8,7 +8,7 @@
 //   "fleet-web-shell-v1" + __FLEET_BUILD__  → versioned cache name per build
 //   /*__FLEET_PRECACHE__*/[]                → build-generated hashed asset list
 const CACHE_PREFIX = "fleet-web-shell-v1";
-const BUILD_ID = /*__FLEET_BUILD__*/ "d78b116bb98e";
+const BUILD_ID = /*__FLEET_BUILD__*/ "5dcd0d0a5d2d";
 const CACHE_NAME = BUILD_ID ? `${CACHE_PREFIX}-${BUILD_ID}` : CACHE_PREFIX;
 
 const STATIC_PRECACHE = [
@@ -34,7 +34,7 @@ const STATIC_PRECACHE = [
   "/pwa/fleet-icon-maskable-192.png",
   "/pwa/fleet-icon-maskable-512.png",
 ];
-const PRECACHE = STATIC_PRECACHE.concat(["/assets/index-Bj2bevQa.css","/assets/index-DMQZObUf.js"]);
+const PRECACHE = STATIC_PRECACHE.concat(["/assets/index-Bj2bevQa.css","/assets/index-oEUbVVVT.js"]);
 
 const OFFLINE_PAGE = "/offline.html";
 const NAVIGATION_TIMEOUT = 8000;
@@ -247,8 +247,33 @@ self.addEventListener("push", (event) => {
         icon: "/pwa/fleet-icon-192.png",
         badge: "/pwa/fleet-icon-maskable-192.png",
         tag: String(payload.tag || "fleet").slice(0, 100),
-        data: { url },
+        // #95 Deep-link: preserve the hub payload's conversation identity so
+        // notificationclick can route to the exact conversation. Only known
+        // identity fields are forwarded, with the hub's types enforced.
+        data: (() => {
+          const source = payload.data && typeof payload.data === "object" ? payload.data : {};
+          const identity = { url };
+          if (typeof source.deviceId === "string") identity.deviceId = source.deviceId;
+          if (typeof source.sessionId === "string") identity.sessionId = source.sessionId;
+          if (typeof source.agentId === "number") identity.agentId = source.agentId;
+          if (source.kind === "turn" || source.kind === "job" || source.kind === "input")
+            identity.kind = source.kind;
+          return identity;
+        })(),
       });
+    })(),
+  );
+});
+
+// Re-sync (#95): the browser may rotate the push subscription at any time
+// (pushsubscriptionchange). Re-registering needs permission state and the
+// operator credential, which only exist in a window context, so the SW just
+// signals every connected client to re-run its subscribe flow.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of clients) client.postMessage({ type: "fleet:push-resync" });
     })(),
   );
 });

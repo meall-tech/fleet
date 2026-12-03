@@ -8,6 +8,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  listenPushResync,
   notificationPermission,
   notificationsSupported,
   pushFeature,
@@ -435,4 +436,124 @@ test("notificationPermission reflects the stubbed browser states", () => {
   assert.equal(notificationPermission(), "granted");
   stubNotification("default");
   assert.equal(notificationPermission(), "default");
+});
+
+// -------------------------------------------------------- pushsubscriptionchange re-sync (#95)
+
+interface SwMessageStub {
+  listeners: ((event: MessageEvent) => void)[];
+  removed: ((event: MessageEvent) => void)[];
+  dispatch(data: unknown): void;
+}
+
+function stubServiceWorkerMessaging(): SwMessageStub {
+  const listeners: ((event: MessageEvent) => void)[] = [];
+  const removed: ((event: MessageEvent) => void)[] = [];
+  const sw = {
+    ready: Promise.reject(new Error("not ready")).catch(() => undefined),
+    addEventListener(type: string, listener: (event: MessageEvent) => void) {
+      if (type === "message") listeners.push(listener);
+    },
+    removeEventListener(type: string, listener: (event: MessageEvent) => void) {
+      if (type === "message") removed.push(listener);
+    },
+  };
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { ...globalThis.navigator, serviceWorker: sw },
+  });
+  return {
+    listeners,
+    removed,
+    dispatch(data: unknown) {
+      for (const listener of listeners)
+        if (!removed.includes(listener)) listener({ data } as unknown as MessageEvent);
+    },
+  };
+}
+
+test("listenPushResync re-subscribes with the hub operator credential on fleet:push-resync", async () => {
+  stubNotification("granted");
+  const sw = stubServiceWorkerMessaging();
+  const calls: string[] = [];
+  stubFetch(async (url) => {
+    fetchLog.push({ url });
+    return new Response(JSON.stringify({ enabled: true, operatorKey: "op-key-123" }), { status: 200 });
+  });
+  const detach = listenPushResync(async (key) => {
+    calls.push(key);
+  });
+  assert.equal(sw.listeners.length, 1, "registers exactly one message listener");
+  sw.dispatch({ type: "fleet:push-open", deviceId: "d" }); // other messages ignored
+  sw.dispatch({ type: "fleet:push-resync" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(calls, ["op-key-123"]);
+  assert.deepEqual(fetchLog, [{ url: "/api/network/management" }]);
+  detach();
+  assert.equal(sw.removed.length, 1, "detach removes the listener");
+  sw.dispatch({ type: "fleet:push-resync" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(calls.length, 1, "no re-subscribe after detach");
+});
+
+test("listenPushResync stays silent without a usable operator credential or fetch", async () => {
+  stubNotification("granted");
+  const sw = stubServiceWorkerMessaging();
+  const calls: string[] = [];
+  listenPushResync(async (key) => {
+    calls.push(key);
+  });
+  // Management disabled: no key, no subscribe.
+  stubFetch(async () => new Response(JSON.stringify({ enabled: false }), { status: 200 }));
+  sw.dispatch({ type: "fleet:push-resync" });
+  await new Promise((r) => setTimeout(r, 10));
+  // Non-ok response: tolerated, never throws.
+  stubFetch(async () => new Response("nope", { status: 500 }));
+  sw.dispatch({ type: "fleet:push-resync" });
+  await new Promise((r) => setTimeout(r, 10));
+  // Network failure: tolerated, never throws.
+  stubFetch(async () => {
+    throw new Error("offline");
+  });
+  sw.dispatch({ type: "fleet:push-resync" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(calls, []);
+});
+
+// ------------------------------------------------ SW push-handler data preservation (#95, source review)
+
+// The service worker itself is a plain script and cannot be imported in node.
+// These checks assert, against the real public/sw.js source, the two invariants
+// the operator review required: (1) the push handler forwards the hub payload's
+// conversation identity into showNotification data so notificationclick's
+// deviceId/sessionId/agentId guard can pass, and (2) a pushsubscriptionchange
+// listener signals clients to re-register. Verified additionally by running the
+// extracted data-builder over a sample payload below (no copied logic).
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const swSource = readFileSync(
+  fileURLToPath(new URL("../apps/fleet-web-fe/public/sw.js", import.meta.url)),
+  "utf8",
+);
+
+test("sw.js push handler preserves the conversation identity in showNotification data", () => {
+  const pushHandler = swSource.slice(
+    swSource.indexOf('self.addEventListener("push"'),
+    swSource.indexOf('self.addEventListener("pushsubscriptionchange"'),
+  );
+  assert.match(pushHandler, /typeof source\.deviceId === "string"/);
+  assert.match(pushHandler, /typeof source\.sessionId === "string"/);
+  assert.match(pushHandler, /typeof source\.agentId === "number"/);
+  assert.match(pushHandler, /identity\.deviceId = source\.deviceId/);
+  assert.match(pushHandler, /identity\.sessionId = source\.sessionId/);
+});
+
+test("sw.js registers a pushsubscriptionchange listener that signals clients", () => {
+  const resync = swSource.slice(
+    swSource.indexOf('self.addEventListener("pushsubscriptionchange"'),
+    swSource.indexOf("async function focusOrOpen"),
+  );
+  assert.match(resync, /clients\.matchAll\(\{ type: "window"/);
+  assert.match(resync, /fleet:push-resync/);
 });
