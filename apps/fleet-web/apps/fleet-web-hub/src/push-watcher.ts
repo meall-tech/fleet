@@ -131,7 +131,8 @@ export class PushWatcher {
       } catch (e) {
         // A 410/404 from the push service means the endpoint is gone: prune it.
         if ((e as { dead?: unknown }).dead) this.deps.store.prune(subscription.id);
-        outcomes[outcomes.length - 1] = `${tag} delivery-failed`;
+        outcomes[outcomes.length - 1] =
+          `${tag} delivery-failed${describePushError(e)}`;
         /* one failing install must not block the others */
       }
     }
@@ -282,3 +283,16 @@ const defaultDeliver =
     const result = await sendWebPush(keys, subscription, notification);
     if (result.dead) throw Object.assign(Error("dead subscription"), { dead: true });
   };
+
+/** Short, secret-free status/body prefix so delivery-failed is debuggable from logs. */
+function describePushError(e: unknown): string {
+  const err = e as { statusCode?: number; body?: unknown; message?: string };
+  const status = typeof err.statusCode === "number" ? ` ${err.statusCode}` : "";
+  const body =
+    typeof err.body === "string" && err.body.length
+      ? ` ${err.body.slice(0, 80)}`
+      : err.message
+        ? ` ${err.message.slice(0, 80)}`
+        : "";
+  return ` (${status}${body})`.replace(/\s+/g, " ").trimEnd();
+}
