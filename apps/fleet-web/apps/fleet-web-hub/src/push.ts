@@ -4,7 +4,14 @@
 // and operator-input-pending originate here; device backends are untouched.
 import { timingSafeEqual } from "node:crypto";
 import type { Request, Response, RequestHandler, Express } from "express";
-import * as webpush from "web-push";
+import * as webpushModule from "web-push";
+// CJS interop: on newer Node ESM loaders the package's functions live under
+// `.default`; resolve once so `webpush.setVapidDetails` is always a function.
+const webpush =
+  typeof (webpushModule as { setVapidDetails?: unknown }).setVapidDetails === "function"
+    ? webpushModule
+    : ((webpushModule as unknown as { default?: typeof webpushModule }).default ??
+      webpushModule);
 import type { PushEvent } from "./push-detect.js";
 import {
   type PushSubscriptionMode,
