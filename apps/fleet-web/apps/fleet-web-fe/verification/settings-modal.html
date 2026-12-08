@@ -3,6 +3,8 @@
   import { createApp, h, ref } from "vue";
   import SettingsModal from "../src/components/SettingsModal.vue";
   import { createInstallController, manualInstallSteps } from "../src/pwa/install";
+  import { initTheme } from "../src/design/theme";
+  initTheme();
   import "../src/design/tokens.css";
   import "../src/style.css";
   const install = createInstallController(() => {});
