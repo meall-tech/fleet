@@ -132,7 +132,7 @@ export const DOC_TIMEOUT_MS = 10_000;
  * that fails or times out is logged explicitly — and, once a value is known, the last stored value is served instead of
  * leaving the viewer without the document at all.
  */
-export function docDelivery(sse: Sse, docs: readonly string[], read: (kind: string) => Promise<unknown>, timeoutMs = DOC_TIMEOUT_MS) {
+export function docDelivery(sse: Pick<Sse, "sendIfChanged">, docs: readonly string[], read: (kind: string) => Promise<unknown>, timeoutMs = DOC_TIMEOUT_MS) {
   const lastGood = new Map<string, unknown>();
   const deliverOne = async (kind: string) => {
     try {
