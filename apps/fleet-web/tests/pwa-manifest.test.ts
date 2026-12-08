@@ -33,10 +33,13 @@ test("manifest: standalone, focus-existing, in-scope identity, matching theme co
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   // The icon background is #101613, so the Android splash (background_color)
-  // and the static pre-page chrome (theme_color) match it for a seamless
-  // launch instead of white-on-black (operator decision).
-  assert.equal(manifest.theme_color, "#101613");
+  // matches it for a seamless launch instead of white-on-black (operator
+  // decision). theme_color is deliberately ABSENT: Chromium pins the Android
+  // navigation bar to the manifest's static theme_color forever (observed:
+  // light manifest -> white nav in dark mode; dark manifest -> black nav in
+  // light mode); omitting it lets Android use its own system-adaptive nav.
   assert.equal(manifest.background_color, "#101613");
+  assert.ok(!("theme_color" in manifest));
 });
 
 test("manifest: 192 + 512 any icons and 512 maskable icon", () => {
