@@ -8,7 +8,6 @@
   "display": "standalone",
   "orientation": "any",
   "background_color": "#101613",
-  "theme_color": "#101613",
   "icons": [
     {
       "src": "/pwa/fleet-icon-192.png",
