@@ -170,7 +170,8 @@ export function installUi(state: InstallState): InstallUi {
     };
   if (state.event)
     return {
-      status: "Your browser offers to install Fleet.",
+      status:
+        "Your browser can install Fleet as an app: a home-screen or dock shortcut, its own window without browser chrome, push notifications when Fleet is in the background, and offline access to your saved assets.",
       showInstall: true,
       showManualSteps: false,
       installed: false,
