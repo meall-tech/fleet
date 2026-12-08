@@ -353,7 +353,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
                 :disabled="installing"
                 @click="emit('request-install')"
               >
-                <strong>Install Fleet</strong><small>Run as an app in its own window.</small>
+                <strong>Install</strong>
               </FleetButton>
             </div>
             <div v-if="installStatus.showManualSteps" class="settings-manual">
@@ -456,7 +456,10 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 .settings-modal {
   display: flex;
   flex-direction: column;
-  max-height: min(88vh, 860px);
+  /* Fixed frame: sections switch without the modal resizing. The panel
+     scrolls only when a section outgrows the body; `stable` reserves the
+     scrollbar gutter so nothing shifts when it appears. */
+  height: min(680px, calc(100vh - 48px));
   width: min(760px, calc(100vw - 32px));
 }
 .settings-body {
@@ -489,10 +492,12 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
   font: inherit;
 }
 .settings-nav-item:hover {
-  background: var(--neutral-fill);
+  /* Neutral low-alpha wash derived from the theme's muted color — subtle in
+     both modes; the old solid --neutral-fill gray drowned the subtitle. */
+  background: color-mix(in srgb, var(--muted-foreground) 10%, transparent);
 }
 .settings-nav-item[aria-selected="true"] {
-  background: var(--neutral-fill);
+  background: color-mix(in srgb, var(--muted-foreground) 15%, transparent);
   border-color: var(--line);
 }
 .settings-nav-item strong {
@@ -504,8 +509,11 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 }
 .settings-panel {
   overflow-y: auto;
+  scrollbar-gutter: stable;
   min-height: 0;
   padding-right: 4px;
+  padding-left: 4px;
+  flex: 1;
 }
 .settings-section h3 {
   display: flex;

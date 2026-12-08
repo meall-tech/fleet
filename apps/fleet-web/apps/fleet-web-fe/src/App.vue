@@ -316,14 +316,6 @@ onBeforeUnmount(() => {
               <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'slate'" @click="pickThemeColor('slate')">Slate</FleetButton>
               <FleetButton variant="secondary" role="radio" :aria-checked="themeColor === 'red'" @click="pickThemeColor('red')">Red</FleetButton>
             </div>
-            <!-- PWA install affordance (#89 item 4). -->
-            <div v-if="installState.event" class="theme-group">
-              <FleetButton variant="primary" :disabled="installing" @click="requestInstall"><strong>Install Fleet</strong><small>Run as an app in its own window.</small></FleetButton>
-            </div>
-            <div v-else-if="installState.manual && !installState.installed" class="theme-group install-manual">
-              <strong>Install Fleet</strong>
-              <ol><li v-for="step in installSteps" :key="step">{{ step }}</li></ol>
-            </div>
           </div>
         </div>
         <FleetButton variant="icon" icon-only
