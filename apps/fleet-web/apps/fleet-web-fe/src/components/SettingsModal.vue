@@ -382,7 +382,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
               {{ notification.description }}
             </p>
             <p class="settings-status" data-test="push-status">{{ push.badge }}</p>
-            <div class="settings-row">
+            <div class="settings-actions">
               <FleetButton
                 v-if="notification.canEnable"
                 variant="primary"
@@ -453,19 +453,24 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 </template>
 
 <style>
-.settings-modal {
+/* Scoped to .modal.settings-modal so the later global .modal width rules in
+   style.css cannot shrink this frame; the base .modal overflow:auto is
+   overridden so only the section panel scrolls, never the whole modal. */
+.modal.settings-modal {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   /* Fixed frame: sections switch without the modal resizing. The panel
      scrolls only when a section outgrows the body; `stable` reserves the
      scrollbar gutter so nothing shifts when it appears. */
-  height: min(680px, calc(100vh - 48px));
-  width: min(760px, calc(100vw - 32px));
+  height: min(720px, calc(100dvh - 48px));
+  width: min(880px, calc(100vw - 32px));
+  padding: 32px;
 }
-.settings-body {
+.modal.settings-modal .settings-body {
   display: grid;
-  grid-template-columns: 220px 1fr;
-  gap: 16px;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 24px;
   overflow: hidden;
   flex: 1;
   min-height: 0;
@@ -474,8 +479,9 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
   display: flex;
   flex-direction: column;
   gap: 4px;
-  overflow-y: auto;
+  overflow: hidden auto;
   min-height: 0;
+  min-width: 0;
 }
 .settings-nav-item {
   display: flex;
@@ -503,14 +509,23 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 .settings-nav-item strong {
   font-size: 14px;
 }
+/* The hints are long; let them wrap instead of clipping or overflowing. */
+.settings-nav-item {
+  white-space: normal;
+  min-width: 0;
+  width: 100%;
+}
 .settings-nav-item small {
   color: var(--muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
   font-size: 12px;
+  white-space: normal;
 }
 .settings-panel {
   overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-gutter: stable;
   min-height: 0;
+  min-width: 0;
   padding-right: 4px;
   padding-left: 4px;
   flex: 1;
@@ -547,7 +562,14 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 .settings-row {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
+  margin-bottom: 16px;
+}
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 16px;
 }
 .settings-row-label {
@@ -588,6 +610,10 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
   border-color: color-mix(in srgb, var(--foreground) 45%, transparent);
 }
 @media (max-width: 720px) {
+  .modal.settings-modal {
+    height: calc(100dvh - 32px);
+    padding: 24px;
+  }
   .settings-body {
     grid-template-columns: 1fr;
   }
