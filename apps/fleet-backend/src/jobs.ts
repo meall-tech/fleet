@@ -50,6 +50,35 @@ const MAX_STEPS = 40;
 const RESULT_ROOT = "jobs";
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/**
+ * Strip non-finite numbers to null, recursively, in place. pi-durable's strict JSON transaction rejects NaN/Infinity
+ * ("Value contains a non-finite number and is not strict JSON") and faults the whole task, so job state must be
+ * sanitized before it enters any commit.
+ */
+export function sanitizeInPlace<T>(value: T): T {
+  const walk = (node: unknown): unknown => {
+    if (typeof node === "number" && !Number.isFinite(node)) return null;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const next = walk(node[i]);
+        if (next !== node[i]) node[i] = next;
+      }
+      return node;
+    }
+    if (node && typeof node === "object") {
+      const obj = node as Record<string, unknown>;
+      for (const key of Object.keys(obj)) {
+        const next = walk(obj[key]);
+        if (next !== obj[key]) obj[key] = next;
+      }
+      return node;
+    }
+    return node;
+  };
+  walk(value);
+  return value;
+}
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const tail = (s: string, lines = 8) => s.trim().split("\n").slice(-lines).join("\n");
 const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
@@ -403,6 +432,7 @@ export function createJobs(deps: JobsDeps) {
       runtime.commit(async (tx) => {
         const current = await runOf(tx, task);
         fn(current, current.phases[index]);
+        sanitizeInPlace(current);
         current.updatedAt = runtime.now();
         return undefined;
       }, ctx);
@@ -472,7 +502,7 @@ export function createJobs(deps: JobsDeps) {
           const exists = (await deps.shared.snapshot()).value[top] as Record<string, unknown>;
           const key = path.split("/").slice(2).join("/");
           await deps.shared.change(
-            { operation: Object.hasOwn(exists ?? {}, key) ? "update" : "create", path, value },
+            { operation: Object.hasOwn(exists ?? {}, key) ? "update" : "create", path, value: plain(value) },
             stateKey(path),
           );
           return { value: undefined, detail: clip(JSON.stringify(value), 300) };
@@ -610,7 +640,7 @@ export function createJobs(deps: JobsDeps) {
       if (next) {
         run.phase = next.id;
         run.status = "running";
-        return { status: "running" as const, checkpoint: { phase: next.id, iteration: 0, data } };
+        return { status: "running" as const, checkpoint: { phase: next.id, iteration: 0, data: sanitizeInPlace(plain(data)) } };
       }
       run.status = "completed";
       run.result = summary;

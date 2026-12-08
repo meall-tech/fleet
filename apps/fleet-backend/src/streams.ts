@@ -3,6 +3,7 @@
 // Streams are viewers only: closing one never aborts work or closes a harness.
 import type { Request, Response } from "express";
 import { type Conversation, type ConversationView, type Harness, type InboxState, type LiveState } from "@earendil-works/pi-durable";
+import type { WatchEnd } from "@earendil-works/chord/watch";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type {
   Activity,
@@ -111,6 +112,61 @@ export function coalesce(fn: () => Promise<void>, ms: number) {
     if (!timer) timer = setTimeout(() => void run(), ms);
   };
   return Object.assign(trigger, { now: run, cancel: () => timer && clearTimeout(timer) });
+}
+
+/** Reject a promise that has not settled within `ms`, so one stuck read cannot stall a caller forever. */
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => timer !== undefined && clearTimeout(timer));
+}
+
+export const DOC_TIMEOUT_MS = 10_000;
+
+/**
+ * Deliver each requested agent document independently: one read per kind, raced against a timeout, so a single hung
+ * `agentDoc` call (seen live on a huge active conversation) can never block the other docs of that connection. A read
+ * that fails or times out is logged explicitly — and, once a value is known, the last stored value is served instead of
+ * leaving the viewer without the document at all.
+ */
+export function docDelivery(sse: Pick<Sse, "sendIfChanged">, docs: readonly string[], read: (kind: string) => Promise<unknown>, timeoutMs = DOC_TIMEOUT_MS) {
+  const lastGood = new Map<string, unknown>();
+  const deliverOne = async (kind: string) => {
+    try {
+      const value = await withTimeout(read(kind), timeoutMs);
+      lastGood.set(kind, value);
+      sse.sendIfChanged(`doc:${kind}`, { type: "doc", kind, value });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[Fleet backend] stream doc ${kind} ${message.includes("timed out") ? "timed out" : "failed"}: ${message}`);
+      if (lastGood.has(kind)) sse.sendIfChanged(`doc:${kind}`, { type: "doc", kind, value: lastGood.get(kind) });
+    }
+  };
+  const deliverAll = async () => {
+    await Promise.all(docs.map((kind) => deliverOne(kind)));
+  };
+  return Object.assign(() => deliverAll(), { deliverAll });
+}
+
+/**
+ * Settle at once with a watch's terminal result if the handle has already ended, else undefined.
+ * A settled `closed` resolves in a microtask queued at race time, which always beats the zero-delay timer.
+ */
+export async function ifWatchEnded(watch: { closed: Promise<WatchEnd> }): Promise<WatchEnd | undefined> {
+  const timer = new Promise<undefined>((resolve) => {
+    const t = setTimeout(() => resolve(undefined), 0);
+    t.unref?.();
+  });
+  return Promise.race([watch.closed, timer]);
+}
+
+export function describeWatchEnd(end: WatchEnd): string {
+  return end.kind === "listener_error" || end.kind === "failed"
+    ? `${end.kind}: ${end.error instanceof Error ? end.error.message : String(end.error)}`
+    : end.kind;
 }
 
 export function parseDocs(raw: unknown, allowed: readonly string[]): string[] {
@@ -250,8 +306,23 @@ export async function agentStream(
   const { row, h, c } = target;
   const docs = parseDocs(req.query.docs, store.agentDocKinds(h));
   const sse = openSse(res, { kind: "agent", sessionId: row.id, agentId: c.id as number });
-  const watch = await c.watch(ctx);
+  let watch = await c.watch(ctx);
   sse.onClose(() => { void watch.stop(); });
+  // A watch handle can already be terminated when we get here (e.g. its acquisition context was aborted); `start()` on
+  // such a handle throws "Watch is stopped" and the stream used to loop hello → snapshot → disconnected. Detect the
+  // ended handle before start and re-acquire a fresh watch once; if that is dead too, send one real fault frame instead.
+  const preStartEnd = await ifWatchEnded(watch);
+  if (preStartEnd) {
+    console.error(`[Fleet backend] agent stream watch already ended before start (${describeWatchEnd(preStartEnd)}); re-acquiring`);
+    watch = await c.watch(ctx);
+    const again = await ifWatchEnded(watch);
+    if (again) {
+      console.error(`[Fleet backend] agent stream re-acquired watch is already ended (${describeWatchEnd(again)}); faulting the stream`);
+      sse.send({ type: "fault", error: { code: "unavailable", message: `agent stream watch ended: ${describeWatchEnd(again)}` } });
+      res.end();
+      return;
+    }
+  }
   let cachedAgentDoc = watch.value.docs["pi.agent"];
   let cachedRegistry = store.opened.get(row.id)?.registry.snapshot();
   const readAgent = async (): Promise<WireAgentState> => {
@@ -266,10 +337,8 @@ export async function agentStream(
   let previous = await agentSnapshot(c, watch.value, agent);
   let lastEntry = previous.entries.at(-1)?.id ?? 0;
   sse.send({ type: "snapshot", snapshot: previous, inbox: await store.inbox(h, c) });
-  const pushDocs = coalesce(async () => {
-    for (const kind of docs)
-      sse.sendIfChanged(`doc:${kind}`, { type: "doc", kind, value: await store.agentDoc(h, c, kind) });
-  }, 150);
+  // Per-doc delivery: one hanging agentDoc read must not block the other requested docs of this connection.
+  const pushDocs = coalesce(docDelivery(sse, docs, (kind) => store.agentDoc(h, c, kind)), 150);
   await pushDocs.now();
   watch.start(async (call) => {
     if (sse.closed) return;
