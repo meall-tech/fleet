@@ -581,6 +581,13 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
   flex-wrap: wrap;
   gap: 8px;
 }
+/* Selected radio pills — same accent treatment as the header theme picker. */
+.settings-options button[aria-checked="true"] {
+  background: rgb(var(--accent-rgb) / 0.14);
+  color: var(--accent);
+  font-weight: 650;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
 .settings-note,
 .settings-status {
   font-size: 13px;
@@ -610,19 +617,47 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
   border-color: color-mix(in srgb, var(--foreground) 45%, transparent);
 }
 @media (max-width: 720px) {
+  /* Match the scoped desktop selectors so these actually win the cascade. */
   .modal.settings-modal {
-    height: calc(100dvh - 32px);
-    padding: 24px;
+    height: calc(100dvh - 24px);
+    width: calc(100vw - 16px);
+    padding: 20px 16px;
   }
-  .settings-body {
-    grid-template-columns: 1fr;
+  .modal.settings-modal .settings-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
   }
-  .settings-nav {
+  /* Horizontal compact pill row: swipeable, no wrap, no jumbo buttons. */
+  .modal.settings-modal .settings-nav {
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding-bottom: 2px;
   }
-  .settings-nav-item small {
+  .modal.settings-modal .settings-nav-item {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 160px;
+    padding: 7px 12px;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .modal.settings-modal .settings-nav-item strong {
+    font-size: 13px;
+  }
+  .modal.settings-modal .settings-nav-item small {
     display: none;
+  }
+  .modal.settings-modal .settings-panel {
+    padding: 0 2px;
+  }
+  .modal.settings-modal .settings-section {
+    font-size: 14px;
   }
 }
 </style>
