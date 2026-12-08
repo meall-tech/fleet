@@ -194,7 +194,9 @@ test("stream: a stale frame on visible recreates the EventSource; a recent frame
 
   // A stale frame: the source is closed and recreated (fresh stream id, and
   // the subscriptions re-PUT on the next hello).
-  stream.noteVisible(t0 + RESYNC_STALE_MS + 1);
+  // +250 ms margin: hello() stamps lastFrameAt with the real clock, so the
+  // exact 15 s boundary can drift by a millisecond under suite load.
+  stream.noteVisible(t0 + RESYNC_STALE_MS + 250);
   assert.ok(first.closed, "the stale source was closed");
   assert.equal(StubEventSource.instances.length, 2, "a fresh EventSource was created");
   const second = StubEventSource.instances[1];
@@ -209,7 +211,7 @@ test("stream: a stale frame on visible recreates the EventSource; a recent frame
   const t2 = Date.now();
   stream.noteVisible(t2 + RESYNC_STALE_MS - 5_000);
   assert.equal(StubEventSource.instances.length, 2, "a recent frame defers the resync");
-  stream.noteVisible(t2 + RESYNC_STALE_MS + 1);
+  stream.noteVisible(t2 + RESYNC_STALE_MS + 250);
   assert.equal(StubEventSource.instances.length, 3, "staleness since the last frame resyncs");
   StubEventSource.instances[2].close();
   stream.stop();

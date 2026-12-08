@@ -61,20 +61,39 @@ export function themeColorFor(color: ColorTheme, mode: ThemeMode, systemPrefersD
   return THEME_COLORS[color]?.[resolved] ?? THEME_COLORS.green[resolved];
 }
 
-/** Re-applies the favicon link and theme-color meta for the active theme. */
+/** Re-applies the favicon link and the theme-color metas for the active theme. */
 export function applyAppIcon(doc: Document = document): void {
   const color = getColorTheme();
   const mode = getThemeMode();
   const link = doc.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (link) link.href = appIconPathFor(color);
-  const meta = doc.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) {
+  const metas = doc.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!metas.length) return;
+  const pair = THEME_COLORS[color] ?? THEME_COLORS.green;
+  if (metas.length === 1 && !metas[0].media) {
+    // Legacy single meta: resolved color for the current mode.
     const dark =
       mode === "dark" ||
       (mode === "system" && typeof matchMedia === "function" &&
         matchMedia("(prefers-color-scheme: dark)").matches);
-    meta.content = themeColorFor(color, mode, dark);
+    metas[0].content = themeColorFor(color, mode, dark);
+    return;
   }
+  // Media-scoped pair. Android picks the system-matching meta for the status
+  // bar and (newer Chrome) the navigation bar; a single JS-updated meta only
+  // reaches the status bar, so both stay in sync here and in the boot script.
+  if (mode === "system") {
+    // The browser resolves prefers-color-scheme natively.
+    metas.forEach((meta) => {
+      meta.content = /dark/.test(meta.media) ? pair.dark : pair.light;
+    });
+    return;
+  }
+  // Forced light/dark pins both metas so Android UI follows the app.
+  const forced = mode === "dark" ? pair.dark : pair.light;
+  metas.forEach((meta) => {
+    meta.content = forced;
+  });
 }
 
 /** Installs the runtime swap; returns its unsubscribe. */
@@ -90,6 +109,11 @@ const modeRef = ref<ThemeMode>(getThemeMode());
 let subscribed = false;
 
 export function ensureIconReactivity(): void {
+  // Always re-sync the current engine state: module evaluation can run before
+  // initTheme() reads localStorage, so the refs may hold the default green
+  // while a non-green theme is persisted (the reload bug).
+  colorRef.value = getColorTheme();
+  modeRef.value = getThemeMode();
   if (subscribed) return;
   subscribed = true;
   onThemeChange(() => {

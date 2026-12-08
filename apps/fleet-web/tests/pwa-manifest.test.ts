@@ -32,8 +32,11 @@ test("manifest: standalone, focus-existing, in-scope identity, matching theme co
   assert.equal(manifest.id, "/");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
-  assert.equal(manifest.theme_color, THEME_COLORS.green.light);
-  assert.equal(manifest.background_color, THEME_COLORS.green.light);
+  // The icon background is #101613, so the Android splash (background_color)
+  // and the static pre-page chrome (theme_color) match it for a seamless
+  // launch instead of white-on-black (operator decision).
+  assert.equal(manifest.theme_color, "#101613");
+  assert.equal(manifest.background_color, "#101613");
 });
 
 test("manifest: 192 + 512 any icons and 512 maskable icon", () => {

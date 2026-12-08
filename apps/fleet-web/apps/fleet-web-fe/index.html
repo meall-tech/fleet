@@ -3,7 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f4f7f5" />
+    <!-- Media-scoped pair: Android picks the system-matching meta for the
+         status bar and (newer Chrome) the navigation bar; the boot script
+         below rewrites both pre-paint (#89, #103+). -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f7f5" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101613" />
     <!-- Green default for no-JS; the boot script below rewrites it pre-paint (#89). -->
     <link rel="icon" type="image/svg+xml" href="/icons/fleet-network.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -21,18 +25,19 @@
       (function () {
         try {
           var themes = "green,amber,violet,blue,cyan,teal,rose,pink,orange,indigo,slate,red".split(",");
-          var dark = matchMedia("(prefers-color-scheme: dark)").matches;
           var mode = localStorage.getItem("fleet:theme-mode");
-          mode = mode === "light" || mode === "dark" ? mode : dark ? "dark" : "light";
           var color = localStorage.getItem("fleet:theme-color");
           if (themes.indexOf(color) < 0) color = "green";
-          dark = mode === "dark";
-          var chrome =
-            color === "amber" ? (dark ? "#171208" : "#fdf6ec")
-            : color === "violet" ? (dark ? "#131021" : "#f7f5fd")
-            : dark ? "#101613" : "#f4f7f5";
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.content = chrome;
+          var light = color === "amber" ? "#fdf6ec" : color === "violet" ? "#f7f5fd" : "#f4f7f5";
+          var dark = color === "amber" ? "#171208" : color === "violet" ? "#131021" : "#101613";
+          // Forced light/dark pins both metas to the resolved color so Android
+          // UI follows the app, not the system preference; "system"/unset leaves
+          // the pair split so the browser resolves prefers-color-scheme natively.
+          var forced = mode === "light" ? light : mode === "dark" ? dark : null;
+          var metas = document.querySelectorAll('meta[name="theme-color"]');
+          metas.forEach(function (meta) {
+            meta.content = forced ?? (/dark/.test(meta.media) ? dark : light);
+          });
           var link = document.querySelector('link[rel="icon"]');
           if (link) link.href = "/icons/fleet-network-" + color + ".svg";
         } catch (e) {

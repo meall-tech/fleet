@@ -80,7 +80,8 @@ test('#70.1: icon resolution module maps themes and swaps favicon/theme-color re
  const savedDoc = globalThis.document;
  const links: Record<string, any> = {};
  globalThis.document = {
-  querySelector: (sel: string) => (links[sel] ??= { href: '', content: '' }),
+  querySelector: (sel: string) => (links[sel] ??= { href: '', content: '', media: '' }),
+  querySelectorAll: (sel: string) => [links[sel] ??= { href: '', content: '', media: '' }],
  } as any;
  mod.applyAppIcon();
  assert.equal(links['link[rel="icon"]'].href, '/icons/fleet-network-green.svg');
