@@ -434,7 +434,7 @@ watch(
             >
               <FolderOpen :size="18" /><strong>Explore this directory</strong
               ><span>See coding tools in action</span><ArrowUpRight :size="18" /></FleetButton>
-            ><FleetButton variant="secondary"
+            <FleetButton variant="secondary"
               @click="
                 preset(
                   'Use read_state, then update_state to add a field called progress with value 1 and a boolean called ready with value false.',
