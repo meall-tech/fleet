@@ -7,6 +7,7 @@ import { sumUsage } from "@sdk/transcript";
 import { agentTree, lineage, type TreeNode } from "@sdk/models";
 import { HubStream } from "./stream";
 import { deviceClient, hub, message } from "./hub";
+import { readNetworkCache, saveNetworkCache } from "../pwa/network-cache";
 import {
   autoSubscribePushThread,
   currentPushSubscriptionId,
@@ -34,6 +35,23 @@ stream.onNetwork(() => (networkFrameReceived.value = true));
 export const networkReady = computed(
   () => streamState.value === "live" && networkFrameReceived.value,
 );
+// Issue #121 operator design round: cached-data fallback. When the hub is
+// unreachable, whatever data was last rendered (a live network frame, or the
+// snapshot hydrated from storage at boot) is still real data the UI can show.
+// `dataFallbackAvailable` therefore gates the offline shell: with it, the
+// workspace stays visible under the reconnect popover; without it (nothing ever
+// loaded), the full-screen connection-lost state renders.
+const cacheHydrated = ref(false);
+export const dataFallbackAvailable = computed(
+  () => networkFrameReceived.value || cacheHydrated.value,
+);
+// Issue #121 operator design round: "first load of fresh-or-cached data"
+// signal. True once fresh data arrived (successful boot fetch or the first
+// live network frame) or the cache fallback is showing. `bootReady` adds the
+// offline shell: the boot overlay yields to the full-screen connection-lost
+// state when nothing at all is available, instead of covering it.
+const firstContentLoaded = ref(false);
+export const bootReady = computed(() => firstContentLoaded.value || hubOffline.value);
 // issue-121 review: the hub is unreachable (stream died). While this holds the
 // UI must not render the normal workspace — the full-screen connection-lost
 // state replaces it and the network sidebar stays inactive/not openable.
@@ -165,9 +183,13 @@ export async function boot() {
       hub.uiGet<string>("device.overview"),
     ]);
     if (panels) Object.assign(layout, panels);
-    configFile.value = net.configFile;
+    if (net.configFile) configFile.value = net.configFile;
     if (!network.model.devices.length)
       network.model.apply({ type: "network", devices: net.devices });
+    // Issue #121 operator design round: fresh data arrived — the boot overlay
+    // may go, and this snapshot becomes the offline cached-data fallback.
+    firstContentLoaded.value = true;
+    if (net.devices.length) saveNetworkCache(net.devices, net.configFile);
     // Every device starts folded; select() opens only the active device, workspace and agent.
     expanded.value = new Set();
     if (width) treeWidth.value = width;
@@ -176,7 +198,22 @@ export async function boot() {
     else if (sel && net.devices.some((d) => d.id === sel.deviceId)) select(sel);
     else autoSelect(net.devices);
   } catch (e) {
-    ui.error = message(e);
+    // Issue #121 operator design round: an offline boot (hub unreachable) still
+    // shows the workspace from the last saved snapshot when one exists; only a
+    // boot with nothing cached falls through to the offline shell (via the
+    // bounded unreachable gate) with the raw error surfaced.
+    const cached = readNetworkCache();
+    if (cached?.devices.length) {
+      if (!network.model.devices.length)
+        network.model.apply({ type: "network", devices: cached.devices });
+      configFile.value = cached.configFile;
+      expanded.value = new Set();
+      cacheHydrated.value = true;
+      firstContentLoaded.value = true;
+      autoSelect(cached.devices);
+    } else {
+      ui.error = message(e);
+    }
   } finally {
     uiLoaded.value = true;
   }
@@ -191,6 +228,14 @@ function autoSelect(devices: NetworkDevice[]) {
   }
   if (devices[0]) openDevice(devices[0].id);
 }
+
+// Issue #121 operator design round: persist the last live snapshot so the next
+// offline boot can show cached data. Only while genuinely live (networkReady)
+// and only when there is something to show — a cached-empty write would
+// otherwise make a later offline boot look like "nothing configured".
+watch([networkReady, () => network.devices.value], ([ready, devices]) => {
+  if (ready && devices.length) saveNetworkCache(devices, configFile.value);
+});
 
 // The device answered "not found" for the selected agent and its session left the tree: it was archived.
 watch(

@@ -530,11 +530,14 @@ test('#121: ConnectionLost renders the gradient hero variant with context copy a
 
 test('#121: App.vue replaces the workspace with the connection-lost state while the hub is offline', () => {
   const app = read('src/App.vue');
-  assert.match(app, /<ConnectionLost v-if="hubOffline"/, 'full-screen state gates on the store signal');
-  assert.match(app, /<template v-else>/, 'the normal workspace (tree, chat, welcome) is the v-else branch');
+  // Operator design round: with cached data available the workspace stays
+  // visible under the reconnect popover; the shell is for "nothing cached".
+  assert.match(app, /<ConnectionLost v-else-if="hubOffline"/, 'full-screen state gates on the store signal (nothing cached)');
+  assert.match(app, /<ConnectivityPopover v-if="hubOffline && dataFallbackAvailable"/, 'the reconnect popover replaces the shell when cached data can be shown');
+  assert.match(app, /<template v-else-if="!hubOffline \|\| dataFallbackAvailable">/, 'the workspace renders while connected and while offline-with-cached-data');
   const sidebarPos = app.indexOf('<NetworkSidebar />');
-  const elsePos = app.indexOf('<template v-else>');
-  assert.ok(sidebarPos > elsePos, 'the network sidebar only renders in the connected branch');
+  const elsePos = app.indexOf('<template v-else-if="!hubOffline || dataFallbackAvailable">');
+  assert.ok(sidebarPos > elsePos, 'the network sidebar only renders in the workspace branch');
   assert.match(app, /:disabled="hubOffline"/, 'the tree toggle is disabled while the hub is offline');
   assert.match(app, /watch\(hubOffline, \(offline\) => \{/, 'an open drawer is closed when the hub dies');
   assert.match(app, /ui\.drawer = false/, 'the drawer cannot linger stuck on its loading state');

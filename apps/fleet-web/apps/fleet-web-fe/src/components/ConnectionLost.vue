@@ -8,6 +8,7 @@
 import { computed } from "vue";
 import { RefreshCw, WifiOff } from "@lucide/vue";
 import FleetButton from "../design/Button.vue";
+import TypingEllipsis from "../design/TypingEllipsis.vue";
 import { connectionLostCopy } from "../pwa/offline-banner";
 
 const props = withDefaults(
@@ -26,6 +27,7 @@ function defaultRetry() {
     <span class="eyebrow">MEALL FLEET NETWORK</span>
     <h1>{{ copy.title }}</h1>
     <p>{{ copy.body }}</p>
+    <TypingEllipsis size="lg" />
     <FleetButton
       variant="primary"
       class="connection-retry"
@@ -46,5 +48,8 @@ function defaultRetry() {
 }
 .connection-lost p {
   max-width: 480px;
+}
+.connection-lost .typing--lg {
+  margin-bottom: 26px;
 }
 </style>

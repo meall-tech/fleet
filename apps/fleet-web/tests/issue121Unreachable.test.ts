@@ -302,6 +302,8 @@ test("#121: streamState offline (from the unreachable gate) makes hubOffline tru
       if (id.startsWith("@lucide/vue"))
         return { RefreshCw: () => Vue.h("i", { class: "lucide-stub" }), WifiOff: () => Vue.h("i", { class: "lucide-stub" }) };
       if (id.endsWith("Button.vue")) return function () { return Vue.h("button"); };
+      if (id.endsWith("TypingEllipsis.vue"))
+        return function () { return Vue.h("div", { class: "typing typing--lg" }); };
       console.error("REQ-ID:", id);
       return require_(id);
     };

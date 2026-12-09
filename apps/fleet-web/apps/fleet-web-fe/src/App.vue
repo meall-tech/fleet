@@ -31,6 +31,8 @@ import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
 import OfflinePanel from "./components/OfflinePanel.vue";
 import ConnectionLost from "./components/ConnectionLost.vue";
+import BootOverlay from "./components/BootOverlay.vue";
+import ConnectivityPopover from "./components/ConnectivityPopover.vue";
 import DeviceOverview from "./components/DeviceOverview.vue";
 import NewSessionDialog from "./components/NewSessionDialog.vue";
 import PromptDialog from "./components/PromptDialog.vue";
@@ -53,6 +55,8 @@ import {
   sessionHandle,
   stream,
   streamState,
+  bootReady,
+  dataFallbackAvailable,
   treeWidth,
   inspectorWidth,
   narrow,
@@ -290,8 +294,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="shell">
-    <!-- Offline banner (#89 item 8): driven by the existing hub streamState. -->
-    <div v-if="streamState === 'offline'" class="pwa-offline-banner" role="status">
+    <!-- Offline banner (#89 item 8): driven by the existing hub streamState. When
+         cached data can be shown, the connectivity popover carries the message instead. -->
+    <div
+      v-if="streamState === 'offline' && !dataFallbackAvailable"
+      class="pwa-offline-banner"
+      role="status"
+    >
       {{ offlineBannerTextValue }}
     </div>
     <header class="topbar">
@@ -369,13 +378,14 @@ onBeforeUnmount(() => {
       class="net-workspace"
       :style="{ '--tree-w': `${treeWidth}px`, '--inspector-w': `${inspectorWidth}px` }"
     >
-      <!-- issue-121 review: when the hub cannot be reached, the whole workspace
-           (network sidebar, chat, welcome) is replaced by an explicit full-screen
-           connection-lost state — empty-state affordances need server data and
-           would mislead. The sidebar stays inactive and not openable (the store's
-           toggleTree is a no-op while offline) until connectivity returns. -->
-      <ConnectionLost v-if="hubOffline" :installed="installedPwa" />
-      <template v-else>
+      <!-- issue-121 review: when the hub cannot be reached and nothing was ever
+           loaded, the whole workspace is replaced by an explicit full-screen
+           connection-lost state. Operator design round: when cached data CAN be
+           shown, the workspace stays visible under the reconnect popover
+           instead — the offline shell is only for "nothing cached to show". -->
+      <ConnectivityPopover v-if="hubOffline && dataFallbackAvailable" />
+      <ConnectionLost v-else-if="hubOffline" :installed="installedPwa" />
+      <template v-else-if="!hubOffline || dataFallbackAvailable">
       <NetworkSidebar />
       <div
         v-if="layout.tree"
@@ -481,5 +491,9 @@ onBeforeUnmount(() => {
         <Check :size="18" />{{ ui.toast }}
       </div></Transition
     >
+    <!-- Issue 121 operator design round: the splash-style boot overlay covers
+         the very first UI load — until fresh data arrived, cached data is being
+         shown, or the offline shell takes over (nothing at all is available). -->
+    <BootOverlay v-if="!bootReady" />
   </div>
 </template>
