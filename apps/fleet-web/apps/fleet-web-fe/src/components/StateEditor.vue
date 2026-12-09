@@ -110,7 +110,7 @@ function add() {
         >
           <option v-for="type in types" :key="type" :value="type">{{ type }}</option>
         </select>
-        <FleetButton variant="secondary" class="" :disabled="disabled || (kind !== 'array' && !key.trim())">
+        <FleetButton variant="secondary" type="submit" class="" :disabled="disabled || (kind !== 'array' && !key.trim())">
           Add
         </FleetButton>
         <FleetButton variant="ghost" type="button" class="" @click="adding = false">Cancel</FleetButton>
@@ -164,7 +164,7 @@ function add() {
         @click="change('update', !value)"
       >
         <span /></FleetButton>
-      ><span>{{ value }}</span>
+      <span>{{ value }}</span>
     </div>
     <textarea
       v-else-if="kind === 'string'"
