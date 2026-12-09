@@ -26,6 +26,14 @@ void stream.refreshInstallId();
 onPushSubscriptionChange(() => void stream.refreshInstallId());
 export const network = useNetwork(stream);
 export const configFile = ref<string>();
+// #121: "waiting for data" signal. True only once a network frame arrived AND
+// the stream is live; a stream death (offline/connecting) resets the wait so
+// the tree can distinguish "fetching the fleet" from "genuinely no devices".
+const networkFrameReceived = ref(false);
+stream.onNetwork(() => (networkFrameReceived.value = true));
+export const networkReady = computed(
+  () => streamState.value === "live" && networkFrameReceived.value,
+);
 
 // ------------------------------------------------------------------ selection + persisted UI state
 
@@ -254,19 +262,39 @@ export const currentModel = computed(() => {
 
 /** Tools and extensions come from GET agent (not streamed); refresh on selection and config changes. */
 export const detail = shallowRef<AgentDetail>();
+// #121: a failed agent-detail fetch is surfaced (inline error + Retry in the
+// chat) instead of silently degrading to "no tools/extensions configured".
+export const detailError = ref("");
 let detailSeq = 0;
 export async function refreshDetail() {
   const handle = agentHandle.value;
   const seq = ++detailSeq;
-  if (!handle || !online.value) return void (detail.value = undefined);
+  if (!handle || !online.value) {
+    detailError.value = "";
+    return void (detail.value = undefined);
+  }
   try {
     const d = await handle.get();
-    if (seq === detailSeq) detail.value = d;
-  } catch {
-    if (seq === detailSeq) detail.value = undefined;
+    if (seq === detailSeq) {
+      detailError.value = "";
+      detail.value = d;
+    }
+  } catch (e) {
+    if (seq === detailSeq) {
+      detail.value = undefined;
+      detailError.value = message(e);
+    }
   }
 }
 watch([agentHandle, online], () => void refreshDetail(), { immediate: true });
+
+// #121: Retry affordance for the agent-connecting chat state. Re-arms the
+// agent feed for a fresh snapshot; detail reloads through its existing watcher.
+export function reconnectAgent() {
+  if (!selected.value) return;
+  agent.reconnect();
+  void refreshDetail();
+}
 
 // ------------------------------------------------------------------ UI chrome
 

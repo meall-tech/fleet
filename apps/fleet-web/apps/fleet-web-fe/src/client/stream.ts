@@ -92,6 +92,16 @@ export class HubStream {
     this.schedule();
   }
 
+  /** #121: force a fresh snapshot for a slot even when its key is unchanged.
+   * Used by the chat's Retry affordance to reconnect the agent handle: the
+   * flush() reopen path drops and re-adds the key, so the hub replays it. */
+  resubscribe(slot: Slot) {
+    const key = this.slots.get(slot);
+    if (!key) return;
+    this.fresh.add(key);
+    this.schedule(0);
+  }
+
   route(slot: Slot, fn: (frame: Frame) => void) {
     const set = this.routes.get(slot) ?? new Set();
     set.add(fn);

@@ -25,8 +25,7 @@ import {
   type ThemeMode,
   type ColorTheme,
 } from "./design/theme";
-import NetworkSidebar from "./components/NetworkSidebar.vue";
-import SettingsModal from "./components/SettingsModal.vue";
+import NetworkSidebar from "./components/NetworkSidebar.vue";import SettingsModal from "./components/SettingsModal.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
 import OfflinePanel from "./components/OfflinePanel.vue";
@@ -65,6 +64,7 @@ import {
 import { appIconUrl, ensureIconReactivity } from "./design/appIcon";
 import { createInstallController, manualInstallSteps, type InstallState } from "./pwa/install";
 import { clearShareQuery, parseShareQuery, readSharedDraft, SHARE_ERRORS } from "./pwa/share";
+import { offlineBannerText } from "./pwa/offline-banner";
 import { ScreenWakeLock } from "./client/wake-lock";
 import { listenPushOpen } from "./client/push-open";
 import { listenPushResync } from "./pwa/notifications";
@@ -91,6 +91,12 @@ function dismissThemeMenu(e: PointerEvent) {
 const onlineCount = computed(
   () => network.devices.value.filter((d) => d.status === "online").length,
 );
+// #121: the offline banner distinguishes an installed PWA whose saved shell is
+// showing (server unreachable from the installed app) from generic stream loss.
+const installedPwa = ref(
+  typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches,
+);
+const offlineBannerTextValue = computed(() => offlineBannerText(installedPwa.value));
 const creatingAgent = ref(false);
 const creationMenu = ref(false);
 const creationTrigger = ref<HTMLButtonElement>();
@@ -270,7 +276,7 @@ onBeforeUnmount(() => {
   <div class="shell">
     <!-- Offline banner (#89 item 8): driven by the existing hub streamState. -->
     <div v-if="streamState === 'offline'" class="pwa-offline-banner" role="status">
-      Offline — reconnecting to the hub. Runs continue on the device.
+      {{ offlineBannerTextValue }}
     </div>
     <header class="topbar">
       <div class="brand">

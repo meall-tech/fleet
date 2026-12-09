@@ -5,6 +5,7 @@ import type { OperatorInputRequest } from "@sdk/operator-input";
 import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "../client/operator-input";
 
 import { inputAttention } from "../client/input-attention";
+import TypingEllipsis from "../design/TypingEllipsis.vue";
 const props = defineProps<{ deviceId?: string; sessionId?: string; supported: boolean }>();
 import { selected, select } from "../client/store";
 const ownRequests = computed(() => requests.value.filter(r => props.deviceId === selected.value?.deviceId && props.sessionId === selected.value?.sessionId && r.agentId === String(selected.value?.agentId)));
@@ -151,7 +152,9 @@ async function cancel(request: OperatorInputRequest) {
       <p v-if="errors[request.id]" class="message-error" role="alert">{{ errors[request.id] }}</p>
     </article>
     <p v-if="errors._list" class="message-error" role="alert">Could not load operator requests: {{ errors._list }}</p>
-    <span v-if="loading" role="status">Loading operator requests…</span>
+    <span v-if="loading" class="operator-input-loading" role="status">Loading operator requests…
+      <TypingEllipsis />
+    </span>
   </section>
 </template>
 
@@ -159,6 +162,9 @@ async function cancel(request: OperatorInputRequest) {
 .input-pill { color: var(--warn-strong); border: 1px solid currentColor; border-radius: 999px; padding: 5px 12px; justify-self: start; }
 .operator-input-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .operator-input-unavailable { margin: 10px 20px; color: var(--muted); font-size: 13px; }
+/* #121: animated polling wait (#29 layout kept minimal: inline, same flow). */
+.operator-input-loading { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.operator-input-loading .typing { gap: 2.5px; padding-block: 6px; }
 .operator-inputs { display: grid; gap: 10px; padding-block: 12px; border-top: 1px solid var(--line); }
 .operator-input-card { min-width: 0; overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 .operator-input-card header { display: flex; justify-content: space-between; gap: 12px; }

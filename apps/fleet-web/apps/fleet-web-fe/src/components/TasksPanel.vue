@@ -15,6 +15,7 @@ import { message } from "../client/hub";
 import { devicePacks } from "../client/packRuntime";
 import { agentHandle, detail, device, sessionHandle, tasks } from "../client/store";
 import { decide, jobDef, jobDefs, jobRuns, openAgent, pending, revealRun, startJob } from "../client/jobs";
+import TypingEllipsis from "../design/TypingEllipsis.vue";
 
 const packEnabled = (id?: string) => {
   if (!id) return true;
@@ -83,7 +84,11 @@ const outcomes = computed(() =>
         Start one here, or ask your agent: it finds these with <code>list_durable_jobs</code>, starts them with
         <code>run_durable_job</code> and checks them with <code>check_durable_job</code>. Runs play out live in the chat.
       </p>
-      <p v-if="!jobDefs.length" class="task-empty">This device has no durable jobs. Deploy the latest backend to it.</p>
+      <div v-if="!jobDefs.length && device && !device.info" class="task-loading" role="status">
+        Loading durable jobs…
+        <TypingEllipsis />
+      </div>
+      <p v-else-if="!jobDefs.length" class="task-empty">This device has no durable jobs. Deploy the latest backend to it.</p>
       <article v-for="def in jobDefs" :key="def.id" class="job-def" :data-job="def.id">
         <div class="job-def-head">
           <Workflow :size="18" />

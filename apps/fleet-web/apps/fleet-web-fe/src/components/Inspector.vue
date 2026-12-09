@@ -334,7 +334,10 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
         <template v-if="ui.tab === 'session'">
           <section class="session-heading">
             <h1>
-              <span>{{ sessionSummary?.name ?? "Loading session" }}</span
+              <template v-if="sessionSummary"
+                ><span>{{ sessionSummary.name }}</span></template
+              >
+              <span v-else class="inline-wait" role="status">Loading session<TypingEllipsis /></span
               ><FleetButton variant="icon" icon-only
                 class=""
                 title="Rename session"
@@ -369,7 +372,8 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
               <img :src="icon(agentState.agent.model?.modelId)" alt="" />
               <div>
                 <strong>{{
-                  currentModel?.name ?? agentState.agent.model?.modelId ?? "Loading…"
+                  currentModel?.name ?? agentState.agent.model?.modelId ??
+                  (agentState.ready ? "No model configured" : "Loading…")
                 }}</strong
                 ><small
                   >{{ currentModel?.tier ?? "" }} /
@@ -578,6 +582,9 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
 </template>
 
 <style scoped>
+/* #121: inline animated wait for the session heading. */
+.inline-wait { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.inline-wait .typing { gap: 2.5px; padding-block: 6px; }
 .state-mode-tabs { display: flex; gap: .5rem; padding: .35rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
 .state-mode-tabs > * { flex: 1; border-radius: 0; min-height: 2.5rem; }
 .state-mode-tabs [aria-selected="true"] { border-color: var(--accent); background: var(--bg-hover); }

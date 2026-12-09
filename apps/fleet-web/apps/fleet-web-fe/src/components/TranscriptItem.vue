@@ -15,6 +15,7 @@ import { parseFleetNotice, type FleetNotice } from "../client/toolOutput";
 import ImageBlocks from "./ImageBlocks.vue";
 import ToolOutputView from "./ToolOutputView.vue";
 import FleetNoticeCard from "./FleetNoticeCard.vue";
+import TypingEllipsis from "../design/TypingEllipsis.vue";
 
 const answer = computed(() =>
   props.item.kind === "assistant" && !props.item.streaming
@@ -243,7 +244,7 @@ const entryClass = (item: TranscriptItem) =>
           v-if="b.type === 'tool' && b.call.name === 'run_durable_job' && runByCall(b.call.callId)"
           :run="runByCall(b.call.callId)!"
       /></template>
-      <div v-if="item.streaming && !item.blocks.length" class="typing"><i /><i /><i /></div>
+      <div v-if="item.streaming && !item.blocks.length"><TypingEllipsis /></div>
       <div v-if="item.error" class="message-error">{{ item.error }}</div></template
     >
     <template v-else-if="item.kind === 'tool-result'"

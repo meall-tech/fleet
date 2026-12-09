@@ -105,7 +105,18 @@ export function useAgent(stream: HubStream, target: Ref<AgentTarget | undefined>
     },
     { immediate: true },
   );
+  // #121: Retry affordance for a stuck/failed agent connection. The same key
+  // is re-armed through stream.resubscribe, which forces a fresh snapshot
+  // without changing any subscription the hub already holds.
+  const reconnect = () => {
+    const key = target.value ? agentSub(target.value) : undefined;
+    if (!key) return;
+    model.clear();
+    version.value++;
+    select(key);
+    stream.resubscribe("agent");
+  };
   // A fresh object per version: the model mutates its state in place.
   const state = computed(() => (version.value, { ...model.state }));
-  return { model, state, status, fault, version };
+  return { model, state, status, fault, version, reconnect };
 }
