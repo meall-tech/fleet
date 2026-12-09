@@ -105,7 +105,7 @@ async function create() {
       <p v-if="error" class="message-error" role="alert">{{ error }}</p>
       <footer>
         <FleetButton variant="secondary" type="button" class="" @click="emit('close')">Cancel</FleetButton>
-        ><FleetButton variant="primary" class="" :disabled="pending || !draft.model || !draft.cwd || !device">
+        <FleetButton variant="primary" type="submit" class="" :disabled="pending || !draft.model || !draft.cwd || !device">
           <Plus :size="18" />{{ pending ? "Creating…" : "Create session" }}
         </FleetButton>
       </footer>
