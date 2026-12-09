@@ -25,7 +25,8 @@ import {
   type ThemeMode,
   type ColorTheme,
 } from "./design/theme";
-import NetworkSidebar from "./components/NetworkSidebar.vue";import SettingsModal from "./components/SettingsModal.vue";
+import NetworkSidebar from "./components/NetworkSidebar.vue";
+import SettingsModal from "./components/SettingsModal.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
 import OfflinePanel from "./components/OfflinePanel.vue";

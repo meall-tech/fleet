@@ -139,6 +139,22 @@ test('#121: no hand-rolled typing markup remains; the design primitive is the on
     assert.match(primitive, new RegExp(token), `primitive consumes ${token}`);
 });
 
+test('#121: mobile density for the ellipsis is deterministic (scoped media query, no global override)', () => {
+  // The mobile sizing must live inside the primitive's scoped style so it has the
+  // same specificity (0,2,0) as the base rule and wins by cascade order — global
+  // mobile.css `.typing` (0,1,0) could never beat the scoped rule after the CSS
+  // moved into the component, and parent-scoped overrides tie at (0,3,0) only by
+  // injected order for the parent selector they target (not for lg/streaming).
+  const primitive = read('src/design/TypingEllipsis.vue');
+  assert.match(primitive, /@media \(max-width: 760px\) \{\s*\.typing \{\s*gap: 2\.5px;\s*padding-block: 6px 6px;/,
+    'mobile density media query is inside the scoped style');
+  const mobile = read('src/mobile.css');
+  assert.doesNotMatch(mobile, /^\.typing /m, 'mobile.css no longer carries the dead/unreliable .typing override');
+  // every usage of the primitive benefits automatically — no component re-declares it
+  for (const f of ['src/components/AgentView.vue', 'src/components/TranscriptItem.vue'])
+    assert.doesNotMatch(read(f), /@media \(max-width: 760px\)[^}]*\.typing/, `${f} relies on the primitive's own mobile sizing`);
+});
+
 // ------------------------------------------------------------------ networkReady signal + tree states
 
 /** Load the production store with the hub stream faked (no network, no browser). */

@@ -50,4 +50,14 @@ withDefaults(defineProps<{ size?: "sm" | "lg" }>(), { size: "sm" });
   display: inline-flex;
   color: var(--accent);
 }
+/* issue-121: mobile density (compact dot gap/padding on narrow viewports).
+   Lives here — not in the global mobile.css — so it has the same specificity
+   (0,2,0) as the base rule above and wins purely by cascade order within this
+   same scoped block, deterministically for every usage and size variant. */
+@media (max-width: 760px) {
+  .typing {
+    gap: 2.5px;
+    padding-block: 6px 6px;
+  }
+}
 </style>
