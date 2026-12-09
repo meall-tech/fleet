@@ -52,7 +52,10 @@ const anchoredJob = computed(() => {
   const item = props.item;
   if (item.kind !== "event" || item.entryKind !== "demo.job") return;
   const taskId = (item.data as { taskId?: unknown } | undefined)?.taskId;
-  return typeof taskId === "number" ? runById(taskId) : undefined;
+  // #117: a pruned run survives as a tombstone; without its input and phases the card would be
+  // a degraded shell, so the anchor stays an event line instead.
+  const run = typeof taskId === "number" ? runById(taskId) : undefined;
+  return run && !run.tombstone ? run : undefined;
 });
 const customTag = ref<string>();
 const customContext = ref<Record<string, unknown>>();

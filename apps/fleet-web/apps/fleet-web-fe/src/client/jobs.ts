@@ -24,7 +24,8 @@ export const jobRuns = computed<JobRun[]>(() => {
   return Object.values(doc?.items ?? {}).sort((a, b) => b.id - a.id);
 });
 export const runById = (id: number) => jobRuns.value.find((r) => r.id === id);
-export const runByCall = (callId: string) => jobRuns.value.find((r) => r.toolCallId === callId);
+export const runByCall = (callId: string) =>
+  callId ? jobRuns.value.find((r) => r.toolCallId === callId) : undefined;
 
 /** One clock for every elapsed timer on the page. */
 export const now = ref(Date.now());

@@ -112,7 +112,7 @@ const outcomes = computed(() =>
               in {{ latest.get(def.id)!.phases.find((p) => p.id === latest.get(def.id)!.phase)?.label }}</template
             ></span
           >
-          <FleetButton variant="ghost" class="" @click="revealRun(latest.get(def.id)!.id)">Show in chat</FleetButton>
+          <FleetButton v-if="!latest.get(def.id)!.tombstone" variant="ghost" class="" @click="revealRun(latest.get(def.id)!.id)">Show in chat</FleetButton>
           <template v-if="latest.get(def.id)!.approval === 'pending'">
             <FleetButton variant="primary" size="sm" class="" :disabled="!!pending" @click="decide(latest.get(def.id)!, true)">Approve</FleetButton>
             <FleetButton variant="secondary" class="" :disabled="!!pending" @click="decide(latest.get(def.id)!, false)">Decline</FleetButton>

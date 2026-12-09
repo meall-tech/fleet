@@ -1,6 +1,52 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineDoc, type AnyTask, type ConversationId, type JsonObject, type Task, type TaskId, type Tx } from "@earendil-works/pi-durable";
-import { JOB_RUNS_DOC, type JobDef, type JobInputValue, type JobRunsDoc } from "../jobs.js";
+import { JOB_RUNS_DOC, jobRunDone, type JobDef, type JobInputValue, type JobRun, type JobRunsDoc } from "../jobs.js";
+
+/**
+ * Full-run window: the newest terminal runs keep their complete record (input, phases, steps,
+ * result) so their conversation card renders exactly as before (#117 does not change the
+ * rendering contract).
+ */
+export const JOB_RUNS_FULL_RUNS = 30;
+/**
+ * Total bounded retention of `demo.job-runs` (#117): the newest `JOB_RUNS_FULL_RUNS` terminal
+ * runs stay complete; older terminal runs up to this cap are kept as bounded tombstones
+ * (identity, ownership and timing, without input/phases/steps/result), and anything older is
+ * deleted. Tombstones keep the sidebar able to nest worker threads under pruned runs and keep
+ * past runs resolvable through `runById`, without unbounded document growth.
+ */
+export const JOB_RUNS_RETENTION = 120;
+
+/**
+ * Reduce a terminal run beyond the full-run window to its tombstone: ownership (id,
+ * childConversationId, toolCall anchoring is dropped so old transcript cards cannot render a
+ * degraded card), job identity, status and timing only. The result still satisfies `JobRun`, so
+ * consumers never see a second shape.
+ */
+function tombstone(run: JobRun): JobRun {
+  return {
+    id: run.id, job: run.job, ...(run.version === undefined ? {} : { version: run.version }),
+    title: run.title, run: run.run, input: {}, startedBy: run.startedBy, background: run.background,
+    status: run.status, phases: [], resumed: run.resumed,
+    ...(run.childConversationId === undefined ? {} : { childConversationId: run.childConversationId }),
+    ...(run.error === undefined ? {} : { error: run.error }),
+    startedAt: run.startedAt, updatedAt: run.updatedAt, ...(run.endedAt === undefined ? {} : { endedAt: run.endedAt }),
+    tombstone: true,
+  };
+}
+
+/**
+ * Bounded retention for `demo.job-runs`: never more than `JOB_RUNS_RETENTION` records (counting
+ * the run that just started), of which the newest `JOB_RUNS_FULL_RUNS` are complete and the older
+ * terminal ones are tombstones. Non-terminal runs are never pruned or reduced.
+ */
+export function retainRuns(items: Record<string, JobRun>): void {
+  const all = Object.values(items).sort((a, b) => a.id - b.id);
+  for (const old of all.slice(0, Math.max(0, all.length - JOB_RUNS_FULL_RUNS)))
+    if (jobRunDone(old) && !old.tombstone) items[String(old.id)] = tombstone(old);
+  for (const old of all.filter(jobRunDone).slice(0, Math.max(0, all.length - JOB_RUNS_RETENTION)))
+    delete items[String(old.id)];
+}
 
 /** Stable shared record used by core, packs and every Fleet job consumer. */
 export const JobRuns = defineDoc<JobRunsDoc>({ kind: JOB_RUNS_DOC, version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ counts: {}, items: {} }), checkpointWhen: () => false });
@@ -35,7 +81,6 @@ export async function startJobRun(tx: Tx, options: StartJobRun): Promise<TaskId>
     phases: def.phases.map((phase) => ({ id: phase.id, label: phase.label, status: "pending", steps: [] })),
     resumed: 0, startedAt: now, updatedAt: now,
   };
-  const terminal = Object.values(doc.items).filter((run) => run.status !== "running" && run.status !== "waiting").sort((a, b) => a.id - b.id);
-  for (const old of terminal.slice(0, Math.max(0, Object.keys(doc.items).length - 30))) delete doc.items[String(old.id)];
+  retainRuns(doc.items);
   return id;
 }
