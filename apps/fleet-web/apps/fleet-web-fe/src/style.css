@@ -1007,6 +1007,16 @@ svg {
   gap: 10px;
   margin-top: 16px;
 }
+/* issue-121 follow-up: icon above the heading, then text, then the lg ellipsis
+   sits below the copy with comfortable spacing. */
+.chat-waiting .chat-waiting-icon {
+  display: inline-flex;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.chat-waiting .typing--lg {
+  margin-top: 4px;
+}
 .detail-error {
   display: flex;
   flex-wrap: wrap;

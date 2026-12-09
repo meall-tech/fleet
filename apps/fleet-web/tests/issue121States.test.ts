@@ -326,6 +326,22 @@ test('#121: connecting state shows Retry; installed PWAs also get Reload app', (
   restore();
 });
 
+test('#121 operator follow-up: ellipsis renders BELOW the connecting text (icon, then text, then dots)', () => {
+  const { root, app, restore } = mountAgentView({ agentStatus: 'connecting', agentFault: '' });
+  const waiting = find(root, (n) => hasClass(n, 'chat-waiting')) as { children?: unknown[] };
+  const kids = (waiting.children ?? []) as Array<Parameters<typeof hasClass>[0] & { type?: unknown }>;
+  const iconIdx = kids.findIndex((n) => hasClass(n, 'chat-waiting-icon'));
+  const headingIdx = kids.findIndex((n) => text(n).includes('Connecting to the agent'));
+  const dotsIdx = kids.findIndex((n) => hasClass(n, 'typing') && hasClass(n, 'typing--lg'));
+  assert.ok(iconIdx >= 0, 'the Activity icon renders as its own composition block');
+  assert.ok(headingIdx >= 0, 'the connecting heading renders');
+  assert.ok(dotsIdx >= 0, 'the lg ellipsis renders below the text');
+  assert.ok(iconIdx < headingIdx, 'the icon sits above the connecting text, not glued to the dots');
+  assert.ok(headingIdx < dotsIdx, 'the ellipsis sits below the connecting text with comfortable spacing');
+  app.unmount();
+  restore();
+});
+
 test('#121: a ready agent with zero items keeps the unchanged hero empty state (no ellipsis)', () => {
   const { root, app, restore } = mountAgentView({ agentState: { ready: true, items: [], running: false, docs: {}, notices: [], usage: {}, agent: {}, compactions: [] } });
   const empty = find(root, (n) => hasClass(n, 'chat-empty') && !hasClass(n, 'chat-waiting'));

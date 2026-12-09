@@ -423,13 +423,15 @@ watch(
     <div class="chat-viewport">
     <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">
       <div v-if="!agentState.ready" class="chat-empty chat-waiting" role="status">
-        <TypingEllipsis size="lg">
-          <template #icon><Activity :size="30" /></template>
-        </TypingEllipsis>
+        <!-- issue-121 operator follow-up: the ellipsis renders BELOW the
+             connecting text — icon first, then the heading/copy, then the dots
+             with comfortable spacing — instead of between icon and text. -->
+        <div class="chat-waiting-icon"><Activity :size="30" /></div>
         <h2 v-if="agent.status.value === 'fault'">This agent is unavailable.</h2>
         <h2 v-else>Connecting to the agent…</h2>
         <p v-if="agent.fault.value" class="message-error">{{ agent.fault.value }}</p>
         <p v-else>The agent keeps working on {{ device?.id }} while this view connects.</p>
+        <TypingEllipsis size="lg" />
         <!-- #121: retryable connection. Re-selects/reconnects the agent handle
              (fresh snapshot); installed PWAs can also reload the app shell. -->
         <div class="chat-waiting-actions">
