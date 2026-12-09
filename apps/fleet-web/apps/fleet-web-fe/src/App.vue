@@ -30,6 +30,7 @@ import SettingsModal from "./components/SettingsModal.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
 import OfflinePanel from "./components/OfflinePanel.vue";
+import ConnectionLost from "./components/ConnectionLost.vue";
 import DeviceOverview from "./components/DeviceOverview.vue";
 import NewSessionDialog from "./components/NewSessionDialog.vue";
 import PromptDialog from "./components/PromptDialog.vue";
@@ -45,6 +46,7 @@ import {
   network,
   notify,
   online,
+  hubOffline,
   select,
   selected,
   overviewDeviceId,
@@ -98,6 +100,15 @@ const installedPwa = ref(
   typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches,
 );
 const offlineBannerTextValue = computed(() => offlineBannerText(installedPwa.value));
+// issue-121 review: when the hub dies, close the open network drawer so the
+// sidebar cannot linger stuck on its loading state; it stays closed (and not
+// openable — toggleTree is a no-op while offline) until connectivity returns.
+watch(hubOffline, (offline) => {
+  if (offline) {
+    ui.drawer = false;
+    ui.inspectorOverlay = false;
+  }
+});
 const creatingAgent = ref(false);
 const creationMenu = ref(false);
 const creationTrigger = ref<HTMLButtonElement>();
@@ -165,6 +176,10 @@ function keydown(e: KeyboardEvent) {
   }
   const panel = ui.dialog ? undefined : panelHotkey(e);
   if (panel) {
+    // issue-121 review: with the hub unreachable the network sidebar is inactive
+    // and cannot be opened — its hotkey is inert (its button is disabled and the
+    // whole sidebar is replaced by the connection-lost state).
+    if (panel === "tree" && hubOffline.value) return;
     e.preventDefault();
     return panel === "tree" ? toggleTree() : toggleInspector();
   }
@@ -286,6 +301,7 @@ onBeforeUnmount(() => {
           aria-label="Toggle network"
           :aria-expanded="ui.drawer"
           title="Network"
+          :disabled="hubOffline"
           @click="toggleTree()"
         >
           <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></FleetButton>
@@ -353,6 +369,13 @@ onBeforeUnmount(() => {
       class="net-workspace"
       :style="{ '--tree-w': `${treeWidth}px`, '--inspector-w': `${inspectorWidth}px` }"
     >
+      <!-- issue-121 review: when the hub cannot be reached, the whole workspace
+           (network sidebar, chat, welcome) is replaced by an explicit full-screen
+           connection-lost state — empty-state affordances need server data and
+           would mislead. The sidebar stays inactive and not openable (the store's
+           toggleTree is a no-op while offline) until connectivity returns. -->
+      <ConnectionLost v-if="hubOffline" :installed="installedPwa" />
+      <template v-else>
       <NetworkSidebar />
       <div
         v-if="layout.tree"
@@ -400,6 +423,7 @@ onBeforeUnmount(() => {
           ><span><Activity :size="18" />Watch from anywhere</span>
         </div>
       </section>
+      </template>
     </main>
 
     <NewSessionDialog

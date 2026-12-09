@@ -34,6 +34,10 @@ stream.onNetwork(() => (networkFrameReceived.value = true));
 export const networkReady = computed(
   () => streamState.value === "live" && networkFrameReceived.value,
 );
+// issue-121 review: the hub is unreachable (stream died). While this holds the
+// UI must not render the normal workspace — the full-screen connection-lost
+// state replaces it and the network sidebar stays inactive/not openable.
+export const hubOffline = computed(() => streamState.value === "offline");
 
 // ------------------------------------------------------------------ selection + persisted UI state
 

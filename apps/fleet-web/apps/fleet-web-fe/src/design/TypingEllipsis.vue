@@ -10,7 +10,12 @@ withDefaults(defineProps<{ size?: "sm" | "lg" }>(), { size: "sm" });
 <template>
   <div class="typing" :class="`typing--${size}`">
     <span v-if="$slots.icon" class="typing-icon"><slot name="icon" /></span>
-    <i /><i /><i />
+    <!-- issue-121 review: the dots always live in their own horizontal row. The lg
+         variant stacks the *icon above the dots*, not the dots themselves — without
+         this wrapper the dots are direct flex children and `flex-direction: column`
+         stacks them vertically. `display: contents` in sm keeps them as direct
+         items of the (row) .typing flex container, so nothing changes there. -->
+    <span class="typing-dots"><i /><i /><i /></span>
   </div>
 </template>
 
@@ -22,6 +27,9 @@ withDefaults(defineProps<{ size?: "sm" | "lg" }>(), { size: "sm" });
   display: flex;
   gap: 5px;
   padding: 12px 0;
+}
+.typing-dots {
+  display: contents;
 }
 .typing i {
   height: 5px;
@@ -42,6 +50,10 @@ withDefaults(defineProps<{ size?: "sm" | "lg" }>(), { size: "sm" });
   gap: 8px;
   padding: 16px 0;
 }
+.typing--lg .typing-dots {
+  display: flex;
+  gap: 5px;
+}
 .typing--lg i {
   height: 8px;
   width: 8px;
@@ -58,6 +70,9 @@ withDefaults(defineProps<{ size?: "sm" | "lg" }>(), { size: "sm" });
   .typing {
     gap: 2.5px;
     padding-block: 6px 6px;
+  }
+  .typing--lg .typing-dots {
+    gap: 2.5px;
   }
 }
 </style>

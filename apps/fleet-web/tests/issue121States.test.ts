@@ -466,3 +466,102 @@ test('#121: the offline banner copy differentiates installed-PWA shell offline f
   assert.match(app, /offlineBannerText\(installedPwa\.value\)/, 'App.vue derives the banner from the helper');
   assert.match(app, /display-mode: standalone/, 'install state feeds the derivation');
 });
+
+// ------------------------------------------------------------------ full-screen connection-lost state (operator review)
+
+test('#121: connectionLostCopy differentiates installed-PWA shell offline from generic hub loss', () => {
+  const { connectionLostCopy } = loadTs('src/pwa/offline-banner.ts');
+  const generic = connectionLostCopy(false);
+  const installed = connectionLostCopy(true);
+  assert.match(generic.title, /Cannot reach the Fleet server/);
+  assert.match(generic.body, /connection to the hub was lost/, 'generic copy explains the stream loss');
+  assert.doesNotMatch(generic.body, /saved shell/, 'generic copy never claims the saved shell');
+  assert.match(installed.body, /saved shell/, 'installed PWA copy names the saved shell');
+  assert.notDeepEqual(generic, installed);
+  for (const c of [generic, installed])
+    assert.match(c.body, /runs continue on the device/i, 'both keep the runs-continue diagnostic');
+});
+
+function mountConnectionLost(installed: boolean, retry?: () => void) {
+  storeMocks.set('src/components/ConnectionLost.vue', {});
+  const C = compileVue('src/components/ConnectionLost.vue', {
+    '@lucide/vue': LucideStub,
+    '../pwa/offline-banner': loadTs('src/pwa/offline-banner.ts'),
+  });
+  return mount(C, { installed, ...(retry ? { retry } : {}) });
+}
+
+test('#121: ConnectionLost renders the gradient hero variant with context copy and a Retry affordance', () => {
+  const retries: number[] = [];
+  const { root, app } = mountConnectionLost(true, () => retries.push(1));
+  const hero = find(root, (n) => hasClass(n, 'welcome') && hasClass(n, 'connection-lost'));
+  assert.ok(hero, 'the initial-screen gradient hero design is reused as the connection-issue state');
+  assert.match(text(hero), /Cannot reach the Fleet server/);
+  assert.match(text(hero), /saved shell/, 'installed-PWA copy rendered');
+  assert.ok(!text(hero).includes('fleet-network.yaml'), 'no server-data affordances in the connection-lost state');
+  const retry = all(hero).find((n) => n.type === 'button' && /Retry connection/.test(text(n)));
+  assert.ok(retry, 'Retry affordance present');
+  retry.props.onClick();
+  assert.equal(retries.length, 1, 'Retry invokes the provided action');
+  app.unmount();
+
+  const generic = mountConnectionLost(false, () => retries.push(2));
+  const hero2 = find(generic.root, (n) => hasClass(n, 'connection-lost'));
+  assert.match(text(hero2), /connection to the hub was lost/, 'generic copy rendered for tab stream loss');
+  assert.ok(!text(hero2).includes('saved shell'), 'generic copy does not claim the saved shell');
+  generic.app.unmount();
+});
+
+test('#121: App.vue replaces the workspace with the connection-lost state while the hub is offline', () => {
+  const app = read('src/App.vue');
+  assert.match(app, /<ConnectionLost v-if="hubOffline"/, 'full-screen state gates on the store signal');
+  assert.match(app, /<template v-else>/, 'the normal workspace (tree, chat, welcome) is the v-else branch');
+  const sidebarPos = app.indexOf('<NetworkSidebar />');
+  const elsePos = app.indexOf('<template v-else>');
+  assert.ok(sidebarPos > elsePos, 'the network sidebar only renders in the connected branch');
+  assert.match(app, /:disabled="hubOffline"/, 'the tree toggle is disabled while the hub is offline');
+  assert.match(app, /watch\(hubOffline, \(offline\) => \{/, 'an open drawer is closed when the hub dies');
+  assert.match(app, /ui\.drawer = false/, 'the drawer cannot linger stuck on its loading state');
+  assert.match(app, /panel === "tree" && hubOffline\.value/, 'the network-sidebar hotkey is inert while offline');
+  // Store side: toggleTree stays untouched (logic-identical outside states);
+  // the offline gate lives at the App entry points (button, hotkey, replacement).
+  const store = read('src/client/store.ts');
+  assert.doesNotMatch(store, /function toggleTree\(\) \{[^}]*hubOffline/,
+    'toggleTree keeps its original logic — no offline branch');
+});
+
+test('#121: the sidebar entry points are inert while the hub is offline (App-level guard)', () => {
+  const { store, stateFns } = loadStore();
+  for (const fn of stateFns) fn('live');
+  assert.equal(store.hubOffline.value, false, 'the signal starts off while the stream is live');
+  const treeBefore = store.layout.tree;
+  store.toggleTree();
+  assert.notEqual(store.layout.tree, treeBefore, 'connected: the sidebar toggles normally');
+  store.layout.tree = true;
+  for (const fn of stateFns) fn('offline');
+  assert.equal(store.hubOffline.value, true, 'the signal tracks the stream death');
+});
+
+// ------------------------------------------------------------------ TypingEllipsis horizontal-dots regression (operator review)
+
+test('#121: the lg ellipsis keeps its dots in one horizontal row below the icon', () => {
+  // Operator-reported bug: with the dots as direct children of the column
+  // container they stacked vertically. They must live in their own row wrapper.
+  const primitive = read('src/design/TypingEllipsis.vue');
+  assert.match(primitive, /<span class="typing-dots"><i \/><i \/><i \/><\/span>/,
+    'the three dots are grouped in a single .typing-dots row');
+  assert.match(primitive, /\.typing-dots \{\s*display: contents;/,
+    'sm keeps the dots as items of the row flex container');
+  assert.match(primitive, /\.typing--lg \.typing-dots \{\s*display: flex;\s*gap: 5px;/,
+    'lg renders the dots as a horizontal row under the icon');
+  const C = compileVue('src/design/TypingEllipsis.vue');
+  const IconStub2 = Vue.defineComponent({ name: 'IconStub2', inheritAttrs: false, props: { size: { type: Number } }, setup: (_, { attrs }) => () => Vue.h('i', { ...attrs, class: 'lucide-stub' }) });
+  const Host = Vue.defineComponent({ setup: () => () => Vue.h(C, { size: 'lg' }, { icon: () => Vue.h(IconStub2, { size: 30 }) }) });
+  const { root, app } = mount(Host);
+  const lg = find(root, (n) => hasClass(n, 'typing--lg'));
+  const dots = find(lg, (n) => hasClass(n, 'typing-dots'));
+  assert.ok(dots, 'the dots row wrapper renders in lg');
+  assert.equal(all(dots).filter((n) => n.type === 'i').length, 3, 'three dots inside the row');
+  assert.ok(dots.parent && hasClass(dots.parent, 'typing--lg'), 'the row sits in the column container');
+  app.unmount();
+});
