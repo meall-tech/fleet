@@ -110,3 +110,20 @@ test("tree rows: no stray '>' text nodes between action icons, solid icon backgr
   const hoverRule = css.match(/\.tree-row:hover \.acts \.fleet-btn[^{]*\{[^}]*\}/);
   assert.ok(hoverRule && /linear-gradient\(var\(--hover\), var\(--hover\)\) var\(--panel\)/.test(hoverRule[0]), "hover icon tile matches the row hover background exactly");
 });
+
+test('#117: a pruned run kept as a tombstone still owns and nests its worker thread', () => {
+ // After pruning, the run record survives as a bounded tombstone: no input/phases, but the
+ // identity and ownership fields (id, startedAt, childConversationId, status) remain, so the
+ // worker thread stays nested under the run instead of rendering inline.
+ const tombstone = (id: number, startedAt: number, childConversationId?: number) =>
+  ({ id, startedAt, childConversationId, job: 'demo', title: 'Demo job', run: 1, input: {}, startedBy: 'agent', background: true, status: 'completed', phases: [], resumed: 0, updatedAt: startedAt, tombstone: true }) as JobRun;
+ const root = agent(1, 1, undefined, [agent(2, 20, 10), agent(3, 30)]);
+ const rows = sidebarRows([root], new Set(['a1', runKey('a1', 10)]), { a1: [tombstone(10, 10, 2)] });
+ assert.deepEqual(rows.map(r => r.key), ['a1', runKey('a1', 10), 'a2', 'a3']);
+ assert.equal(rows[2].parent, runKey('a1', 10), 'a worker of a tombstoned run nests under the run row');
+ assert.equal(rows[2].depth, 2);
+ // Collapsing the tombstoned run still hides only its own worker subtree.
+ const collapsed = sidebarRows([root], new Set(['a1']), { a1: [tombstone(10, 10, 2)] });
+ assert.deepEqual(collapsed.map(r => r.key), ['a1', runKey('a1', 10), 'a3']);
+ assert.ok(!collapsed.some(r => r.key === 'a2'));
+});

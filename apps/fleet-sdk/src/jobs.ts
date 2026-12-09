@@ -98,6 +98,8 @@ export type JobRun = {
   startedAt: number;
   updatedAt: number;
   endedAt?: number;
+  /** #117: bounded tombstone of a pruned run (no input/phases/steps/result); ownership and timing survive. */
+  tombstone?: boolean;
 };
 
 export type JobRunsDoc = { counts: Record<string, number>; items: Record<string, JobRun> };
