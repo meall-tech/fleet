@@ -221,7 +221,7 @@
 .tree-empty {
   padding: 12px 10px;
 }
-/* #121: waiting-for-first-network-frame state (distinct from the empty hint). */
+/* issue-121: waiting-for-first-network-frame state (distinct from the empty hint). */
 .tree-loading {
   display: flex;
   align-items: center;

@@ -91,7 +91,7 @@ function dismissThemeMenu(e: PointerEvent) {
 const onlineCount = computed(
   () => network.devices.value.filter((d) => d.status === "online").length,
 );
-// #121: the offline banner distinguishes an installed PWA whose saved shell is
+// issue-121: the offline banner distinguishes an installed PWA whose saved shell is
 // showing (server unreachable from the installed app) from generic stream loss.
 const installedPwa = ref(
   typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches,

@@ -81,7 +81,12 @@ test('hardcoded durations and shadows are eliminated from stylesheets', () => {
 
 test('loop animations and stagger delays are token-mapped too', () => {
   assert.match(style, /animation: pulse var\(--duration-pulse\) infinite/);
-  assert.match(style, /animation-delay: var\(--duration-stagger\)/);
+  // Issue #121: the typing ellipsis CSS moved into design/TypingEllipsis.vue;
+  // the same token-mapping assertions apply to the shared primitive.
+  const typingPrimitive = readFileSync(new URL('src/design/TypingEllipsis.vue', fe), 'utf8');
+  assert.match(typingPrimitive, /animation: pulse var\(--duration-pulse-fast\) infinite/);
+  assert.match(typingPrimitive, /animation-delay: var\(--duration-stagger\)/);
+  assert.match(typingPrimitive, /animation-delay: var\(--duration-stagger-2\)/);
   assert.match(network, /animation: dpi-spin var\(--duration-spin\) var\(--ease-loop\) infinite/);
   assert.match(jobs, /animation: pulse var\(--duration-pulse-fast\) infinite/);
 });

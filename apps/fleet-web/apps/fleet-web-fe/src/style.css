@@ -1001,7 +1001,7 @@ svg {
   font-size: 16px;
   letter-spacing: 2.1px;
 }
-/* #121: retryable agent-connecting/waiting state. */
+/* issue-121: retryable agent-connecting/waiting state. */
 .chat-waiting-actions {
   display: flex;
   gap: 10px;
@@ -1402,7 +1402,7 @@ svg {
   color: var(--accent);
   margin-left: auto;
 }
-/* #121: the .typing ellipsis moved into design/TypingEllipsis.vue. */
+/* issue-121: the .typing ellipsis moved into design/TypingEllipsis.vue. */
 .live-tool {
   border: 1px solid var(--line);
   background: var(--elevated);
@@ -2809,7 +2809,7 @@ textarea::placeholder {
   line-height: 1.6;
   margin: 8px 0 14px;
 }
-/* #121: waiting for the device's job definitions. */
+/* issue-121: waiting for the device's job definitions. */
 .task-loading {
   display: flex;
   align-items: center;

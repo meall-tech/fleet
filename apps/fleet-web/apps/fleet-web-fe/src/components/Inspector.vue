@@ -582,7 +582,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
 </template>
 
 <style scoped>
-/* #121: inline animated wait for the session heading. */
+/* issue-121: inline animated wait for the session heading. */
 .inline-wait { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 .inline-wait .typing { gap: 2.5px; padding-block: 6px; }
 .state-mode-tabs { display: flex; gap: .5rem; padding: .35rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
