@@ -102,7 +102,14 @@
   --splash-green-a: #00b56b;
   --splash-green-b: #00e591;
   --splash-ink: #060706;
-  /* Boot overlay motion: mark color cross-fade and whole-overlay fade-out. */
+  /* Splash mark scale (#129): Chrome's installed-PWA splash renders the
+     manifest 512 icon at ~192 CSS px on a ~360 CSS px minimum viewport
+     dimension (~53% of the minimum side). BootOverlay.vue renders its mark
+     at that fixed proportional width (53vmin) so it matches the splash
+     mark 1:1 at any viewport. */
+  /* Boot overlay motion: mark color cross-fade and whole-overlay fade-out.
+     The fade-out duration is mirrored by BOOT_FADE_UNMOUNT_MS in
+     src/design/bootTimings.ts — keep the two in lockstep (#129). */
   --duration-boot-color: 900ms;
   --duration-boot-fade: 420ms;
 
