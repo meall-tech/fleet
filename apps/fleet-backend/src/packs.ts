@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,6 +14,9 @@ import { manifestDiagnostics, readPackArchive, validatePackFiles } from "./pack-
 
 import type { PackComponent } from "../../fleet-sdk/src/packs.js";
 import { ADDON_INFO } from "./addons.js";
+
+/** The installed pi-durable version, so pack compatibility checks read the real dependency (#123). */
+const PI_DURABLE_VERSION = (createRequire(import.meta.url)("@earendil-works/pi-durable/package.json") as { version: string }).version;
 
 const component = (id: string, title: string, description: string): PackComponent => ({ id, title, description });
 
@@ -86,7 +90,7 @@ export class PackRegistry {
     return result;
   }
   private diagnostics(manifest: FleetPackManifest) {
-    return manifestDiagnostics(manifest, { sdk: 1, fleetApi: 1, piDurable: "1.6.0" });
+    return manifestDiagnostics(manifest, { sdk: 1, fleetApi: 1, piDurable: PI_DURABLE_VERSION });
   }
   async open() {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
@@ -264,7 +268,7 @@ export class PackRegistry {
     let files: Map<string, Buffer>, manifest: FleetPackManifest;
     try {
       files = readPackArchive(archive);
-      manifest = validatePackFiles(files, { sdk: 1, fleetApi: 1, piDurable: "1.6.0" });
+      manifest = validatePackFiles(files, { sdk: 1, fleetApi: 1, piDurable: PI_DURABLE_VERSION });
     } catch (error) { throw invalid(error instanceof Error ? error.message : String(error)); }
     const diagnostics = this.diagnostics(manifest);
     if (diagnostics.length) throw invalid(diagnostics.join("; "));

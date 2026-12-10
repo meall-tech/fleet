@@ -4438,8 +4438,11 @@ function awaitWithContext(promise, context) {
   const signal = context.abortSignal;
   if (signal === void 0)
     return promise;
-  if (signal.aborted)
+  if (signal.aborted) {
+    void promise.catch(() => {
+    });
     return Promise.reject(abortError(signal));
+  }
   return new Promise((resolve2, reject2) => {
     const onAbort = () => reject2(abortError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
@@ -4630,6 +4633,21 @@ function defineData(target, key, value) {
   DATA_DESCRIPTOR.value = void 0;
 }
 
+// ../../packs/proactive-ops/node_modules/@earendil-works/pi-durable/dist/ids.js
+function identityProblem(what, value) {
+  if (value === "" && (what === "Request ID" || what === "Document key"))
+    return `${what} must not be empty`;
+  if (!value.isWellFormed() || value.includes("\0")) {
+    return `${what} ${JSON.stringify(value)} contains a lone surrogate or NUL`;
+  }
+  return void 0;
+}
+function checkIdentity(what, value) {
+  const problem = identityProblem(what, value);
+  if (problem !== void 0)
+    throw new TypeError(problem);
+}
+
 // ../../packs/proactive-ops/node_modules/@earendil-works/pi-durable/dist/documents.js
 function defineDoc(definition) {
   validateDefinition(definition);
@@ -4640,6 +4658,7 @@ function defineDocFamily(definition) {
   return { definition };
 }
 function validateDefinition(definition) {
+  checkIdentity("Document kind", definition.kind);
   if (!Number.isSafeInteger(definition.version) || definition.version < 1) {
     throw new TypeError(`Document ${definition.kind} version must be a positive integer`);
   }
@@ -4810,13 +4829,14 @@ function ownedSlice(text, start, end = text.length) {
 
 // ../../packs/proactive-ops/node_modules/@earendil-works/pi-durable/dist/harness/parks.js
 function isPark(returned) {
-  return "sleep" in returned || "wait" in returned;
+  return returned.kind !== void 0;
 }
 var BASE_PARKS = /* @__PURE__ */ Symbol("pi.tool.baseParks");
 var RESULT_FIELDS = ["output", "structuredOutput", "isError", "details", "diagnostics", "usage", "control"];
 function parkError(tool, park2, api) {
-  if ("sleep" in park2 && "wait" in park2)
-    return "a park has either sleep or wait, not both";
+  const kind = park2.kind;
+  if (kind !== "sleep" && kind !== "wait")
+    return `a park's kind is sleep or wait, not ${String(kind)}`;
   const field = RESULT_FIELDS.find((name) => name in park2);
   if (field !== void 0)
     return `a park has no result field, but this one has ${field}`;
@@ -4905,7 +4925,7 @@ function toolExtension(agent, name) {
   let found;
   for (const extension of agent.extensions) {
     const provides = extension.tools?.some((tool) => tool.name === name) === true;
-    const wraps = extension.wraps?.some((wrap) => "tool" in wrap && wrap.tool === name) === true;
+    const wraps = extension.wraps?.some((wrap) => wrap.kind === "tool" && wrap.tool === name) === true;
     if (provides || wraps)
       found = extension.name;
   }
@@ -4914,6 +4934,7 @@ function toolExtension(agent, name) {
 
 // ../../packs/proactive-ops/node_modules/@earendil-works/pi-durable/dist/tasks.js
 function defineTask(definition) {
+  checkIdentity("Task kind", definition.name);
   return { definition };
 }
 
@@ -5552,6 +5573,8 @@ function addUsage(total, usage) {
     total.cacheWrite1h = (total.cacheWrite1h ?? 0) + usage.cacheWrite1h;
   if (usage.reasoning !== void 0)
     total.reasoning = (total.reasoning ?? 0) + usage.reasoning;
+  if (usage.imageOutput !== void 0)
+    total.imageOutput = (total.imageOutput ?? 0) + usage.imageOutput;
   total.cost.input += usage.cost.input;
   total.cost.output += usage.cost.output;
   total.cost.cacheRead += usage.cost.cacheRead;
@@ -5591,8 +5614,8 @@ var ToolTask = defineTask({
         return reject(runtime, task.input, call, void 0, error, context);
       }
       const prepared = prepare(tool, call.arguments);
-      const checked = "error" in prepared ? prepared : validate(tool, call, prepared.args);
-      if ("error" in checked)
+      const checked = prepared.kind === "invalid" ? prepared : validate(tool, call, prepared.args);
+      if (checked.kind === "invalid")
         return reject(runtime, task.input, call, tool, invalid2(checked.error), context);
       let args = checked.args;
       let block;
@@ -5621,7 +5644,7 @@ var ToolTask = defineTask({
       if (sleep !== void 0)
         return parkAtGate(runtime, task.input, call, tool, sleep, context);
       const validated = validate(tool, call, args);
-      if ("error" in validated)
+      if (validated.kind === "invalid")
         return reject(runtime, task.input, call, tool, invalid2(validated.error), context);
       const final = copyJson(validated.args, { omitUndefinedProperties: true });
       await commitIntent(runtime, { phase: "execute", arguments: final, replay: tool.replay ?? "unsafe" }, context);
@@ -5663,15 +5686,15 @@ var ToolTask = defineTask({
       const tool = await resolveTool(runtime, task.input, call.name, context);
       if (replay === "safe" && tool?.replay === "safe") {
         await runtime.commit(async (tx) => {
-          const slot = toolSlot(await tx.doc(LiveDoc, runtime.conversationId), runtime.taskId);
-          if (slot !== void 0) {
+          const found = findSlot(await tx.doc(LiveDoc, runtime.conversationId), runtime.taskId);
+          if (found !== void 0) {
             if (wake === void 0)
-              clearProgress(slot);
+              clearProgress(found.slot);
             else
-              clearOutput(slot);
-            slot.status = "running";
-            if ("parentTaskId" in slot)
-              slot.arguments = args;
+              clearOutput(found.slot);
+            found.slot.status = "running";
+            if (found.kind === "nested")
+              found.slot.arguments = args;
           }
           return void 0;
         }, context);
@@ -5722,11 +5745,11 @@ async function parkAtGate(runtime, input, call, tool, { until, signals }, contex
 }
 async function commitIntent(runtime, intent, context) {
   await runtime.commit(async (tx) => {
-    const slot = toolSlot(await tx.doc(LiveDoc, runtime.conversationId), runtime.taskId);
-    if (slot !== void 0)
-      slot.status = "running";
-    if (slot !== void 0 && "parentTaskId" in slot)
-      slot.arguments = intent.arguments;
+    const found = findSlot(await tx.doc(LiveDoc, runtime.conversationId), runtime.taskId);
+    if (found !== void 0)
+      found.slot.status = "running";
+    if (found?.kind === "nested")
+      found.slot.arguments = intent.arguments;
     return void 0;
   }, context, PROGRESS_COMMIT);
   await runtime.commit(() => ({ status: "running", checkpoint: intent }), context);
@@ -5787,18 +5810,18 @@ async function readCall(runtime, input, context) {
 }
 function prepare(tool, args) {
   if (tool.prepareArguments === void 0)
-    return { args };
+    return { kind: "valid", args };
   try {
-    return { args: tool.prepareArguments(args) };
+    return { kind: "valid", args: tool.prepareArguments(args) };
   } catch (error) {
-    return { error: errorMessage(error) };
+    return { kind: "invalid", error: errorMessage(error) };
   }
 }
 function validate(tool, call, args) {
   try {
-    return { args: validateToolArguments(tool, { ...call, arguments: args }) };
+    return { kind: "valid", args: validateToolArguments(tool, { ...call, arguments: args }) };
   } catch (error) {
-    return { error: errorMessage(error) };
+    return { kind: "invalid", error: errorMessage(error) };
   }
 }
 function invalid2(message) {
@@ -6007,14 +6030,13 @@ async function park(runtime, input, call, tool, args, returned, attempt, context
   const shape = parkError(tool, returned, api);
   if (shape !== void 0)
     return shape;
-  if (returned.wait !== void 0) {
-    for (const id of returned.wait.on) {
+  if (returned.kind === "wait") {
+    for (const id of returned.on) {
       if ((await runtime.getTask(id, context))?.owner !== runtime.taskId)
         return `task ${id} is not owned by the call`;
     }
   }
-  const { sleep, wait } = returned;
-  const checkpoint = (sleep ?? wait).checkpoint;
+  const { checkpoint } = returned;
   const parked = {
     phase: "parked",
     arguments: args,
@@ -6031,10 +6053,10 @@ async function park(runtime, input, call, tool, args, returned, attempt, context
         if (streams && reported.diagnostics.length > 0)
           assignJson(slot, "diagnostics", reported.diagnostics);
         clearOutput(slot);
-        slot.status = sleep !== void 0 ? "sleeping" : "waiting";
+        slot.status = returned.kind === "sleep" ? "sleeping" : "waiting";
       }
-      if (sleep !== void 0) {
-        const { until, signals } = sleep;
+      if (returned.kind === "sleep") {
+        const { until, signals } = returned;
         return {
           status: "sleeping",
           checkpoint: parked,
@@ -6042,7 +6064,7 @@ async function park(runtime, input, call, tool, args, returned, attempt, context
           ...signals === void 0 ? {} : { signals }
         };
       }
-      return { status: "waiting", checkpoint: parked, on: wait.on, policy: wait.policy };
+      return { status: "waiting", checkpoint: parked, on: returned.on, policy: returned.policy };
     }, context);
   } catch (error) {
     if (!runtime.signal.aborted && !closeSignal(runtime).aborted)
@@ -6221,7 +6243,7 @@ async function settle(runtime, input, call, ending, result, context, measured) {
     const conversationId = runtime.conversationId;
     const durationMs = current.startedAt === void 0 ? measured : runtime.now() - current.startedAt;
     const live = await tx.doc(LiveDoc, conversationId);
-    const slot = toolSlot(live, runtime.taskId);
+    const found = findSlot(live, runtime.taskId);
     let settled;
     if (input.kind === "nested") {
       const nested = nestedResult(runtime.taskId, result, durationMs);
@@ -6231,17 +6253,17 @@ async function settle(runtime, input, call, ending, result, context, measured) {
       if (state.taskId !== runtime.taskId)
         throw new Error(`Nested call ${call.id} is not in its caller's index`);
       state.result = nested;
-      if (slot !== void 0 && "parentTaskId" in slot) {
-        finishSlot(slot);
-        slot.summary = summaryOf(nested, result.output ?? []);
+      if (found?.kind === "nested") {
+        finishSlot(found.slot);
+        found.slot.summary = summaryOf(nested, result.output ?? []);
       }
       settled = { kind: "nested" };
     } else {
       const timing = { timestamp: runtime.now(), durationMs };
       const entry = await appendToolResult(tx, conversationId, call, result, timing);
-      if (slot !== void 0 && !("parentTaskId" in slot)) {
-        finishSlot(slot);
-        slot.entry = entry.id;
+      if (found?.kind === "model") {
+        finishSlot(found.slot);
+        found.slot.entry = entry.id;
       }
       const control = result.control === void 0 || ending.status !== "completed" ? {} : { control: copyJson(result.control, { omitUndefinedProperties: true }) };
       settled = { kind: "model", entryId: entry.id, ...control };
@@ -6447,21 +6469,23 @@ function jsonEqual(a, b) {
 // ../../packs/proactive-ops/node_modules/@earendil-works/pi-durable/dist/harness/live.js
 var LiveDoc = defineDoc({
   kind: "pi.live",
-  version: 3,
+  version: 4,
   scope: "conversation",
   history: "latest",
   fork: "initial",
   initial: () => ({}),
   // Version 1 named a compaction's trigger `reason`, in `compactions` and `compactionFailure`. Versions 1 and 2 (as
   // builds before `run.turns` stored it) may lack `run.turns`: a run in flight across the upgrade counts its turns
-  // from 0. Version 2 already names the trigger `trigger`, so renaming leaves it alone.
+  // from 0. Version 2 already names the trigger `trigger`, so renaming leaves it alone. Versions 1 to 3 stored a
+  // retry backoff without its start `from`: a pending one gets `from = at`, a backoff of unknown length shown as due.
   migrate: (value) => {
     const live = value;
-    const { run: run2, compactions, compactionFailure } = live;
+    const { run: run2, generation, compactions, compactionFailure } = live;
     return {
       ...value,
       ...run2 === void 0 ? {} : { run: { ...run2, turns: typeof run2.turns === "number" ? run2.turns : 0 } },
-      ...compactions === void 0 ? {} : { compactions: compactions.map(renameReason) },
+      ...generation === void 0 ? {} : { generation: startRetry(generation) },
+      ...compactions === void 0 ? {} : { compactions: compactions.map((status) => startRetry(renameReason(status))) },
       ...compactionFailure === void 0 ? {} : { compactionFailure: renameReason(compactionFailure) }
     };
   },
@@ -6474,6 +6498,12 @@ var LiveDoc = defineDoc({
 });
 function renameReason(value) {
   return Object.fromEntries(Object.entries(value).map(([key, field]) => [key === "reason" ? "trigger" : key, field]));
+}
+function startRetry(value) {
+  const retry = value.retry;
+  if (retry === void 0)
+    return value;
+  return { ...value, retry: { from: retry.at, ...retry } };
 }
 var PROGRESS_COMMIT = { persistence: { kind: "deferred" } };
 var RUN_TASK_KINDS = /* @__PURE__ */ new Set(["pi.generation"]);
@@ -6491,10 +6521,19 @@ function cutOffCount(task) {
   return restarts === 1 ? "once" : `${restarts} times in a row`;
 }
 function toolSlot(live, taskId) {
+  return live.tools?.find((each) => each.taskId === taskId) ?? nestedSlot(live, taskId);
+}
+function findSlot(live, taskId) {
   const slot = live.tools?.find((each) => each.taskId === taskId);
-  if (slot !== void 0 || live.nestedTools === void 0)
-    return slot;
+  if (slot !== void 0)
+    return { kind: "model", slot };
+  const nested = nestedSlot(live, taskId);
+  return nested === void 0 ? void 0 : { kind: "nested", slot: nested };
+}
+function nestedSlot(live, taskId) {
   const nested = live.nestedTools;
+  if (nested === void 0)
+    return void 0;
   let low = 0;
   let high = nested.length - 1;
   while (low <= high) {
@@ -6539,12 +6578,28 @@ function clearOutput(slot) {
   delete slot.droppedLines;
 }
 
+// ../fleet-sdk/node_modules/@earendil-works/pi-durable/dist/ids.js
+function identityProblem2(what, value) {
+  if (value === "" && (what === "Request ID" || what === "Document key"))
+    return `${what} must not be empty`;
+  if (!value.isWellFormed() || value.includes("\0")) {
+    return `${what} ${JSON.stringify(value)} contains a lone surrogate or NUL`;
+  }
+  return void 0;
+}
+function checkIdentity2(what, value) {
+  const problem = identityProblem2(what, value);
+  if (problem !== void 0)
+    throw new TypeError(problem);
+}
+
 // ../fleet-sdk/node_modules/@earendil-works/pi-durable/dist/documents.js
 function defineDoc2(definition) {
   validateDefinition2(definition);
   return { definition };
 }
 function validateDefinition2(definition) {
+  checkIdentity2("Document kind", definition.kind);
   if (!Number.isSafeInteger(definition.version) || definition.version < 1) {
     throw new TypeError(`Document ${definition.kind} version must be a positive integer`);
   }
@@ -6552,8 +6607,39 @@ function validateDefinition2(definition) {
 
 // ../fleet-sdk/src/jobs.ts
 var JOB_RUNS_DOC = "demo.job-runs";
+var jobRunDone = (run2) => run2.status !== "running" && run2.status !== "waiting";
 
 // ../fleet-sdk/src/node/job-runtime.ts
+var JOB_RUNS_FULL_RUNS = 30;
+var JOB_RUNS_RETENTION = 120;
+function tombstone(run2) {
+  return {
+    id: run2.id,
+    job: run2.job,
+    ...run2.version === void 0 ? {} : { version: run2.version },
+    title: run2.title,
+    run: run2.run,
+    input: {},
+    startedBy: run2.startedBy,
+    background: run2.background,
+    status: run2.status,
+    phases: [],
+    resumed: run2.resumed,
+    ...run2.childConversationId === void 0 ? {} : { childConversationId: run2.childConversationId },
+    ...run2.error === void 0 ? {} : { error: run2.error },
+    startedAt: run2.startedAt,
+    updatedAt: run2.updatedAt,
+    ...run2.endedAt === void 0 ? {} : { endedAt: run2.endedAt },
+    tombstone: true
+  };
+}
+function retainRuns(items) {
+  const all = Object.values(items).sort((a, b) => a.id - b.id);
+  for (const old of all.slice(0, Math.max(0, all.length - JOB_RUNS_FULL_RUNS)))
+    if (jobRunDone(old) && !old.tombstone) items[String(old.id)] = tombstone(old);
+  for (const old of all.filter(jobRunDone).slice(0, Math.max(0, all.length - JOB_RUNS_RETENTION)))
+    delete items[String(old.id)];
+}
 var JobRuns = defineDoc2({ kind: JOB_RUNS_DOC, version: 1, scope: "conversation", history: "latest", fork: "initial", initial: () => ({ counts: {}, items: {} }), checkpointWhen: () => false });
 async function startJobRun(tx, options) {
   const { definition: def, now } = options;
@@ -6584,8 +6670,7 @@ async function startJobRun(tx, options) {
     startedAt: now,
     updatedAt: now
   };
-  const terminal = Object.values(doc.items).filter((run2) => run2.status !== "running" && run2.status !== "waiting").sort((a, b) => a.id - b.id);
-  for (const old of terminal.slice(0, Math.max(0, Object.keys(doc.items).length - 30))) delete doc.items[String(old.id)];
+  retainRuns(doc.items);
   return id;
 }
 
