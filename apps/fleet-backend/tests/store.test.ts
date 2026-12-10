@@ -327,8 +327,9 @@ test("job retention preserves all live runs and evicts terminal records first", 
           def, input: { path: ".", checks: 20, interval_seconds: 60 }, startedBy: "you", now: Date.now(),
         }) as number);
       const doc = await tx.doc(JobRuns, c.id);
-      assert.equal(doc.items[String(completed)], undefined, "terminal run is evicted");
-      assert.equal(Object.keys(doc.items).length, 31, "live runs may exceed the history limit");
+      // #117 retention: terminal runs are tombstoned, not deleted, once total records exceed the full-run window.
+      assert.equal(doc.items[String(completed)]?.tombstone, true, "terminal run beyond the full-run window is a tombstone");
+      assert.equal(Object.keys(doc.items).length, 32, "tombstoned terminal run stays alongside the 31 live runs");
       assert.ok(live.every((id) => doc.items[String(id)]?.status === "running"));
       return live;
     }, ctx);

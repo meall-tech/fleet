@@ -56,9 +56,11 @@ export function validateContributionOwnership(bundles: Iterable<ContributionBund
 /**
  * Earlier Fleet pack runtimes returned `content`; pi-durable 1.6 consumes `output`.
  * Normalize the actual result shape so archived SDK-1 packs keep their model-visible output.
+ * Parks are tagged unions since pi-durable 1.6.1 (`{ kind: "sleep" | "wait" }`); they pass through untouched.
  */
 function adaptToolResult(result: ToolExecutionResult | ToolPark): ToolExecutionResult | ToolPark {
-  if ("sleep" in result || "wait" in result) return result;
+  if ("kind" in result && (result.kind === "sleep" || result.kind === "wait")) return result;
+  if ("sleep" in result || "wait" in result) return result; // legacy untagged parks
   const legacy = result as ToolExecutionResult & { content?: ToolExecutionResult["output"] };
   if (!Object.hasOwn(legacy, "content")) return result;
   const { content, ...metadata } = legacy;
