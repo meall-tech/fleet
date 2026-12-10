@@ -149,7 +149,7 @@
   padding: 0 4px;
 }
 .inspector .panel-rail {
-  background: var(--surface-2);
+  background: var(--panel);
 }
 .inspector-tabs .panel-toggle {
   margin-left: auto;
@@ -181,6 +181,7 @@
   font-size: 14px;
   letter-spacing: 1.6px;
   font-weight: 650;
+  border-bottom: 1px solid var(--line);
 }
 .tree-head span {
   display: inline-flex;
