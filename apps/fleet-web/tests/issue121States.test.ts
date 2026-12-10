@@ -407,23 +407,66 @@ test('#121: a streaming assistant item with no blocks renders the shared ellipsi
   settled.app.unmount();
 });
 
-// ------------------------------------------------------------------ OperatorInputPanel polling wait
+// ------------------------------------------------------------------ OperatorInputPanel internal states stay invisible (operator follow-up)
 
-test('#121: operator-input polling shows the animated loading state, not static text', () => {
+test('#121 operator follow-up: operator-request loading text/ellipsis and list-error popover never render', async () => {
+  storeMocks.set('src/components/OperatorInputPanel.vue', {
+    selected: Vue.ref({ deviceId: 'd1', sessionId: 's1', agentId: 1 }),
+    select: () => {},
+  });
+  // The API fetch hangs (slow/flaky) and a later attempt rejects: neither
+  // transient wait nor transient failure may surface in the chat UI.
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  const C = compileVue('src/components/OperatorInputPanel.vue', {
+    '@lucide/vue': LucideStub,
+    '../client/operator-input': {
+      listOperatorInputs: async () => { await gate; return []; },
+      cancelOperatorInputs: async () => {}, cancelOperatorInput: async () => {}, replyOperatorInput: async () => {},
+    },
+    '../client/input-attention': { inputAttention: Vue.ref({}), useInputAttention: () => {} },
+  });
+  const { root, app } = mount(C, { deviceId: 'd1', sessionId: 's1', supported: true });
+  assert.ok(!find(root, (n) => hasClass(n, 'operator-input-loading')), 'no operator-request loading indicator renders');
+  assert.ok(!text(root).includes('Loading operator requests'), 'no loading copy while the fetch is in flight');
+  release?.();
+  await gate;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(!text(root).includes('Could not load operator requests'), 'no list-error popover after a fetch failure');
+  const erred = compileVue('src/components/OperatorInputPanel.vue', {
+    '../client/operator-input': {
+      listOperatorInputs: async () => { throw new Error('hub unreachable'); },
+      cancelOperatorInput: async () => {}, replyOperatorInput: async () => {},
+    },
+    '../client/input-attention': { inputAttention: Vue.ref({}), useInputAttention: () => {} },
+  });
+  storeMocks.set('src/components/OperatorInputPanel.vue', {
+    selected: Vue.ref({ deviceId: 'd1', sessionId: 's1', agentId: 1 }),
+    select: () => {},
+  });
+  const bad = mount(erred, { deviceId: 'd1', sessionId: 's1', supported: true });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(!text(bad.root).includes('Could not load operator requests'), 'a failed list fetch renders nothing');
+  bad.app.unmount();
+  app.unmount();
+});
+
+test('#121: operator-input request cards still render (only internal states are hidden)', async () => {
   storeMocks.set('src/components/OperatorInputPanel.vue', {
     selected: Vue.ref({ deviceId: 'd1', sessionId: 's1', agentId: 1 }),
     select: () => {},
   });
   const C = compileVue('src/components/OperatorInputPanel.vue', {
     '@lucide/vue': LucideStub,
-    '../client/operator-input': { listOperatorInputs: async () => [], cancelOperatorInput: async () => {}, replyOperatorInput: async () => {} },
+    '../client/operator-input': { listOperatorInputs: async () => [{ id: 'r1', agentId: '1', state: 'pending', title: 'Approve deploy', prompt: 'Proceed?', choices: ['Approve', 'Deny'] }], cancelOperatorInput: async () => {}, replyOperatorInput: async () => {} },
     '../client/input-attention': { inputAttention: Vue.ref({}), useInputAttention: () => {} },
   });
   const { root, app } = mount(C, { deviceId: 'd1', sessionId: 's1', supported: true });
-  const loading = find(root, (n) => hasClass(n, 'operator-input-loading'));
-  assert.ok(loading, 'polling wait renders');
-  assert.match(text(loading), /Loading operator requests…/);
-  assert.ok(all(loading).some((n) => hasClass(n, 'typing')), 'the wait is animated');
+  await new Promise((r) => setTimeout(r, 0));
+  console.error('DBG', JSON.stringify(text(root)));
+  assert.ok(find(root, (n) => hasClass(n, 'operator-input-card')), 'the request card renders once data arrives');
+  assert.match(text(root), /Approve deploy/);
+  assert.ok(!find(root, (n) => hasClass(n, 'operator-input-loading')), 'no internal loading state');
   app.unmount();
 });
 

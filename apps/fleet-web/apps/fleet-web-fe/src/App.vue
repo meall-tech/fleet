@@ -370,9 +370,15 @@ onBeforeUnmount(() => {
         </FleetButton>
       </div>
     </header>
-    <div v-if="ui.error" class="error-banner" role="alert">
-      <Info :size="18" /><span>{{ ui.error }}</span
-      ><FleetButton variant="icon" icon-only class="" aria-label="Dismiss error" @click="ui.error = ''">×</FleetButton>
+    <!-- issue-121 operator follow-up: floating overlay. The zero-height
+         layer keeps the banner in its existing position (directly below the
+         header) but removes it from flow, so content below never shifts when
+         the banner appears or is dismissed. -->
+    <div v-if="ui.error" class="error-banner-layer">
+      <div class="error-banner" role="alert">
+        <Info :size="18" /><span>{{ ui.error }}</span
+        ><FleetButton variant="icon" icon-only class="" aria-label="Dismiss error" @click="ui.error = ''">×</FleetButton>
+      </div>
     </div>
     <main
       class="net-workspace"

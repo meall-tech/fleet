@@ -1926,15 +1926,32 @@ textarea.app-state-json {
 .toast-leave-to {
   opacity: 0;
 }
+/* issue-121 operator follow-up: the banner is a floating overlay. The layer
+   takes no layout space (height: 0), so appearing/dismissing never shifts
+   content below; the banner itself is absolutely positioned in the same
+   place, translucent and blurred, above content, still dismissible. */
+.error-banner-layer {
+  position: relative;
+  height: 0;
+  overflow: visible;
+  z-index: 90;
+}
 .error-banner {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--danger-bg);
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--danger-bg) 82%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--foreground);
   padding: 10px 25px;
   font-size: 16px;
   z-index: 90;
+  box-shadow: var(--shadow-2);
 }
 .error-banner span {
   flex: 1;
