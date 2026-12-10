@@ -9,8 +9,17 @@
 * {
   box-sizing: border-box;
 }
+/* Issue 124: the app shell is a fixed-viewport layout. The document itself must
+   never scroll — only .chat-scroll and internally-scrolling panels may.
+   Modals and overlays keep their own bounded, internal scrolling. */
+html,
+body {
+  height: 100%;
+}
 body {
   margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 button,
 input,
@@ -154,6 +163,7 @@ svg {
   flex-shrink: 0;
 }
 .shell {
+  height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -934,6 +944,7 @@ svg {
 }
 .chat-scroll {
   flex: 1;
+  min-height: 0;
   min-width: 0;
   overflow: auto;
   padding: 32px clamp(24px, 5vw, 88px) 20px;
@@ -2060,11 +2071,15 @@ textarea.app-state-json {
     padding-right: 16px;
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 760px) {
+  /* Issue 124: the shell stays pinned at the mobile breakpoint, mirroring the
+     desktop rule. --app-vh is set from visualViewport by main.ts so the
+     soft keyboard (overlay or page-resize) cannot push the composer out. */
   .shell {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
+    height: var(--app-vh, 100vh);
+    height: var(--app-vh, 100dvh);
+    min-height: 0;
+    overflow: hidden;
   }
   .topbar {
     position: sticky;
@@ -2092,11 +2107,14 @@ textarea.app-state-json {
     display: flex;
     flex-direction: column;
   }
+  /* Issue 124: the stacked inspector must never force the column beyond the
+     viewport; it flexes down to zero and scrolls internally instead. */
   .inspector {
     border-right: 0;
     border-bottom: 1px solid var(--line);
-    max-height: 55vh;
-    min-height: 310px;
+    flex: 0 1 auto;
+    max-height: 38vh;
+    min-height: 0;
   }
   .session-heading {
     padding: 17px 20px 10px;
@@ -2121,9 +2139,12 @@ textarea.app-state-json {
     padding: 17px 20px;
     min-height: 150px;
   }
+  /* Issue 124: fixed pixel/dvh min-heights on .chat-panel made the mobile
+     column taller than the viewport. The flex column fills the shell
+     instead; only .chat-scroll scrolls. */
   .chat-panel {
-    height: 85dvh;
-    min-height: 500px;
+    flex: 1;
+    min-height: 0;
   }
   .chat-header {
     padding: 0 13px;
@@ -2136,7 +2157,9 @@ textarea.app-state-json {
     font-size: 22px;
   }
   .composer-region, .operator-inputs {
+    flex: 0 0 auto;
     padding: 12px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
   .composer-left {
     gap: 3px;
@@ -2151,7 +2174,7 @@ textarea.app-state-json {
     padding: 22px;
   }
   .welcome {
-    min-height: 90dvh;
+    min-height: 100%;
   }
   .welcome-features {
     flex-direction: column;
@@ -2179,7 +2202,7 @@ textarea.app-state-json {
     scroll-behavior: auto !important;
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 760px) {
   .model-section {
     display: block;
     padding: 9px 20px;
@@ -2361,7 +2384,7 @@ button:disabled {
   flex-wrap: wrap;
   justify-content: center;
 }
-@media (min-width: 741px) and (max-width: 1599px) {
+@media (min-width: 761px) and (max-width: 1599px) {
   .workspace {
     grid-template-columns: minmax(410px, 36%) minmax(0, 1fr);
   }
@@ -2378,7 +2401,7 @@ button:disabled {
     padding: 10px 18px;
   }
 }
-@media (max-width: 1100px) and (min-width: 741px) {
+@media (max-width: 1100px) and (min-width: 761px) {
   .brand > .muted,
   .brand-separator,
   .version {
@@ -2394,9 +2417,10 @@ button:disabled {
     max-width: 205px;
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 760px) {
   .inspector {
-    max-height: 60vh;
+    max-height: 38vh;
+    min-height: 0;
   }
   .topbar {
     min-height: 68px;
@@ -2465,9 +2489,8 @@ button:disabled {
   .chat-empty {
     padding: 24px 0;
   }
-  .chat-panel {
-    min-height: 760px;
-  }
+  /* Issue 124: removed the .chat-panel 760px pixel min-height that guaranteed a
+     document-level scrollbar on phones. */
   .modal {
     padding: 20px;
   }
@@ -2550,7 +2573,7 @@ button:disabled {
 .session-panel .model-section {
   padding: 22px 26px;
 }
-@media (max-width: 740px) {
+@media (max-width: 760px) {
   .inspector > .inspector-tabs {
     padding: 0 4px;
   }
@@ -2740,7 +2763,7 @@ textarea::placeholder {
 .conversation-choice.selected .choice-lineage > span:last-child {
   color: var(--accent);
 }
-@media (max-width: 740px) {
+@media (max-width: 760px) {
   .chat-header {
     flex-wrap: wrap;
     padding: 8px 10px;
@@ -2873,7 +2896,7 @@ textarea::placeholder {
 .chat-header-actions .fleet-btn--secondary {
   min-height: 38px;
 }
-@media (max-width: 740px) {
+@media (max-width: 760px) {
   .topbar {
     height: auto;
     flex-wrap: wrap;
