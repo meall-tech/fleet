@@ -259,7 +259,11 @@ function mountBootOverlay(bootRef?: { value: boolean }) {
   (globalThis as any).requestAnimationFrame ??= (cb: (t: number) => void) => cb(0);
   const C = compileVue("src/components/BootOverlay.vue", {
     "../client/store": { bootReady: boot },
-    "../design/appIcon": { appThemeColor: Vue.ref("#101613") },
+    "../design/appIcon": {
+      SPLASH_BACKGROUND: "#101613",
+      appThemeColor: Vue.ref("#101613"),
+      appResolvedLight: Vue.ref(false),
+    },
   });
   const root = node("root");
   const exited: number[] = [];
@@ -315,8 +319,12 @@ test("#121 design round: the boot overlay fades out smoothly once bootReady fire
   const overlay = find(root, (n) => hasClass(n, "boot-overlay"));
   assert.ok(!hasClass(overlay, "fading"), "still solid while booting");
   boot.value = true;
-  await wait();
-  assert.ok(hasClass(overlay, "fading"), "bootReady starts the fade-out");
+  // #129: the fade only starts after the >=1s minimum-visibility beat from
+  // first paint, so the overlay is still solid right after bootReady fires.
+  await wait(5);
+  assert.ok(!hasClass(overlay, "fading"), "the fade waits out the minimum-visibility beat");
+  await wait(1200);
+  assert.ok(hasClass(overlay, "fading"), "bootReady starts the fade-out after the 1s beat");
   await wait(600);
   assert.ok(exited.length, "the overlay reports `exited` so App can unmount it after the fade");
   app.unmount();

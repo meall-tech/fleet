@@ -29,19 +29,30 @@ export const APP_ICON_FILES: Record<ColorTheme, string> = {
 
 const RESOLVED_MODE = "light" as const;
 
+/**
+ * The PWA splash canvas (#129): the manifest's hard-coded
+ * `background_color` (public/manifest.webmanifest), which the installed
+ * splash paints unconditionally — dark even when the resolved theme is
+ * light. The boot overlay opens on this exact color so it is pixel-
+ * continuable from the installed splash. The green-family dark theme
+ * chrome colors below share this one constant; the amber/violet dark
+ * chromes keep their own hues (they are theme chrome, not the splash).
+ */
+export const SPLASH_BACKGROUND = "#101613";
+
 /** Browser-chrome colors per theme, applied to <meta name="theme-color">. */
 export const THEME_COLORS: Record<ColorTheme, Record<ThemeMode, string>> = {
-  blue: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
-  cyan: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
-  teal: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
-  rose: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
-  pink: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
-  orange: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
-  indigo: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
-  slate: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
-  red: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  blue: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
+  cyan: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
+  teal: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
+  rose: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
+  pink: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
+  orange: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
+  indigo: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
+  slate: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
+  red: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
 
-  green: { system: "#f4f7f5", light: "#f4f7f5", dark: "#101613" },
+  green: { system: "#f4f7f5", light: "#f4f7f5", dark: SPLASH_BACKGROUND },
   amber: { system: "#fdf6ec", light: "#fdf6ec", dark: "#171208" },
   violet: { system: "#f7f5fd", light: "#f7f5fd", dark: "#131021" },
 };
@@ -127,3 +138,16 @@ export const appIconUrl = computed(() => appIconPathFor(colorRef.value));
 
 /** Reactive browser-chrome color (exposed for tests / future header uses). */
 export const appThemeColor = computed(() => themeColorFor(colorRef.value, modeRef.value));
+
+/** Whether the theme engine's *resolved* mode is light (system resolves via
+ * prefers-color-scheme, mirroring resolveThemeMode / the metas logic). */
+export function resolvedModeIsLight(mode: ThemeMode, systemPrefersDark: boolean): boolean {
+  return resolveThemeMode(mode, systemPrefersDark) === RESOLVED_MODE;
+}
+
+function systemPrefersDark(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+/** Reactive resolved-mode flag (exposed for the boot overlay's dark-first canvas). */
+export const appResolvedLight = computed(() => resolvedModeIsLight(modeRef.value, systemPrefersDark()));

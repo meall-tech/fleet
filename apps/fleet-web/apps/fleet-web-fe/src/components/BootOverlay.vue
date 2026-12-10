@@ -8,36 +8,71 @@
 // The one deliberate difference from the static splash: after mount the mark's
 // color smoothly cross-fades from the splash gradient green into the running
 // UI's theme accent (var(--accent)), so the handoff from "splash" to "app" is
-// visible without any text. When `bootReady` fires (fresh data, cached
-// fallback, or the offline shell taking over) the whole overlay fades out and
-// then unmounts itself — no abrupt swap.
+// visible without any text.
+//
+// Issue #129 polish:
+// - The overlay ALWAYS opens on the manifest splash canvas (SPLASH_BACKGROUND,
+//   #101613) — the installed splash paints the manifest background_color
+//   regardless of the resolved theme. Under a light resolved theme the canvas
+//   then cross-fades to the theme color on the same --duration-boot-color
+//   beat as the mark's green→accent fade, so the whole screen moves as one.
+// - The overlay stays fully visible for at least ~1s from first paint before
+//   the fade-out starts, even when bootReady fires within the first frame.
+// - The mark's width mirrors the platform splash icon's proportional scale
+//   (see .boot-mark below and the splash scale note in tokens.css).
+//
+// When `bootReady` fires (fresh data, cached fallback, or the offline shell
+// taking over) the whole overlay fades out and then unmounts itself — no
+// abrupt swap.
 //
 // Presentation only — boot(), selection and stream logic are unchanged.
 import { computed, onMounted, ref, watch } from "vue";
-import { appThemeColor } from "../design/appIcon";
+import { SPLASH_BACKGROUND, appResolvedLight, appThemeColor } from "../design/appIcon";
+import { BOOT_FADE_UNMOUNT_MS, MIN_VISIBLE_MS } from "../design/bootTimings";
 import { bootReady } from "../client/store";
 
 const emit = defineEmits<{ exited: [] }>();
 
-/** Same color the PWA splash paints (THEME_COLORS via the boot script/manifest). */
-const splashBackground = computed(() => appThemeColor.value);
+/** Dark-first canvas: opens exactly like the installed PWA splash (#101613).
+ * Only a light resolved theme cross-fades it to the theme color afterwards;
+ * a dark theme stays on the splash canvas with no transition at all. */
+const splashBackground = computed(() =>
+  themeCanvasOpen.value && appResolvedLight.value ? appThemeColor.value : SPLASH_BACKGROUND,
+);
 
-/** Second tick: flip the cross-fade class once the splash-green paint exists. */
+/** First paint / theme-open tick: once the splash-dark paint exists, fade in
+ * the mark's accent and (under a light theme) the light canvas. */
 const accentFading = ref(false);
+/** True after the first post-mount frame — gates the canvas cross-fade. */
+const themeCanvasOpen = ref(false);
+/** Timestamp of the first painted frame (ms, performance.now clock). */
+let firstPaintAt = 0;
 onMounted(() => {
   requestAnimationFrame(() => {
+    firstPaintAt = performance.now();
     accentFading.value = true;
+    themeCanvasOpen.value = true;
   });
 });
 
-/** Fade the whole overlay out after bootReady, then tell App to unmount us. */
+/** Fade the whole overlay out after bootReady — but never sooner than the
+ * minimum-visibility beat from first paint (#129) — then tell App to unmount
+ * us after exactly the fade duration (the token-mirrored unmount delay). */
 const leaving = ref(false);
+function scheduleFadeOut() {
+  if (leaving.value) return;
+  const visibleFor = firstPaintAt ? performance.now() - firstPaintAt : 0;
+  const wait = Math.max(0, MIN_VISIBLE_MS - visibleFor);
+  setTimeout(() => {
+    leaving.value = true;
+    setTimeout(() => emit("exited"), BOOT_FADE_UNMOUNT_MS);
+  }, wait);
+}
 watch(
   bootReady,
   (ready) => {
-    if (!ready || leaving.value) return;
-    leaving.value = true;
-    setTimeout(() => emit("exited"), 480);
+    if (!ready) return;
+    scheduleFadeOut();
   },
   { immediate: true },
 );
@@ -103,7 +138,9 @@ watch(
   display: grid;
   place-items: center;
   opacity: 1;
-  transition: opacity var(--duration-boot-fade) ease;
+  transition:
+    opacity var(--duration-boot-fade) ease,
+    background-color var(--duration-boot-color) ease;
   pointer-events: all;
 }
 .boot-overlay.fading {
@@ -120,8 +157,14 @@ watch(
   white-space: nowrap;
   border: 0;
 }
+/* Splash mark scale (#129): Chrome's installed-PWA splash screen renders the
+   manifest 512 icon at ~192 CSS px on a ~360 CSS px minimum viewport
+   dimension (Chromium's splash icon sizing), i.e. ~53% of the viewport's
+   minimum side. Expressed as one fixed proportional width (53vmin) so the
+   overlay mark matches the splash mark 1:1 at any viewport — the constant is
+   documented next to the --splash-* tokens in src/design/tokens.css. */
 .boot-mark {
-  width: clamp(96px, 18vmin, 176px);
+  width: 53vmin;
   height: auto;
 }
 .mark-accent {
