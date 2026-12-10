@@ -7,16 +7,6 @@ export function offlineBannerText(installedPwa: boolean): string {
     : "Offline — reconnecting to the hub. Runs continue on the device.";
 }
 
-// Issue #121 operator design round: the splash-style boot overlay copy. The
-// very first UI load sits under a full-screen gradient hero (same language as
-// the welcome/connection screens) until the app has loaded something.
-export function bootOverlayCopy(): { title: string; body: string } {
-  return {
-    title: "Loading your fleet…",
-    body: "Fetching devices, sessions and agents.",
-  };
-}
-
 // Issue #121 operator design round: the connectivity popover shown while the
 // workspace renders from cached data because the hub is unreachable. Deliberate
 // calm copy with reconnect status — not a bare error alert.

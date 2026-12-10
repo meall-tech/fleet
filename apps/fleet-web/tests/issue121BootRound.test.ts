@@ -119,11 +119,12 @@ test("#121 design round: the network cache persists and restores the last snapsh
 
 // ---------------------------------------------------------------- boot copy + popover copy
 
-test("#121 design round: the boot overlay and connectivity popover have their own copy", () => {
-  const { bootOverlayCopy, connectivityPopoverCopy } = loadTs("src/pwa/offline-banner.ts");
-  const boot = bootOverlayCopy();
-  assert.match(boot.title, /Loading your fleet/);
-  assert.ok(boot.body.length > 0);
+test("#121 design round: the boot overlay copy is gone; the popover keeps its own copy", () => {
+  // Operator round 2: the boot overlay is the mark only — it has no copy left,
+  // while the connectivity popover keeps its distinct calm copy.
+  const { connectivityPopoverCopy } = loadTs("src/pwa/offline-banner.ts");
+  const overlaySource = read("src/components/BootOverlay.vue");
+  assert.ok(!overlaySource.includes("bootOverlayCopy"), "the overlay no longer renders copy");
   const pop = connectivityPopoverCopy();
   assert.match(pop.title, /Connection lost — reconnecting/);
   assert.match(pop.note, /saved connection/, "the popover names the cached-data fallback");
@@ -165,7 +166,13 @@ function loadStore(hubOverrides: Record<string, unknown> = {}, cacheOverride?: R
     "./stream": { HubStream: function () { return fakeStream; } },
     "./hub": {
       hub: { uiSet: async () => {}, uiGet: async () => undefined, network: async () => ({ devices: [], configFile: "" }), ...hubOverrides },
-      deviceClient: () => ({}),
+      // A real client stub: agentHandle/sessionHandle computeds call
+      // client.agent()/client.session() from the store's selection watcher, so
+      // a bare {} client would throw in the scheduler (latent flake).
+      deviceClient: () => ({
+        agent: () => ({ get: async () => ({}) }),
+        session: () => ({}),
+      }),
       message: (e: unknown) => String(e),
     },
     "../pwa/network-cache": cache,
@@ -245,35 +252,86 @@ test("#121 design round: a live session keeps the cached fallback fresh, and it 
 
 // ---------------------------------------------------------------- BootOverlay component
 
-function mountBootOverlay() {
+// Synchronous on purpose: an `await` here would let the reactivity scheduler
+// flush between mount and the first-paint assertions.
+function mountBootOverlay(bootRef?: { value: boolean }) {
+  const boot = bootRef ?? Vue.ref(false);
+  (globalThis as any).requestAnimationFrame ??= (cb: (t: number) => void) => cb(0);
   const C = compileVue("src/components/BootOverlay.vue", {
-    "@lucide/vue": LucideStub,
-    "../pwa/offline-banner": loadTs("src/pwa/offline-banner.ts"),
-    "../design/appIcon": { appIconUrl: "data:image/png,stub" },
+    "../client/store": { bootReady: boot },
+    "../design/appIcon": { appThemeColor: Vue.ref("#101613") },
   });
-  return mount(C);
+  const root = node("root");
+  const exited: number[] = [];
+  const app = renderer.createApp({
+    setup() {
+      return () => Vue.h(C, { onExited: () => void exited.push(1) });
+    },
+  });
+  app.mount(root);
+  return { root, app, boot, exited };
 }
 
-test("#121 design round: the boot overlay is a splash-style hero with the shared animated ellipsis", () => {
+async function wait(ms = 5) {
+  await new Promise((r) => setTimeout(r, ms));
+}
+
+test("#121 design round: the boot overlay is the splash mark only — no text, buttons or ellipsis", async () => {
   const { root, app } = mountBootOverlay();
-  const hero = find(root, (n) => hasClass(n, "welcome") && hasClass(n, "boot-overlay"));
-  assert.ok(hero, "full-screen overlay reuses the gradient hero language of the welcome screen");
-  assert.match(text(hero), /Loading your fleet/);
-  assert.ok(all(hero).some((n) => hasClass(n, "typing") && hasClass(n, "typing--lg")), "the lg animated ellipsis renders");
-  assert.ok(all(hero).some((n) => hasClass(n, "typing-icon")), "icon-above-ellipsis composition");
-  assert.ok(find(hero, (n) => hasClass(n, "welcome-symbol")), "the brand symbol renders");
-  // No workspace affordances on a loading overlay.
-  assert.ok(!text(hero).includes("fleet-network.yaml"), "no 'not configured' guidance during a wait");
-  assert.ok(!find(hero, (n) => n.type === "button"), "no actions while loading");
+  const overlay = find(root, (n) => hasClass(n, "boot-overlay"));
+  assert.ok(overlay, "full-screen overlay renders");
+  assert.equal(overlay.props.role, "status", "announced politely, not as an alert");
+  // Mark only: no eyebrow, title, paragraph copy, typing dots or actions.
+  assert.ok(!all(overlay).some((n) => hasClass(n, "eyebrow") || hasClass(n, "boot-title") || hasClass(n, "typing")),
+    "no eyebrow, title or ellipsis — the mark is the whole screen");
+  assert.ok(!all(overlay).some((n) => n.type === "button"), "no actions while loading");
+  const marks = all(overlay).filter((n) => hasClass(n, "boot-mark"));
+  assert.equal(marks.length, 1, "exactly one fleet mark");
+  assert.equal(marks[0].props.viewBox, "0 0 64 64", "the PWA splash mark geometry");
+  // The splash-green layer keeps the real icon colors, and the accent layer
+  // starts hidden so first paint matches the installed splash 1:1.
+  assert.ok(all(marks[0]).some((n) => hasClass(n, "mark-green")), "the splash-green mark renders in color");
+  const accent = all(marks[0]).find((n) => hasClass(n, "mark-accent"));
+  assert.ok(accent, "a themed accent layer exists for the color fade");
+  assert.ok(!hasClass(accent, "visible"), "first paint is the splash green, not the theme accent");
+  // The background matches the PWA splash (theme-aware, e.g. dark #101613).
+  assert.ok(/background/.test(JSON.stringify(overlay.props.style ?? overlay.props["style"] ?? {})),
+    "the overlay paints its own splash background color");
+  // Minimal but correct a11y: a visually hidden status label.
+  const label = all(overlay).find((n) => hasClass(n, "boot-overlay-label"));
+  assert.ok(label && text(label).length > 0, "the visually-hidden status label exists");
+  // After the first frame the accent layer fades in over the green mark.
+  await wait();
+  const accentAfter = all(marks[0]).find((n) => hasClass(n, "mark-accent"));
+  assert.ok(hasClass(accentAfter, "visible"), "the mark color-fades from splash green into the theme accent");
+  // Not-yet-configured guidance must not leak into a loading screen.
+  assert.ok(!all(overlay).some((n) => String(n.type).includes("img")), "no remote icon asset: the mark is inline SVG");
   app.unmount();
 });
 
-test("#121 design round: App.vue gates the boot overlay on the store signal", () => {
+test("#121 design round: the boot overlay fades out smoothly once bootReady fires", async () => {
+  const boot = Vue.ref(false);
+  const { root, app, exited } = mountBootOverlay(boot);
+  const overlay = find(root, (n) => hasClass(n, "boot-overlay"));
+  assert.ok(!hasClass(overlay, "fading"), "still solid while booting");
+  boot.value = true;
+  await wait();
+  assert.ok(hasClass(overlay, "fading"), "bootReady starts the fade-out");
+  await wait(600);
+  assert.ok(exited.length, "the overlay reports `exited` so App can unmount it after the fade");
+  app.unmount();
+});
+
+test("#121 design round: App.vue gates the boot overlay on the store signal with a fade-out handoff", () => {
   const app = read("src/App.vue");
-  assert.match(app, /<BootOverlay v-if="!bootReady"/, "the overlay covers the first load until bootReady");
+  assert.match(app, /<BootOverlay v-if="bootOverlayVisible" @exited="bootOverlayVisible = false" \/>/,
+    "the overlay covers the first load and unmounts only after its fade-out");
+  assert.match(app, /const bootOverlayVisible = ref\(true\)/);
   assert.match(app, /import BootOverlay from "\.\/components\/BootOverlay\.vue"/);
   const overlay = read("src/components/BootOverlay.vue");
   assert.match(overlay, /role="status"/, "announced politely, not as an alert");
+  assert.match(overlay, /boot-fleet-node/, "the mark reuses the splash gradient geometry");
+  assert.match(overlay, /transition: opacity/, "fade-out is a CSS opacity transition");
   const store = read("src/client/store.ts");
   assert.match(store, /firstContentLoaded\.value = true/, "boot success marks the first fresh load");
   assert.match(store, /bootReady = computed\(\(\) => firstContentLoaded\.value \|\| hubOffline\.value\)/,

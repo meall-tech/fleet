@@ -82,6 +82,9 @@ const themeColor = ref<ColorTheme>(getColorTheme());
 // #70 item 1: per-theme app icon, reactive to the color theme.
 ensureIconReactivity();
 const brandIcon = appIconUrl;
+// Splash-style boot overlay: stays mounted through its own fade-out, then the
+// component reports `exited` and the UI behind it is already live (issue 121).
+const bootOverlayVisible = ref(true);
 const themeMenu = ref(false);
 function pickThemeMode(next: ThemeMode) {
   setThemeMode(next);
@@ -500,6 +503,6 @@ onBeforeUnmount(() => {
     <!-- Issue 121 operator design round: the splash-style boot overlay covers
          the very first UI load — until fresh data arrived, cached data is being
          shown, or the offline shell takes over (nothing at all is available). -->
-    <BootOverlay v-if="!bootReady" />
+    <BootOverlay v-if="bootOverlayVisible" @exited="bootOverlayVisible = false" />
   </div>
 </template>

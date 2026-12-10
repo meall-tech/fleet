@@ -96,6 +96,16 @@
   --shadow-drawer-left: -20px 0 60px rgb(var(--scrim-rgb) / 0.53);
   --shadow-drawer-right: 20px 0 60px rgb(var(--scrim-rgb) / 0.53);
 
+  /* Splash palette (issue 121): the exact colors of the PWA splash, mirrored
+     from public/icons/fleet-network.svg so the boot overlay mark is visually
+     identical to the installed app's splash mark before its color fade. */
+  --splash-green-a: #00b56b;
+  --splash-green-b: #00e591;
+  --splash-ink: #060706;
+  /* Boot overlay motion: mark color cross-fade and whole-overlay fade-out. */
+  --duration-boot-color: 900ms;
+  --duration-boot-fade: 420ms;
+
   /* Density primitives (#67): control heights and spacing rhythm. Sizes keep
      the #65 visual rhythm (see docs/design-system-analysis.md); tokens make
      the rhythm explicit and adjustable per surface. */
