@@ -20,6 +20,14 @@ export const HEARTBEAT_MS = 12_000;
 // CONNECTING forever without firing onerror), so the stream is recreated and
 // re-subscribed from the hub's snapshots.
 export const RESYNC_STALE_MS = 15_000;
+// issue-121 follow-up: an unreachable hub does NOT move EventSource to CLOSED —
+// it keeps retrying from CONNECTING and fires error events forever, so the
+// plain `readyState === CLOSED` gate never fires and the UI stuck on
+// "connecting". Instead: while not live, if no frame arrives within this
+// window after the latest error/start, model the hub as offline. 8 s matches
+// the SW navigation timeout; a normal hub restart delivers hello well inside
+// it, so it cannot false-positive.
+export const UNREACHABLE_OFFLINE_MS = 8_000;
 
 export class HubStream {
   state: StreamState = "connecting";
@@ -45,6 +53,13 @@ export class HubStream {
   private timer?: ReturnType<typeof setTimeout>;
   private heartbeat?: ReturnType<typeof setInterval>;
   private lastFrameAt = 0;
+  /** issue-121 follow-up: fires when no frame arrived within
+   * UNREACHABLE_OFFLINE_MS of the last error/start while not live. */
+  private unreachableTimer?: ReturnType<typeof setTimeout>;
+  /** issue-121 follow-up: true while 'offline' was set by the bounded
+   * unreachable gate (as opposed to a CLOSED event). While set, repeated
+   * CONNECTING error events must not downgrade back to 'connecting'. */
+  private offlineByGate = false;
   private flushing = Promise.resolve();
 
   /** #103: injectable transport for non-browser tests. `fetch` replaces the
@@ -64,11 +79,25 @@ export class HubStream {
     this.lastFrameAt = Date.now();
     this.source = new EventSource("/api/stream");
     this.source.onmessage = (e) => this.receive(JSON.parse(e.data) as MuxFrame);
+    // issue-121 follow-up: a start with no error events AND no frames (a hung
+    // connection attempt) must also be bounded, not just the error path.
+    this.armUnreachableCheck();
     // EventSource reconnects on its own; the next hello re-sends the subscriptions.
     this.source.onerror = () => {
       this.streamId = "";
-      this.setState(this.source?.readyState === EventSource.CLOSED ? "offline" : "connecting");
+      // issue-121 follow-up: do not downgrade a detected outage — an unreachable
+      // server keeps firing errors from CONNECTING forever, and resetting to
+      // 'connecting' here would oscillate offline↔connecting every window.
+      if (this.source?.readyState === EventSource.CLOSED) {
+        this.offlineByGate = false;
+        this.setState("offline");
+      } else if (!this.offlineByGate) this.setState("connecting");
       if (this.source?.readyState === EventSource.CLOSED) setTimeout(() => this.start(), 2000);
+      // issue-121 follow-up: an unreachable server keeps readyState CONNECTING
+      // and retries indefinitely, so no CLOSED transition ever comes. Arm the
+      // bounded no-frame check: if hello does not arrive in time, we go
+      // offline. The next hello (setState('live')) restores the normal flow.
+      this.armUnreachableCheck();
     };
     this.startHeartbeat();
     // #101: resolve the install id for the first/re-connected reports too;
@@ -78,8 +107,25 @@ export class HubStream {
 
   stop() {
     clearTimeout(this.timer);
+    clearTimeout(this.unreachableTimer);
     this.clearHeartbeat();
     this.source?.close();
+  }
+
+  /** issue-121 follow-up: while the stream is not live, a bounded window
+   * without any frame after the latest (re)start/error means the server is
+   * unreachable — EventSource stays CONNECTING forever in that case, so this
+   * is the only signal available. Any received frame disarms the check; a
+   * hello 'stream' frame additionally moves the state to live, restoring the
+   * normal flow. The CLOSED reconnect path is unchanged and compatible. */
+  private armUnreachableCheck() {
+    clearTimeout(this.unreachableTimer);
+    this.unreachableTimer = setTimeout(() => {
+      this.unreachableTimer = undefined;
+      if (this.state !== "connecting") return;
+      this.offlineByGate = true;
+      this.setState("offline");
+    }, UNREACHABLE_OFFLINE_MS);
   }
 
   /** Point a slot at a subscription key (or clear it). A changed key always gets a fresh snapshot. */
@@ -90,6 +136,16 @@ export class HubStream {
       this.fresh.add(key);
     } else this.slots.delete(slot);
     this.schedule();
+  }
+
+  /** #121: force a fresh snapshot for a slot even when its key is unchanged.
+   * Used by the chat's Retry affordance to reconnect the agent handle: the
+   * flush() reopen path drops and re-adds the key, so the hub replays it. */
+  resubscribe(slot: Slot) {
+    const key = this.slots.get(slot);
+    if (!key) return;
+    this.fresh.add(key);
+    this.schedule(0);
   }
 
   route(slot: Slot, fn: (frame: Frame) => void) {
@@ -171,9 +227,13 @@ export class HubStream {
   private receive(m: MuxFrame) {
     const frame = m.frame;
     this.lastFrameAt = Date.now();
+    // issue-121 follow-up: a frame proves the hub is reachable — disarm the
+    // unreachable check started by the last error/reconnect.
+    clearTimeout(this.unreachableTimer);
     if (frame.type === "stream") {
       this.streamId = frame.streamId;
       this.applied = [];
+      this.offlineByGate = false;
       this.setState("live");
       this.schedule(0);
       return;

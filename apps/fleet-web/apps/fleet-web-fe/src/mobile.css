@@ -173,7 +173,8 @@ small {font-size:12px}
 .thinking div {font-size:12px;margin-top:6px;}
 .message-error {font-size:12px;padding-block:5px 5px;margin-top:5px}
 .streaming {letter-spacing:0;font-size:12px;margin-left:auto}
-.typing {gap:2.5px;padding-block:6px 6px}
+/* issue-121: the .typing mobile density moved into design/TypingEllipsis.vue
+   (scoped, deterministic cascade) — do not re-add it here. */
 .live-tool {padding-block:5.5px 5.5px;margin:5px 0}
 .live-tool > div {gap:4px;font-size:12px}
 .live-tool > div > span {margin-left:auto;font-size:12px}

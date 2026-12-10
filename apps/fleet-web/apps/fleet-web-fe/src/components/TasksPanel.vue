@@ -15,6 +15,7 @@ import { message } from "../client/hub";
 import { devicePacks } from "../client/packRuntime";
 import { agentHandle, detail, device, sessionHandle, tasks } from "../client/store";
 import { decide, jobDef, jobDefs, jobRuns, openAgent, pending, revealRun, startJob } from "../client/jobs";
+import TypingEllipsis from "../design/TypingEllipsis.vue";
 
 const packEnabled = (id?: string) => {
   if (!id) return true;
@@ -28,6 +29,9 @@ const packEnabled = (id?: string) => {
 const hasDurableJobsUi = computed(() =>
   device.value?.info?.capabilities.includes("jobs") === true || jobDefs.value.length > 0,
 );
+// issue-121: the device is selected but its info (with the job definitions) has not
+// arrived yet — a wait, not an empty catalog.
+const jobsPending = computed(() => !!device.value && !device.value.info);
 const error = ref("");
 const recent = ref<TaskOutcome[]>([]);
 const inspection = ref<unknown>();
@@ -76,14 +80,18 @@ const outcomes = computed(() =>
     </div>
     <p v-if="error" class="message-error" role="alert">{{ error }}</p>
 
-    <section v-if="hasDurableJobsUi" class="task-section" aria-label="Durable jobs">
+    <section v-if="hasDurableJobsUi || jobsPending" class="task-section" aria-label="Durable jobs">
       <h3><Repeat :size="18" />Durable jobs</h3>
       <p class="hint">
         Repeatable workflows with named phases. Every run follows the same phases and saves a checkpoint after each one.
         Start one here, or ask your agent: it finds these with <code>list_durable_jobs</code>, starts them with
         <code>run_durable_job</code> and checks them with <code>check_durable_job</code>. Runs play out live in the chat.
       </p>
-      <p v-if="!jobDefs.length" class="task-empty">This device has no durable jobs. Deploy the latest backend to it.</p>
+      <div v-if="!jobDefs.length && jobsPending" class="task-loading" role="status">
+        Loading durable jobs…
+        <TypingEllipsis />
+      </div>
+      <p v-else-if="!jobDefs.length" class="task-empty">This device has no durable jobs. Deploy the latest backend to it.</p>
       <article v-for="def in jobDefs" :key="def.id" class="job-def" :data-job="def.id">
         <div class="job-def-head">
           <Workflow :size="18" />
