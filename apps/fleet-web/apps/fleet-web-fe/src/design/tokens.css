@@ -146,7 +146,7 @@
   --primary: #00d87f;
   --accent: var(--primary);
   --accent-hover: #2fbd86;
-  --on-accent: #07130d;
+  --on-accent: #f5f7f5;
   --logo-tile: #ffffff;
 
   --success-dot: #57c785;
@@ -288,7 +288,7 @@
   --primary: #fbbf24;
   --accent: var(--primary);
   --accent-hover: #fcd34d;
-  --on-accent: #201604;
+  --on-accent: #f5f7f5;
   --glow-green-rgb: 58 44 18;
 }
 :root[data-theme="amber"][data-theme-mode="light"] {
@@ -304,7 +304,7 @@
   --primary: #a78bfa;
   --accent: var(--primary);
   --accent-hover: #c4b5fd;
-  --on-accent: #1b1033;
+  --on-accent: #f5f7f5;
   --glow-green-rgb: 36 27 61;
 }
 :root[data-theme="violet"][data-theme-mode="light"] {
