@@ -55,6 +55,34 @@ Deploying this definition writes the core environment and service. Editing the f
 | `token_env` | URL device token environment-variable name |
 | `docker_bind`, `desktop_port` | Docker host publication address/desktop port |
 | `vm`, `create` | exe.dev VM name and creation CPU/memory/disk settings |
+| `icon` | Optional machine icon descriptor rendered in the Web UI; see below |
+
+### Machine icon descriptors
+
+Every machine can carry an `icon` descriptor in `fleet-network.yaml`, chosen when attaching or provisioning a device from the Web UI, or changed later from the management dialog's “Change a device's icon” form. The descriptor is one lucide icon name (the same set the Web UI uses) plus two special marks:
+
+| Descriptor | Suits |
+|---|---|
+| `laptop` | The machine you work on directly (the default for `local` devices) |
+| `server` | A headless rack or VPS box (the default heuristic for remote devices) |
+| `apple` | Apple Mac or macOS machines |
+| `exe` | exe.dev virtual machines |
+| `container` | Docker or other container sandboxes |
+| `monitor` | Workstations with a display |
+| `smartphone` | Mobile devices |
+| `tablet` | Tablet devices |
+| `database` | Machines that mostly run data stores |
+| `router` | Routers, gateways and edge boxes |
+| `hard-drive` | NAS or dedicated storage boxes |
+| `cpu` | GPU or high-compute workers |
+| `globe` | Public internet-facing endpoints |
+| `box` | Generic or miscellaneous machines |
+| `terminal` | CLI-first build or tooling boxes |
+| `cloud` | Cloud-hosted instances |
+| `network` | Groups or clusters of machines |
+| `bot` | Self-running automation devices |
+
+A device with no icon, or with an unrecognized (legacy) value, renders with the existing kind/platform heuristic; unknown values never break rendering. The catalog lives in `apps/fleet-sdk/src/icons.ts` and is validated at the management endpoints, so Web and future clients agree on the accepted set.
 
 `FLEET_TOKEN`, device name, listener host/port, and start directories have dedicated fields; do not duplicate them in `env`. Literal environment values must be single-line strings, numbers, or booleans. A name cannot appear in both `env` and `env_keys`.
 

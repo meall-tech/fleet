@@ -553,6 +553,8 @@ export interface NetworkDevice {
   kind: DeviceKind;
   url: string;
   source: "config" | "ui";
+  /** Machine icon descriptor (see src/icons.ts); null/absent means heuristic rendering. */
+  icon?: string | null;
   hasToken: boolean;
   status: DeviceStatus;
   error?: string;

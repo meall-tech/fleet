@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FleetButton from "../design/Button.vue";
+import IconChooser from "../design/IconChooser.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore, Link2, Bookmark, Container, HardDriveDownload, Monitor } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
@@ -110,6 +111,7 @@ function trapManagementFocus(event: KeyboardEvent) {
   }
 }
 const attachUrlValue = ref("");
+const attachUrlIcon = ref("");
 const attaching = ref(false);
 const unencryptedRemoteUrl = computed(() => {
   try {
@@ -131,11 +133,13 @@ async function attachUrl(event: SubmitEvent) {
   const id = String(fields.get("id"));
   const url = String(fields.get("url"));
   const token = String(fields.get("token"));
+  const icon = attachUrlIcon.value;
   form.reset();
   attachUrlValue.value = "";
+  attachUrlIcon.value = "";
   attaching.value = true;
   try {
-    if (await attempt(() => hub.attachUrl(id, url, token, operatorKey.value))) {
+    if (await attempt(() => hub.attachUrl(id, url, token, operatorKey.value, icon))) {
       closeManagement();
       notify(`Attached ${id}.`);
     }
@@ -160,16 +164,19 @@ async function detach(event: SubmitEvent) {
 }
 
 const attachingDocker = ref(false);
+const attachDockerIcon = ref("");
 async function attachDocker(event: SubmitEvent) {
   const form = event.currentTarget as HTMLFormElement;
   const fields = new FormData(form);
   const id = String(fields.get("id"));
   const port = Number(fields.get("port"));
   const desktopPort = Number(fields.get("desktopPort"));
+  const icon = attachDockerIcon.value;
   form.reset();
+  attachDockerIcon.value = "";
   attachingDocker.value = true;
   try {
-    if (await attempt(() => hub.attachDocker(id, port, desktopPort, operatorKey.value)))
+    if (await attempt(() => hub.attachDocker(id, port, desktopPort, operatorKey.value, icon)))
       notify(`Attached ${id}.`);
   } finally {
     attachingDocker.value = false;
@@ -180,6 +187,26 @@ const changingPower = ref(false);
 const dockerDevices = computed(() =>
   network.devices.value.filter((device) => device.kind === "docker"),
 );
+
+// Per-device metadata editing (issue 127): a minimal icon setter for any attached
+// machine, via POST /network/management/device-icon.
+const iconEditId = ref("");
+const iconEditValue = ref("");
+const savingIcon = ref(false);
+watch(iconEditId, () => {
+  iconEditValue.value = network.devices.value.find((d) => d.id === iconEditId.value)?.icon ?? "";
+});
+async function saveDeviceIcon() {
+  const id = iconEditId.value;
+  if (!id || !network.devices.value.some((device) => device.id === id)) return;
+  savingIcon.value = true;
+  try {
+    const result = await attempt(() => hub.setDeviceIcon(id, iconEditValue.value, operatorKey.value));
+    if (result) notify(`Icon saved for ${id}.`);
+  } finally {
+    savingIcon.value = false;
+  }
+}
 async function dockerPower(event: SubmitEvent) {
   const form = event.currentTarget as HTMLFormElement;
   const fields = new FormData(form, event.submitter);
@@ -244,6 +271,7 @@ async function followProvision(operation: string, key: string, initial?: Provisi
     polling.value = false;
   }
 }
+const provisionIcon = ref("");
 async function provision(event: SubmitEvent) {
   const form = event.currentTarget as HTMLFormElement;
   const fields = new FormData(form);
@@ -253,6 +281,7 @@ async function provision(event: SubmitEvent) {
     operation,
     kind,
     id: String(fields.get("id")),
+    ...(provisionIcon.value ? { icon: provisionIcon.value } : {}),
     ...(fields.get("port") ? { port: Number(fields.get("port")) } : {}),
     ...(kind === "docker" && fields.get("desktopPort")
       ? { desktopPort: Number(fields.get("desktopPort")) }
@@ -260,6 +289,7 @@ async function provision(event: SubmitEvent) {
   };
   form.reset();
   provisionKind.value = "docker";
+  provisionIcon.value = "";
   lastProvision.value = operation;
   localStorage.setItem("fleet.last-provision", operation);
   polling.value = true;
@@ -639,6 +669,10 @@ function keydown(e: KeyboardEvent) {
                     only a trusted encrypted network or tunnel, such as Tailscale.
                   </p>
                   <label>Fleet token <input name="token" type="password" required /></label>
+                  <div class="management-field">
+                    <span class="management-field-label">Icon</span>
+                    <IconChooser v-model="attachUrlIcon" :disabled="attaching" />
+                  </div>
                   <FleetButton variant="primary" size="sm" class="" type="submit">
                     {{ attaching ? "Verifying…" : "Connect endpoint" }}
                   </FleetButton>
@@ -668,6 +702,39 @@ function keydown(e: KeyboardEvent) {
                   <FleetButton variant="secondary" class="" type="submit">Detach…</FleetButton>
                 </fieldset>
               </form>
+              <form
+                v-if="network.devices.value.length"
+                autocomplete="off"
+                class="management-icon-form"
+                @submit.prevent="saveDeviceIcon"
+              >
+                <h4>Change a device's icon</h4>
+                <label
+                  >Device
+                  <select v-model="iconEditId" required>
+                    <option value="" disabled>Select a device…</option>
+                    <option
+                      v-for="device in network.devices.value"
+                      :key="device.id"
+                      :value="device.id"
+                    >
+                      {{ device.id }}
+                    </option>
+                  </select>
+                </label>
+                <div v-if="iconEditId" class="management-field">
+                  <span class="management-field-label">Icon</span>
+                  <IconChooser v-model="iconEditValue" :disabled="savingIcon" />
+                </div>
+                <FleetButton
+                  variant="secondary"
+                  class=""
+                  type="submit"
+                  :disabled="!iconEditId || savingIcon"
+                >
+                  {{ savingIcon ? "Saving…" : "Save icon" }}
+                </FleetButton>
+              </form>
             </section>
             <section v-show="managementSection === 'docker'" class="management-card">
               <h3>Local Docker cores</h3>
@@ -684,6 +751,10 @@ function keydown(e: KeyboardEvent) {
                     >Desktop port
                     <input name="desktopPort" type="number" min="1" max="65535" required
                   /></label>
+                  <div class="management-field">
+                    <span class="management-field-label">Icon</span>
+                    <IconChooser v-model="attachDockerIcon" :disabled="attachingDocker" />
+                  </div>
                   <FleetButton variant="primary" size="sm" class="" type="submit">
                     {{ attachingDocker ? "Verifying…" : "Attach Docker core" }}
                   </FleetButton>
@@ -751,6 +822,10 @@ function keydown(e: KeyboardEvent) {
                     Leave ports blank for automatic selection at provisioning time. Enter a port
                     only to override it.
                   </p>
+                  <div class="management-field">
+                    <span class="management-field-label">Icon</span>
+                    <IconChooser v-model="provisionIcon" :disabled="polling" />
+                  </div>
                   <FleetButton variant="primary" size="sm" class="" type="submit">
                     {{ polling ? "Provisioning…" : "Provision device" }}
                   </FleetButton>
@@ -1004,6 +1079,24 @@ function keydown(e: KeyboardEvent) {
 .management-card .fleet-btn--primary,
 .management-card .fleet-btn--secondary {
   justify-self: start;
+}
+.management-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.management-field-label {
+  color: var(--muted);
+  font-size: 13px;
+}
+.management-icon-form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.management-icon-form h4 {
+  margin: 0;
+  font-size: 13px;
 }
 .management-actions,
 .management-password {
