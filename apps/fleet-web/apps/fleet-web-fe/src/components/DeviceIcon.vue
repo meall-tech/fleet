@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { Laptop, Server } from "@lucide/vue";
 import type { NetworkDevice } from "@sdk/api";
-import { deviceIconLabel } from "@sdk/icons";
+import { deviceIconLabel, isDeviceIcon } from "@sdk/icons";
 import { deviceIconComponent } from "../design/deviceIcons";
 
 // Machine icon rendering (issue 127): the stored descriptor wins, the historical
@@ -15,8 +15,12 @@ const props = withDefaults(
   { size: 16 },
 );
 const stored = computed(() => (props.icon !== undefined ? props.icon : props.device?.icon));
+// Any catalog descriptor counts, including the inline-SVG marks `exe` and
+// `apple`: DeviceIcon renders those with its own paths whenever `kind` equals
+// the descriptor, so a stored mark must win even when it does not match the
+// device's kind/platform heuristic.
 const descriptor = computed(() =>
-  stored.value && deviceIconComponent(stored.value) ? stored.value : null,
+  stored.value && isDeviceIcon(stored.value) ? stored.value : null,
 );
 const kind = computed(() => {
   if (descriptor.value) return descriptor.value;

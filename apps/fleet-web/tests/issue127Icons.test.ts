@@ -24,7 +24,17 @@ import { mountManagement, operatorAuthorization } from "../apps/fleet-web-hub/sr
 
 /* ------------------------------------------------ mounted harness (no DOM) */
 let focusedHost: any = null;
-function node(type = "", text = ""): any { return Vue.markRaw({ type, text, children: [], props: {}, style: {}, parent: null, focus() { focusedHost = this; } }); }
+function node(type = "", text = ""): any {
+  return Vue.markRaw({
+    type, text, children: [], props: {}, style: {}, parent: null,
+    focus() { focusedHost = this; },
+    // Scoped lookup so focus navigation can be tested against the chooser's own subtree.
+    querySelector(sel: string) {
+      const m = sel.match(/\[data-icon-option="([^"]+)"\]/);
+      return m ? (all(this).find((n: any) => n.props?.["data-icon-option"] === m[1]) ?? null) : null;
+    },
+  });
+}
 const renderer = Vue.createRenderer<any, any>({
  createElement: node, createText: (t: string) => node("#text", t), createComment: (t: string) => node("#comment", t),
  setText: (n: any, t: string) => { n.text = t; }, setElementText: (n: any, t: string) => { n.text = t; n.children = []; },
@@ -98,6 +108,13 @@ test("DeviceIcon: stored descriptor wins, heuristics are the fallback, unknown n
     iconLabelOf(mount(DeviceIcon, { device: device({ icon: null, url: "https://box.exe.xyz" }) }).root),
     "exe.dev VM",
   );
+  // a stored inline-SVG mark wins even when it does not match kind/platform
+  assert.equal(iconLabelOf(mount(DeviceIcon, { device: device({ icon: "apple" }) }).root), "Mac");
+  assert.equal(iconLabelOf(mount(DeviceIcon, { device: device({ icon: "exe" }) }).root), "exe.dev");
+  assert.equal(
+    iconLabelOf(mount(DeviceIcon, { device: device({ icon: "apple", info: { platform: "linux" } }) as never }).root),
+    "Mac",
+  );
   // unknown/legacy descriptor falls back without throwing
   assert.equal(iconLabelOf(mount(DeviceIcon, { device: device({ icon: "legacy-mark" }) }).root), "Server");
   assert.equal(iconLabelOf(mount(DeviceIcon, { device: device({}) }).root), "Server");
@@ -148,6 +165,32 @@ test("IconChooser: choosing an option emits its descriptor; automatic emits empt
   const database = radios.find((n: any) => String(n.props["aria-label"]).startsWith("Database"));
   database.props.onClick?.();
   assert.deepEqual(updates, ["", "database"]);
+});
+
+test("IconChooser: keyboard navigation focuses inside this chooser instance only", () => {
+  const { default: IconChooser } = loadModule("src/design/IconChooser.vue");
+  const g = globalThis as any;
+  const prevRaf = g.requestAnimationFrame;
+  const prevDoc = g.document;
+  g.requestAnimationFrame = (cb: () => void) => { cb(); return 0; };
+  g.document = {};
+  // Multiple choosers stay mounted side by side, as in the management dialog.
+  const a = mount(IconChooser, { modelValue: "" });
+  const b = mount(IconChooser, { modelValue: "" });
+  assert.notEqual(a.root, b.root);
+  const groupA = find(a.root, (n: any) => n.props?.role === "radiogroup");
+  groupA.props.onKeydown?.({ key: "ArrowRight", preventDefault() {} });
+  // The focus target is resolved within chooser A's own subtree, never chooser B's.
+  assert.ok(focusedHost, "a focus target was focused");
+  assert.ok(all(a.root).includes(focusedHost), "focused node belongs to chooser A");
+  assert.ok(!all(b.root).includes(focusedHost), "focused node must not be chooser B's option");
+  focusedHost = null;
+  const groupB = find(b.root, (n: any) => n.props?.role === "radiogroup");
+  groupB.props.onKeydown?.({ key: "ArrowRight", preventDefault() {} });
+  assert.ok(all(b.root).includes(focusedHost), "chooser B navigates within its own subtree");
+  assert.ok(!all(a.root).includes(focusedHost));
+  g.requestAnimationFrame = prevRaf;
+  g.document = prevDoc;
 });
 
 /* ---------------------------------------------- hub management icon plumbing */

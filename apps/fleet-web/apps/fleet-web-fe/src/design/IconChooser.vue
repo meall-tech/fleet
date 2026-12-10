@@ -7,6 +7,11 @@
  * theme-token styling. v-model is the descriptor string ("" = automatic).
  */
 import { computed, ref, watch } from "vue";
+
+// Root element ref: focus navigation must be scoped to this chooser instance.
+// The management dialog keeps several choosers mounted at once (v-show), so a
+// global querySelector could move focus into a hidden chooser's options.
+const root = ref<HTMLElement | null>(null);
 import { deviceIconLabel } from "@sdk/icons";
 import { CHOOSER_ICONS } from "./deviceIcons";
 import DeviceIcon from "../components/DeviceIcon.vue";
@@ -67,7 +72,7 @@ const move = (event: KeyboardEvent) => {
   // Move focus to the new selection (requires a real DOM).
   if (typeof requestAnimationFrame === "function" && typeof document !== "undefined")
     requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(`[data-icon-option="${active.value}"]`)?.focus();
+      root.value?.querySelector<HTMLElement>(`[data-icon-option="${active.value}"]`)?.focus();
     });
 };
 const onKey = (event: KeyboardEvent) => {
@@ -77,7 +82,7 @@ const tabIndex = (name: string | null) => ((active.value ?? "automatic") === (na
 </script>
 
 <template>
-  <div class="fleet-icon-chooser">
+  <div ref="root" class="fleet-icon-chooser">
     <input
       class="fleet-icon-chooser-search fleet-input"
       type="search"
