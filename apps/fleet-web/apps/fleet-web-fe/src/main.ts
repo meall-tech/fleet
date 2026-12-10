@@ -12,6 +12,20 @@ initTheme();
 initAppIcon();
 createApp(App).mount("#app");
 
+// #124: keep the pinned shell sized to the *visual* viewport so a soft
+// keyboard that overlays (iOS standalone) or resizes (Android) cannot push
+// the composer out of view. Sets --app-vh, consumed by the mobile .shell
+// rule in style.css; no effect on desktop where the fallback units apply.
+const vv = "visualViewport" in window ? window.visualViewport : null;
+if (vv) {
+  const setAppVh = () => {
+    document.documentElement.style.setProperty("--app-vh", `${vv.height}px`);
+  };
+  setAppVh();
+  vv.addEventListener("resize", setAppVh);
+  vv.addEventListener("scroll", setAppVh);
+}
+
 import "./mobile.css";
 
 // PWA service worker (#89): production builds only, relative scope "/".

@@ -677,7 +677,7 @@
     display: none !important;
   }
   .shell {
-    height: 100dvh;
+    height: var(--app-vh, 100dvh);
     overflow: hidden;
   }
   .net-workspace .chat-panel {
