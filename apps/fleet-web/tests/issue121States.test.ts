@@ -463,7 +463,6 @@ test('#121: operator-input request cards still render (only internal states are 
   });
   const { root, app } = mount(C, { deviceId: 'd1', sessionId: 's1', supported: true });
   await new Promise((r) => setTimeout(r, 0));
-  console.error('DBG', JSON.stringify(text(root)));
   assert.ok(find(root, (n) => hasClass(n, 'operator-input-card')), 'the request card renders once data arrives');
   assert.match(text(root), /Approve deploy/);
   assert.ok(!find(root, (n) => hasClass(n, 'operator-input-loading')), 'no internal loading state');
