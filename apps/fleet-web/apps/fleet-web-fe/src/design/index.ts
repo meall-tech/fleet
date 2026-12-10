@@ -6,3 +6,4 @@ export { default as Tabs } from "./Tabs.vue";
 export { default as Card } from "./Card.vue";
 export { default as Badge } from "./Badge.vue";
 export { default as Switch } from "./Switch.vue";
+export { default as TypingEllipsis } from "./TypingEllipsis.vue";

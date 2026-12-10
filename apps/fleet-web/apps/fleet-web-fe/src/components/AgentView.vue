@@ -22,12 +22,14 @@ import { lineage } from "@sdk/models";
 import TranscriptItem from "./TranscriptItem.vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import Composer from "./Composer.vue";
+import TypingEllipsis from "../design/TypingEllipsis.vue";
 import { used } from "../client/contextUsage";
 import OperatorInputPanel from "./OperatorInputPanel.vue";
 import ModelDropdown from "./ModelDropdown.vue";
 import { appIconUrl as brandIcon } from "../design/appIcon";
 import {
   detail,
+  detailError,
   inspectorExpanded, showInspector,
   currentModel,
   usage,
@@ -39,6 +41,8 @@ import {
   device,
   notify,
   preset,
+  reconnectAgent,
+  refreshDetail,
   select,
   selected,
   sessionAgents,
@@ -160,6 +164,14 @@ function threadNotifications() {
 }
 
 const isArchived = computed(() => !!detail.value?.archived);
+// #121: installed-PWA affordances. A standalone (installed) app that cannot
+// connect gets a distinct "Reload app" action next to the Retry affordance.
+const pwaInstalled = computed(
+  () => typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches,
+);
+function reloadApp() {
+  location.reload();
+}
 function archiveCurrent() {
   const target = detail.value;
   if (!target || !selected.value) return;
@@ -410,12 +422,22 @@ watch(
     <div class="chat-workspace">
     <div class="chat-viewport">
     <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">
-      <div v-if="!agentState.ready" class="chat-empty">
-        <Activity :size="30" />
+      <div v-if="!agentState.ready" class="chat-empty chat-waiting" role="status">
+        <!-- issue-121 operator follow-up: the ellipsis renders BELOW the
+             connecting text — icon first, then the heading/copy, then the dots
+             with comfortable spacing — instead of between icon and text. -->
+        <div class="chat-waiting-icon"><Activity :size="30" /></div>
         <h2 v-if="agent.status.value === 'fault'">This agent is unavailable.</h2>
         <h2 v-else>Connecting to the agent…</h2>
         <p v-if="agent.fault.value" class="message-error">{{ agent.fault.value }}</p>
         <p v-else>The agent keeps working on {{ device?.id }} while this view connects.</p>
+        <TypingEllipsis size="lg" />
+        <!-- #121: retryable connection. Re-selects/reconnects the agent handle
+             (fresh snapshot); installed PWAs can also reload the app shell. -->
+        <div class="chat-waiting-actions">
+          <FleetButton variant="secondary" :aria-label="agent.status.value === 'fault' ? 'Reconnect to the agent' : 'Retry connecting to the agent'" @click="reconnectAgent">Retry</FleetButton>
+          <FleetButton v-if="pwaInstalled" variant="ghost" aria-label="Reload the app" @click="reloadApp">Reload app</FleetButton>
+        </div>
       </div>
       <template v-else>
 
@@ -452,7 +474,7 @@ watch(
             AGENT
             <span class="streaming">{{ agentState.retry ? "Retry scheduled" : "Working" }}</span>
           </div>
-          <div class="typing"><i /><i /><i /></div>
+          <TypingEllipsis />
         </div>
         <p v-if="agentState.retry" class="hint retry-note">
           Retrying: {{ agentState.retry.error }}
@@ -480,6 +502,10 @@ watch(
           Context compaction failed: {{ agentState.compactionFailure.error }}
         </p>
         <p v-for="(n, i) in agentState.notices" :key="i" class="message-error">{{ n }}</p>
+        <p v-if="agentState.ready && detailError" class="message-error detail-error" role="alert">
+          Could not load agent details: {{ detailError }}
+          <FleetButton variant="secondary" size="sm" aria-label="Retry loading agent details" @click="refreshDetail">Retry</FleetButton>
+        </p>
       </template>
     </div>
         <FleetButton variant="ghost"

@@ -221,6 +221,18 @@
 .tree-empty {
   padding: 12px 10px;
 }
+/* issue-121: waiting-for-first-network-frame state (distinct from the empty hint). */
+.tree-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.tree-loading .typing {
+  padding: 4px 0;
+}
 .tree-row {
   --depth: 0;
   position: relative;

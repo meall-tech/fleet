@@ -3,6 +3,7 @@ import FleetButton from "../design/Button.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore, Link2, Bookmark, Container, HardDriveDownload, Monitor } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
+import TypingEllipsis from "../design/TypingEllipsis.vue";
 import { sessionKey, type TreeNode } from "@sdk/models";
 import type { JobRun } from "@sdk/jobs";
 import SidebarJobs from "./SidebarJobs.vue";
@@ -10,7 +11,8 @@ import { sidebarRows, runKey, type SidebarRow } from "../client/sidebar-rows";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import { watchOwnerRuns, reconcileOwnerRuns } from "../client/run-coordinator";
-import { streamState } from "../client/store";
+import { streamState, networkReady } from "../client/store";
+import { networkTreeState } from "../client/tree-states";
 import {
   attempt,
   hideInspector,
@@ -593,6 +595,7 @@ function keydown(e: KeyboardEvent) {
           </header>
           <div v-if="managementLoading" class="management-message" role="status">
             Checking hub management…
+            <TypingEllipsis />
           </div>
           <div v-else-if="managementMessage" class="management-message" role="alert">
             {{ managementMessage }}
@@ -851,11 +854,24 @@ function keydown(e: KeyboardEvent) {
         />
         <SidebarJobs v-if="row.job" :target="rowTarget(row)" :depth="row.depth" :item="row.job" :open="expanded.has(row.key)" :workers="runWorkers(row.node, row.job)" :online="isOnline(row.node)" :archived="showArchived" :focused="focusKey === row.key" :row-key="row.key" @toggle="toggle(row.key)" @archive="archiveRun(rowTarget(row), row.job)" @restore="restoreRun(rowTarget(row), row.job)" />
         </template>
-        <p v-if="!rows.length" class="hint tree-empty">
-          No devices yet. Declare them in <code>fleet-network.yaml</code> (start from
-          <code>fleet-network.example.yaml</code>), then run
-          <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
-        </p>
+        <div v-if="!rows.length" class="tree-state">
+          <div
+            v-if="networkTreeState({ rowCount: rows.length, networkReady }) === 'loading'"
+            class="tree-loading"
+            role="status"
+          >
+            <span>Fetching your fleet…</span>
+            <TypingEllipsis />
+          </div>
+          <p
+            v-else-if="networkTreeState({ rowCount: rows.length, networkReady }) === 'empty'"
+            class="hint tree-empty"
+          >
+            No devices yet. Declare them in <code>fleet-network.yaml</code> (start from
+            <code>fleet-network.example.yaml</code>), then run
+            <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
+          </p>
+        </div>
       </div>
       <div class="sidebar-connection" role="status">
         <i :class="{ online: streamState === 'live' }" />{{ streamState === "live" ? "Connected" : "Reconnecting" }}

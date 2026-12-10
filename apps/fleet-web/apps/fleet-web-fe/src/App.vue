@@ -30,6 +30,9 @@ import SettingsModal from "./components/SettingsModal.vue";
 import AgentView from "./components/AgentView.vue";
 import Inspector from "./components/Inspector.vue";
 import OfflinePanel from "./components/OfflinePanel.vue";
+import ConnectionLost from "./components/ConnectionLost.vue";
+import BootOverlay from "./components/BootOverlay.vue";
+import ConnectivityPopover from "./components/ConnectivityPopover.vue";
 import DeviceOverview from "./components/DeviceOverview.vue";
 import NewSessionDialog from "./components/NewSessionDialog.vue";
 import PromptDialog from "./components/PromptDialog.vue";
@@ -45,12 +48,15 @@ import {
   network,
   notify,
   online,
+  hubOffline,
   select,
   selected,
   overviewDeviceId,
   sessionHandle,
   stream,
   streamState,
+  bootReady,
+  dataFallbackAvailable,
   treeWidth,
   inspectorWidth,
   narrow,
@@ -65,6 +71,7 @@ import {
 import { appIconUrl, ensureIconReactivity } from "./design/appIcon";
 import { createInstallController, manualInstallSteps, type InstallState } from "./pwa/install";
 import { clearShareQuery, parseShareQuery, readSharedDraft, SHARE_ERRORS } from "./pwa/share";
+import { offlineBannerText } from "./pwa/offline-banner";
 import { ScreenWakeLock } from "./client/wake-lock";
 import { listenPushOpen } from "./client/push-open";
 import { listenPushResync } from "./pwa/notifications";
@@ -75,6 +82,9 @@ const themeColor = ref<ColorTheme>(getColorTheme());
 // #70 item 1: per-theme app icon, reactive to the color theme.
 ensureIconReactivity();
 const brandIcon = appIconUrl;
+// Splash-style boot overlay: stays mounted through its own fade-out, then the
+// component reports `exited` and the UI behind it is already live (issue 121).
+const bootOverlayVisible = ref(true);
 const themeMenu = ref(false);
 function pickThemeMode(next: ThemeMode) {
   setThemeMode(next);
@@ -91,6 +101,21 @@ function dismissThemeMenu(e: PointerEvent) {
 const onlineCount = computed(
   () => network.devices.value.filter((d) => d.status === "online").length,
 );
+// issue-121: the offline banner distinguishes an installed PWA whose saved shell is
+// showing (server unreachable from the installed app) from generic stream loss.
+const installedPwa = ref(
+  typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches,
+);
+const offlineBannerTextValue = computed(() => offlineBannerText(installedPwa.value));
+// issue-121 review: when the hub dies, close the open network drawer so the
+// sidebar cannot linger stuck on its loading state; it stays closed (and not
+// openable — toggleTree is a no-op while offline) until connectivity returns.
+watch(hubOffline, (offline) => {
+  if (offline) {
+    ui.drawer = false;
+    ui.inspectorOverlay = false;
+  }
+});
 const creatingAgent = ref(false);
 const creationMenu = ref(false);
 const creationTrigger = ref<HTMLButtonElement>();
@@ -158,6 +183,10 @@ function keydown(e: KeyboardEvent) {
   }
   const panel = ui.dialog ? undefined : panelHotkey(e);
   if (panel) {
+    // issue-121 review: with the hub unreachable the network sidebar is inactive
+    // and cannot be opened — its hotkey is inert (its button is disabled and the
+    // whole sidebar is replaced by the connection-lost state).
+    if (panel === "tree" && hubOffline.value) return;
     e.preventDefault();
     return panel === "tree" ? toggleTree() : toggleInspector();
   }
@@ -268,9 +297,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="shell">
-    <!-- Offline banner (#89 item 8): driven by the existing hub streamState. -->
-    <div v-if="streamState === 'offline'" class="pwa-offline-banner" role="status">
-      Offline — reconnecting to the hub. Runs continue on the device.
+    <!-- Offline banner (#89 item 8): driven by the existing hub streamState. When
+         cached data can be shown, the connectivity popover carries the message instead. -->
+    <div
+      v-if="streamState === 'offline' && !dataFallbackAvailable"
+      class="pwa-offline-banner"
+      role="status"
+    >
+      {{ offlineBannerTextValue }}
     </div>
     <header class="topbar">
       <div class="brand">
@@ -279,6 +313,7 @@ onBeforeUnmount(() => {
           aria-label="Toggle network"
           :aria-expanded="ui.drawer"
           title="Network"
+          :disabled="hubOffline"
           @click="toggleTree()"
         >
           <PanelLeft class="desktop-panel-icon" :size="19" /><X v-if="ui.drawer" class="mobile-panel-icon" :size="19" /><Menu v-else class="mobile-panel-icon" :size="19" /></FleetButton>
@@ -338,14 +373,28 @@ onBeforeUnmount(() => {
         </FleetButton>
       </div>
     </header>
-    <div v-if="ui.error" class="error-banner" role="alert">
-      <Info :size="18" /><span>{{ ui.error }}</span
-      ><FleetButton variant="icon" icon-only class="" aria-label="Dismiss error" @click="ui.error = ''">×</FleetButton>
+    <!-- issue-121 operator follow-up: floating overlay. The zero-height
+         layer keeps the banner in its existing position (directly below the
+         header) but removes it from flow, so content below never shifts when
+         the banner appears or is dismissed. -->
+    <div v-if="ui.error" class="error-banner-layer">
+      <div class="error-banner" role="alert">
+        <Info :size="18" /><span>{{ ui.error }}</span
+        ><FleetButton variant="icon" icon-only class="" aria-label="Dismiss error" @click="ui.error = ''">×</FleetButton>
+      </div>
     </div>
     <main
       class="net-workspace"
       :style="{ '--tree-w': `${treeWidth}px`, '--inspector-w': `${inspectorWidth}px` }"
     >
+      <!-- issue-121 review: when the hub cannot be reached and nothing was ever
+           loaded, the whole workspace is replaced by an explicit full-screen
+           connection-lost state. Operator design round: when cached data CAN be
+           shown, the workspace stays visible under the reconnect popover
+           instead — the offline shell is only for "nothing cached to show". -->
+      <ConnectivityPopover v-if="hubOffline && dataFallbackAvailable" />
+      <ConnectionLost v-else-if="hubOffline" :installed="installedPwa" />
+      <template v-else-if="!hubOffline || dataFallbackAvailable">
       <NetworkSidebar />
       <div
         v-if="layout.tree"
@@ -393,6 +442,7 @@ onBeforeUnmount(() => {
           ><span><Activity :size="18" />Watch from anywhere</span>
         </div>
       </section>
+      </template>
     </main>
 
     <NewSessionDialog
@@ -450,5 +500,9 @@ onBeforeUnmount(() => {
         <Check :size="18" />{{ ui.toast }}
       </div></Transition
     >
+    <!-- Issue 121 operator design round: the splash-style boot overlay covers
+         the very first UI load — until fresh data arrived, cached data is being
+         shown, or the offline shell takes over (nothing at all is available). -->
+    <BootOverlay v-if="bootOverlayVisible" @exited="bootOverlayVisible = false" />
   </div>
 </template>

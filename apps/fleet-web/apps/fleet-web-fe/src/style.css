@@ -1001,6 +1001,28 @@ svg {
   font-size: 16px;
   letter-spacing: 2.1px;
 }
+/* issue-121: retryable agent-connecting/waiting state. */
+.chat-waiting-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+/* issue-121 follow-up: icon above the heading, then text, then the lg ellipsis
+   sits below the copy with comfortable spacing. */
+.chat-waiting .chat-waiting-icon {
+  display: inline-flex;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.chat-waiting .typing--lg {
+  margin-top: 4px;
+}
+.detail-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .chat-empty h2 {
   font-size: 27px;
   font-weight: 500;
@@ -1390,24 +1412,7 @@ svg {
   color: var(--accent);
   margin-left: auto;
 }
-.typing {
-  display: flex;
-  gap: 5px;
-  padding: 12px 0;
-}
-.typing i {
-  height: 5px;
-  width: 5px;
-  background: var(--accent);
-  border-radius: 50%;
-  animation: pulse var(--duration-pulse-fast) infinite;
-}
-.typing i:nth-child(2) {
-  animation-delay: var(--duration-stagger);
-}
-.typing i:nth-child(3) {
-  animation-delay: var(--duration-stagger-2);
-}
+/* issue-121: the .typing ellipsis moved into design/TypingEllipsis.vue. */
 .live-tool {
   border: 1px solid var(--line);
   background: var(--elevated);
@@ -1921,15 +1926,32 @@ textarea.app-state-json {
 .toast-leave-to {
   opacity: 0;
 }
+/* issue-121 operator follow-up: the banner is a floating overlay. The layer
+   takes no layout space (height: 0), so appearing/dismissing never shifts
+   content below; the banner itself is absolutely positioned in the same
+   place, translucent and blurred, above content, still dismissible. */
+.error-banner-layer {
+  position: relative;
+  height: 0;
+  overflow: visible;
+  z-index: 90;
+}
 .error-banner {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--danger-bg);
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--danger-bg) 82%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--foreground);
   padding: 10px 25px;
   font-size: 16px;
   z-index: 90;
+  box-shadow: var(--shadow-2);
 }
 .error-banner span {
   flex: 1;
@@ -2814,6 +2836,16 @@ textarea::placeholder {
   line-height: 1.6;
   margin: 8px 0 14px;
 }
+/* issue-121: waiting for the device's job definitions. */
+.task-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--secondary);
+  font-size: 16px;
+  margin: 8px 0 14px;
+}
+.task-loading .typing { gap: 2.5px; padding-block: 6px; }
 .task-decision-buttons {
   display: flex;
   flex-wrap: wrap;

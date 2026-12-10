@@ -117,7 +117,11 @@ async function cancel(request: OperatorInputRequest) {
   <p v-if="deviceId && sessionId && !supported" class="operator-input-unavailable" role="status">
     This core does not advertise operator input support. Update the core to use operator prompts.
   </p>
-  <section v-if="otherAgents.length || (supported && (ownRequests.length || errors._list))" class="operator-inputs" aria-label="Operator input requests">
+  <!-- issue-121 operator follow-up: internal operator-request loading and
+       list-fetch errors stay invisible in the chat. A slow/flaky fetch must
+       not flash; a truly unreachable server is covered by the global
+       ConnectionLost / ConnectivityPopover / banner affordances instead. -->
+  <section v-if="otherAgents.length || (supported && ownRequests.length)" class="operator-inputs" aria-label="Operator input requests">
     <FleetButton variant="secondary" v-for="id in otherAgents" :key="id.key" class="input-pill" @click="select(id)">✋ Agent #{{ id.agentId }} needs input</FleetButton>
     <article v-for="request in ownRequests" :key="request.id" class="operator-input-card">
       <header><strong>{{ request.title }}</strong><span>Agent #{{ request.agentId }}</span></header>
@@ -150,8 +154,6 @@ async function cancel(request: OperatorInputRequest) {
       </form>
       <p v-if="errors[request.id]" class="message-error" role="alert">{{ errors[request.id] }}</p>
     </article>
-    <p v-if="errors._list" class="message-error" role="alert">Could not load operator requests: {{ errors._list }}</p>
-    <span v-if="loading" role="status">Loading operator requests…</span>
   </section>
 </template>
 
