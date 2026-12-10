@@ -31,6 +31,8 @@ Source contracts: `apps/fleet-sdk/src/api.ts`, `jobs.ts`, `app-state.ts`, `packs
 
 `capabilities` advertises core `docs`/`jobs` support; `jobs` lists core workflow definitions independently of optional packs. `packs` contains optional groups, not a switch for essential state, history or orchestration.
 
+**Device icon field.** Registry-backed device objects (the web hub's `NetworkDevice` served on `GET /api/network`, and the SDK's `NetDevice` config type) carry an optional `icon` string: a descriptor name from the shared machine icon catalog (`apps/fleet-sdk/src/icons.ts`, documented in [configuration](configuration.md#machine-icon-descriptors)). `null`/absent means the client renders its kind/platform heuristic; unrecognized values also fall back to the heuristic and must not break rendering.
+
 A model item contains `id`, `provider`, `name`, `tier`, `icon`, `contextWindow`, `reasoning`, `cost:{input,output}`. Request model references use `modelId`, **not** `id`.
 
 Directory results contain at most 500 sorted non-hidden child directories, excluding `node_modules`; start roots are not an access boundary. `parent` is absent at a filesystem root. `~` expands on the backend.

@@ -19,6 +19,8 @@ export type ProvisionInput = {
   kind: "docker" | "exe-dev";
   port?: number;
   desktopPort?: number;
+  /** Machine icon descriptor (#127); null/undefined means heuristic rendering. */
+  icon?: string | null;
 };
 type State =
   | "queued"
@@ -137,8 +139,9 @@ export function submitProvision(
                 docker_bind: "127.0.0.1",
                 url: `http://127.0.0.1:${port}`,
                 start_dirs: ["/workspace"],
+                ...(input.icon ? { icon: input.icon } : {}),
               }
-            : { kind, vm: id, port, service: "systemd", host: "0.0.0.0" };
+            : { kind, vm: id, port, service: "systemd", host: "0.0.0.0", ...(input.icon ? { icon: input.icon } : {}) };
         const next = { ...doc, devices: { ...doc.devices, [id]: entry } };
         const config = { ...parseNetworkConfig(JSON.stringify(next), file), root };
         const device = config.devices[id]!;

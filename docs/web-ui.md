@@ -148,7 +148,8 @@ The REST proxy rejects `/events` paths. Arbitrary pack SSE endpoints are not aut
 
 | Route | Purpose |
 |---|---|
-| `GET /api/network` | Token-free registry view, status, info, last tree |
+| `GET /api/network` | Token-free registry view, status, info, last tree, icon descriptor |
+| `POST /api/network/management/device-icon` | Set/clear a device's icon descriptor (`{id, icon}`) |
 | `POST /api/devices/:id/check` | Probe device; send JSON (for example `{}`) |
 | `GET` / `PUT /api/ui-state/:key` | Read/write browser preferences |
 | `GET /api/stream` | Open a tab's multiplexed SSE connection |

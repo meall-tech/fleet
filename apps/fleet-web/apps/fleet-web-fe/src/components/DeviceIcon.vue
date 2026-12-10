@@ -2,19 +2,38 @@
 import { computed } from "vue";
 import { Laptop, Server } from "@lucide/vue";
 import type { NetworkDevice } from "@sdk/api";
+import { deviceIconLabel, isDeviceIcon } from "@sdk/icons";
+import { deviceIconComponent } from "../design/deviceIcons";
 
-// The platform a device runs on: exe.dev VMs, Macs (from DeviceInfo.platform), else a generic box.
-const props = withDefaults(defineProps<{ device?: NetworkDevice; size?: number }>(), { size: 16 });
+// Machine icon rendering (issue 127): the stored descriptor wins, the historical
+// kind/platform heuristic is the fallback (no stored icon, or an unknown or
+// legacy value that resolves to no component — unknown values must never
+// break rendering). The standalone `icon` prop lets the IconChooser preview
+// descriptors without a device.
+const props = withDefaults(
+  defineProps<{ device?: NetworkDevice; icon?: string | null; size?: number }>(),
+  { size: 16 },
+);
+const stored = computed(() => (props.icon !== undefined ? props.icon : props.device?.icon));
+// Any catalog descriptor counts, including the inline-SVG marks `exe` and
+// `apple`: DeviceIcon renders those with its own paths whenever `kind` equals
+// the descriptor, so a stored mark must win even when it does not match the
+// device's kind/platform heuristic.
+const descriptor = computed(() =>
+  stored.value && isDeviceIcon(stored.value) ? stored.value : null,
+);
 const kind = computed(() => {
+  if (descriptor.value) return descriptor.value;
   const d = props.device;
   if (d?.kind === "exe-dev" || d?.url.includes(".exe.xyz")) return "exe";
   if (d?.info?.platform.startsWith("darwin")) return "apple";
   return d?.kind === "local" ? "laptop" : "server";
 });
-const label = computed(
-  () =>
-    ({ exe: "exe.dev VM", apple: "macOS", laptop: "This computer", server: "Server" })[kind.value],
-);
+const label = computed(() => {
+  if (descriptor.value) return deviceIconLabel(descriptor.value);
+  return { exe: "exe.dev VM", apple: "macOS", laptop: "This computer", server: "Server" }[kind.value];
+});
+const component = computed(() => (descriptor.value ? deviceIconComponent(descriptor.value) : null));
 </script>
 
 <template>
@@ -49,6 +68,12 @@ const label = computed(
       d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"
     />
   </svg>
-  <Laptop v-else-if="kind === 'laptop'" class="device-icon" :size="size" :aria-label="label" />
+  <Laptop
+    v-else-if="kind === 'laptop'"
+    class="device-icon"
+    :size="size"
+    :aria-label="label"
+  />
+  <component :is="component" v-else-if="component" class="device-icon" :size="size" :aria-label="label" />
   <Server v-else class="device-icon" :size="size" :aria-label="label" />
 </template>
