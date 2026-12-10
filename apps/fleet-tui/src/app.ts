@@ -26,6 +26,8 @@ import {
 } from "../../fleet-sdk/src/api.ts";
 import type { NetworkRegistry } from "../../fleet-sdk/src/node/registry.ts";
 import { Line, spinner, TranscriptView } from "./render.ts";
+import { OperatorInputPoller, operatorInputStatusLines } from "./operator-input-attention.ts";
+import { listOperatorInputs } from "./operator-input.ts";
 import { COMMANDS, runCommand } from "./commands.ts";
 import { pickDevice, pickModel, pickSession, Prompt } from "./pickers.ts";
 import { c, editorTheme } from "./theme.ts";
@@ -66,6 +68,8 @@ export class App {
   private overlays: OverlayHandle[] = [];
   private notice?: { text: string; error: boolean; at: number };
   private ticker?: ReturnType<typeof setInterval>;
+  /** Polls pending operator inputs for the attached session; null when the device lacks the capability. */
+  private inputPoller?: OperatorInputPoller;
   private sessions: SessionSummary[] = [];
 
   constructor(
@@ -90,7 +94,29 @@ export class App {
     this.session.subscribe(() => this.redraw(false));
     this.tui.setFocus(this.editor);
     this.tui.start();
+    this.startInputPoller();
     this.redraw();
+  }
+
+  // ------------------------------------------------------- operator input attention
+
+  private startInputPoller() {
+    // Skip entirely (no polling, no banner) when the device does not advertise the capability.
+    if (!this.info.capabilities?.includes("operator-input")) return;
+    const poller = (this.inputPoller = new OperatorInputPoller(
+      (signal) => {
+        const sessionId = this.sessionId;
+        if (!sessionId) return Promise.resolve(undefined);
+        return listOperatorInputs(this, sessionId, { signal });
+      },
+      () => this.redraw(false),
+    ));
+    poller.start();
+  }
+
+  /** Refresh attention right away after a reply/cancel so the banner clears without waiting a tick. */
+  async refreshOperatorInputs() {
+    await this.inputPoller?.refresh();
   }
 
   // ------------------------------------------------------------------ streams
@@ -136,6 +162,7 @@ export class App {
       () => {},
       streams.signal,
     );
+    void this.refreshOperatorInputs();
   }
 
   async switchDevice(id: string) {
@@ -146,6 +173,7 @@ export class App {
       this.info = await client.device({ timeoutMs: 8000 });
       this.streams?.abort();
       this.artifacts.detach();
+      this.inputPoller?.stop();
       this.device = { id: row.id, name: row.name, url: row.url, token: row.token! };
       this.client = client;
       this.sessionId = undefined;
@@ -154,6 +182,7 @@ export class App {
       this.model.clear();
       this.session.clear();
       this.view.reset();
+      this.startInputPoller();
       await pickSession(this);
     });
   }
@@ -314,6 +343,7 @@ export class App {
 
   exit() {
     this.artifacts.detach();
+    this.inputPoller?.stop();
     this.streams?.abort();
     clearInterval(this.ticker);
     this.tui.stop();
@@ -383,6 +413,7 @@ export class App {
     for (const item of s.inbox)
       lines.push(c.muted(`${item.mode === "steer" ? "↪ steer" : "⏳ queued"}: ${(item.content ?? "context update").replace(/\s+/g, " ")}`));
     for (const n of s.notices.slice(-2)) lines.push(c.err(n));
+    lines.push(...operatorInputStatusLines(this.inputPoller?.pending ?? []));
     if (this.notice && Date.now() - this.notice.at < 6000)
       lines.push(this.notice.error ? c.err(this.notice.text) : c.ok(this.notice.text));
     return lines;
