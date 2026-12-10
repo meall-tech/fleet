@@ -7,3 +7,5 @@ export { default as Card } from "./Card.vue";
 export { default as Badge } from "./Badge.vue";
 export { default as Switch } from "./Switch.vue";
 export { default as TypingEllipsis } from "./TypingEllipsis.vue";
+export { default as IconChooser } from "./IconChooser.vue";
+export { CHOOSER_ICONS, DEVICE_ICON_COMPONENTS, deviceIconComponent } from "./deviceIcons";

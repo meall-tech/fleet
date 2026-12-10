@@ -11,6 +11,7 @@ import {
 } from "../../../../fleet-sdk/src/node/config-file.js";
 import { parseNetworkConfig } from "../../../../fleet-sdk/src/node/config.js";
 import { DEVICE_ID, type NetworkRegistry } from "../../../../fleet-sdk/src/node/registry.js";
+import { normalizeDeviceIcon } from "../../../../fleet-sdk/src/icons.js";
 import type { DeviceMonitor } from "./monitor.js";
 
 import {
@@ -149,7 +150,7 @@ export function mountManagement(
   app.post(`${path}/attach-url`, authorize, async (req, res) => {
     const fail = (status: number, message: string) =>
       res.status(status).json({ error: { message } });
-    const { id, url, token } = req.body ?? {};
+    const { id, url, token, icon } = req.body ?? {};
     if (
       typeof id !== "string" ||
       !DEVICE_ID.test(id) ||
@@ -174,6 +175,12 @@ export function mountManagement(
     } catch {
       return fail(400, "Use an HTTP or HTTPS origin, without credentials or a path.");
     }
+    let iconValue: string | null;
+    try {
+      iconValue = normalizeDeviceIcon(icon);
+    } catch {
+      return fail(400, "Unknown icon. Choose one of the supported device icons.");
+    }
     let uid: string;
     try {
       uid = await verifyCore(endpoint, token);
@@ -188,7 +195,10 @@ export function mountManagement(
           return fail(409, "Device ID already exists.");
         const next = {
           ...doc,
-          devices: { ...doc.devices, [id]: { kind: "url", url: endpoint.origin } },
+          devices: {
+            ...doc.devices,
+            [id]: { kind: "url", url: endpoint.origin, ...(iconValue ? { icon: iconValue } : {}) },
+          },
         };
         const config = parseNetworkConfig(JSON.stringify(next), file);
         writeNetworkDocument(file, next);
@@ -200,6 +210,7 @@ export function mountManagement(
           kind: "url",
           url: device.url,
           source: "config",
+          icon: iconValue,
           token,
         });
         registry.learnUid(id, uid);
@@ -235,6 +246,61 @@ export function mountManagement(
       return fail(500, "Could not complete detachment. Retry detaching the device.");
     }
   });
+  /** Minimal per-device metadata edit (#127): set or clear an attached device's icon. */
+  app.post(`${path}/device-icon`, authorize, async (req, res) => {
+    const { id, icon } = req.body ?? {};
+    const fail = (status: number, message: string) =>
+      res.status(status).json({ error: { message } });
+    if (typeof id !== "string" || !DEVICE_ID.test(id))
+      return fail(400, "A valid device ID is required.");
+    let iconValue: string | null;
+    try {
+      iconValue = normalizeDeviceIcon(icon);
+    } catch {
+      return fail(400, "Unknown icon. Choose one of the supported device icons.");
+    }
+    try {
+      await withNetworkMutation(file, () => {
+        const row = registry.get(id);
+        if (!row) return fail(404, "Device not found.");
+        if (row.source === "config") {
+          const doc = readNetworkDocument(file);
+          const entry = (doc.devices ??= {})[id];
+          if (entry && typeof entry === "object") {
+            const record = entry as Record<string, unknown>;
+            if (iconValue) record.icon = iconValue;
+            else delete record.icon;
+            const config = parseNetworkConfig(JSON.stringify(doc), file);
+            writeNetworkDocument(file, doc);
+            const device = config.devices[id]!;
+            registry.upsert({
+              id,
+              name: device.name,
+              kind: device.kind,
+              url: device.url,
+              source: "config",
+              icon: iconValue,
+            });
+          } else registry.setIcon(id, iconValue);
+        } else {
+          registry.upsert({
+            id,
+            name: row.name,
+            kind: row.kind,
+            url: row.url,
+            source: "ui",
+            icon: iconValue,
+          });
+        }
+        monitor.check(id);
+        return res.json({ id, icon: iconValue });
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
+        return fail(409, "Another Fleet network change is in progress.");
+      return fail(500, "Could not save the device icon.");
+    }
+  });
   app.post(`${path}/docker-power`, authorize, async (req, res) => {
     const { id, paused } = req.body ?? {};
     const fail = (status: number, message: string) =>
@@ -261,7 +327,7 @@ export function mountManagement(
     }
   });
   app.post(`${path}/attach-docker`, authorize, async (req, res) => {
-    const { id, port, desktopPort } = req.body ?? {};
+    const { id, port, desktopPort, icon } = req.body ?? {};
     const fail = (status: number, message: string) =>
       res.status(status).json({ error: { message } });
     const validPort = (value: unknown) =>
@@ -274,6 +340,12 @@ export function mountManagement(
       port === desktopPort
     )
       return fail(400, "A valid ID and distinct API and desktop ports are required.");
+    let iconValue: string | null;
+    try {
+      iconValue = normalizeDeviceIcon(icon);
+    } catch {
+      return fail(400, "Unknown icon. Choose one of the supported device icons.");
+    }
     let saved = false;
     try {
       return await withNetworkMutation(file, async () => {
@@ -291,6 +363,7 @@ export function mountManagement(
               docker_bind: "127.0.0.1",
               url: `http://127.0.0.1:${port}`,
               start_dirs: ["/workspace"],
+              ...(iconValue ? { icon: iconValue } : {}),
             },
           },
         };
@@ -306,6 +379,7 @@ export function mountManagement(
           kind: "docker",
           url: device.url,
           source: "config",
+          icon: iconValue,
           token,
         });
         registry.learnUid(id, uid);
@@ -324,7 +398,7 @@ export function mountManagement(
     }
   });
   app.post(`${path}/provision`, authorize, (req, res) => {
-    const { operation, id, kind, port, desktopPort } = req.body ?? {};
+    const { operation, id, kind, port, desktopPort, icon } = req.body ?? {};
     if (
       !validOperation(operation) ||
       typeof id !== "string" ||
@@ -336,10 +410,18 @@ export function mountManagement(
         (!validPort(desktopPort) || desktopPort === port))
     )
       return res.status(400).json({ error: { message: "Invalid provision request." } });
+    let iconValue: string | null;
+    try {
+      iconValue = normalizeDeviceIcon(icon);
+    } catch {
+      return res
+        .status(400)
+        .json({ error: { message: "Unknown icon. Choose one of the supported device icons." } });
+    }
     try {
       const status = submitProvision(
         operation,
-        { id, kind, port, ...(kind === "docker" ? { desktopPort } : {}) },
+        { id, kind, port, icon: iconValue, ...(kind === "docker" ? { desktopPort } : {}) },
         file,
         root,
         registry,

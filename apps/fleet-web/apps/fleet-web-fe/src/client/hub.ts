@@ -48,11 +48,17 @@ export const hub = {
   provisionStatus: (operation: string, key: string) =>
     call<ProvisionStatus>("POST", "/network/management/provision-status", { operation }, key),
   management: () => call<{ enabled: boolean; operatorKey?: string }>("GET", "/network/management"),
-  attachDocker: (id: string, port: number, desktopPort: number, key: string) =>
+  attachDocker: (
+    id: string,
+    port: number,
+    desktopPort: number,
+    key: string,
+    icon?: string,
+  ) =>
     call<{ id: string }>(
       "POST",
       "/network/management/attach-docker",
-      { id, port, desktopPort },
+      { id, port, desktopPort, ...(icon ? { icon } : {}) },
       key,
     ),
   dockerPower: (id: string, paused: boolean, key: string) =>
@@ -66,8 +72,16 @@ export const hub = {
     call<{ id: string; warnings?: string[] }>("POST", "/network/management/docker-delete", { id, confirmation }, key),
   detach: (id: string, key: string) =>
     call<{ id: string }>("POST", "/network/management/detach", { id }, key),
-  attachUrl: (id: string, url: string, token: string, key: string) =>
-    call<{ id: string }>("POST", "/network/management/attach-url", { id, url, token }, key),
+  attachUrl: (id: string, url: string, token: string, key: string, icon?: string) =>
+    call<{ id: string }>("POST", "/network/management/attach-url", { id, url, token, ...(icon ? { icon } : {}) }, key),
+  /** Set or clear a device's icon descriptor (issue 127). */
+  setDeviceIcon: (id: string, icon: string, key: string) =>
+    call<{ id: string; icon: string | null }>(
+      "POST",
+      "/network/management/device-icon",
+      { id, icon },
+      key,
+    ),
   network: () => call<{ configFile?: string; devices: NetworkDevice[] }>("GET", "/network"),
   /** Probe a device now. Devices themselves are configured in fleet-network.yaml, not here. */
   check: (id: string) =>
