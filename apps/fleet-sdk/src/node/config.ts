@@ -30,6 +30,8 @@ export interface NetDevice {
   envKeys: string[];
   /** Literal extra variables for backend.env (defaults.env merged with the device's env). */
   env: Record<string, string>;
+  /** Machine icon descriptor (#127); absent means heuristic rendering. */
+  icon?: string;
   ssh?: string;
   service?: ServiceKind;
   vm?: string;
@@ -124,6 +126,12 @@ export function parseNetworkConfig(text: string, file = NETWORK_FILE): NetworkCo
       if (d.service !== "launchd" && d.service !== "systemd") throw Error(`${where}.service must be launchd or systemd`);
       device.service = d.service;
     }
+    if (d.icon !== undefined) {
+      if (typeof d.icon !== "string" || !d.icon.trim()) throw Error(`${where}.icon must be a non-empty string`);
+      // Any name is accepted so legacy descriptors keep working; rendering falls
+      // back to the kind/platform heuristic for unknown values (#127).
+      device.icon = d.icon.trim();
+    }
     if (kind === "ssh") device.ssh = str(d.ssh, `${where}.ssh`);
     if (kind === "docker") {
       device.dockerBind = typeof d.docker_bind === "string" ? d.docker_bind : "127.0.0.1";
@@ -183,6 +191,7 @@ export function syncConfigToRegistry(config: NetworkConfig, registry: NetworkReg
       url: device.url,
       source: "config",
       position,
+      icon: device.icon ?? null,
       ...(token ? { token } : {}),
     });
   });

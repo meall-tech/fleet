@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DeviceInfo, DeviceKind, DeviceStatus, DeviceTree, NetworkDevice } from "../api.js";
+import { normalizeDeviceIcon } from "../icons.js";
 
 export const fleetHome = () =>
   process.env.FLEET_HOME ??
@@ -19,6 +20,7 @@ export interface DeviceRow {
   url: string;
   token: string | null;
   source: "config" | "ui";
+  icon: string | null;
   position: number;
   deviceUid: string | null;
   lastStatus: DeviceStatus;
@@ -37,6 +39,8 @@ export interface DeviceInput {
   url: string;
   token?: string | null;
   source?: "config" | "ui";
+  /** Icon descriptor; `undefined` keeps the stored one, `null` clears it. */
+  icon?: string | null;
   position?: number;
 }
 
@@ -47,6 +51,7 @@ type RawRow = {
   url: string;
   token: string | null;
   source: "config" | "ui";
+  icon: string | null;
   position: number;
   device_uid: string | null;
   last_status: DeviceStatus;
@@ -104,6 +109,7 @@ export class NetworkRegistry {
         token TEXT,
         source TEXT NOT NULL DEFAULT 'ui' CHECK(source IN ('config','ui')),
         position INTEGER NOT NULL DEFAULT 0,
+        icon TEXT,
         device_uid TEXT,
         last_status TEXT NOT NULL DEFAULT 'checking',
         last_error TEXT,
@@ -120,12 +126,19 @@ export class NetworkRegistry {
         CREATE TABLE devices(
           id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('local','ssh','exe-dev','docker','url')),
           url TEXT NOT NULL,token TEXT,source TEXT NOT NULL DEFAULT 'ui' CHECK(source IN ('config','ui')),
-          position INTEGER NOT NULL DEFAULT 0,device_uid TEXT,last_status TEXT NOT NULL DEFAULT 'checking',last_error TEXT,
+          position INTEGER NOT NULL DEFAULT 0,icon TEXT,device_uid TEXT,last_status TEXT NOT NULL DEFAULT 'checking',last_error TEXT,
           last_seen_at INTEGER,last_info_json TEXT,last_tree_json TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
-        INSERT INTO devices SELECT * FROM devices_before_docker;
+        INSERT INTO devices(id,name,kind,url,token,source,position,device_uid,last_status,last_error,last_seen_at,last_info_json,last_tree_json,created_at,updated_at)
+          SELECT id,name,kind,url,token,source,position,device_uid,last_status,last_error,last_seen_at,last_info_json,last_tree_json,created_at,updated_at
+          FROM devices_before_docker;
         DROP TABLE devices_before_docker;
         COMMIT;`);
     }
+    // #127: machines carry an optional icon descriptor. Older databases miss
+    // the column; a light ADD COLUMN keeps every existing row (NULL → heuristic).
+    const columns = this.db.prepare("PRAGMA table_info(devices)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "icon"))
+      this.db.exec("ALTER TABLE devices ADD COLUMN icon TEXT");
   }
 
   private row(raw: RawRow | undefined): DeviceRow | undefined {
@@ -137,6 +150,7 @@ export class NetworkRegistry {
       url: raw.url,
       token: raw.token,
       source: raw.source,
+      icon: raw.icon ?? null,
       position: raw.position,
       deviceUid: raw.device_uid,
       lastStatus: raw.last_status,
@@ -172,13 +186,17 @@ export class NetworkRegistry {
       throw Error(`${input.id} comes from fleet-network.yaml; edit it there`);
     const position = input.position ?? current?.position ?? this.list().length;
     const token = input.token === undefined ? (current?.token ?? null) : input.token;
+    // `icon: undefined` keeps the stored descriptor (driver-driven upserts); an
+    // explicit value (including null) replaces it.
+    const icon = input.icon === undefined ? (current?.icon ?? null) : normalizeDeviceIcon(input.icon);
     const urlChanged = current && current.url !== url;
     this.db
       .prepare(
-        `INSERT INTO devices(id,name,kind,url,token,source,position,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?)
+        `INSERT INTO devices(id,name,kind,url,token,source,position,icon,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind, url=excluded.url,
-           token=excluded.token, source=excluded.source, position=excluded.position, updated_at=excluded.updated_at`,
+           token=excluded.token, source=excluded.source, position=excluded.position, icon=excluded.icon,
+           updated_at=excluded.updated_at`,
       )
       .run(
         input.id,
@@ -188,6 +206,7 @@ export class NetworkRegistry {
         token,
         input.source ?? current?.source ?? "ui",
         position,
+        icon,
         current?.createdAt ?? now,
         now,
       );
@@ -206,6 +225,15 @@ export class NetworkRegistry {
     const result = this.db
       .prepare("UPDATE devices SET token=?, updated_at=? WHERE id=?")
       .run(token, Date.now(), id);
+    if (!result.changes) throw Error(`Unknown device: ${id}`);
+  }
+
+  /** Set or clear a device's icon descriptor. Unknown descriptors are rejected. */
+  setIcon(id: string, icon: string | null) {
+    const value = normalizeDeviceIcon(icon);
+    const result = this.db
+      .prepare("UPDATE devices SET icon=?, updated_at=? WHERE id=?")
+      .run(value, Date.now(), id);
     if (!result.changes) throw Error(`Unknown device: ${id}`);
   }
 
@@ -278,6 +306,7 @@ export function toPublic(
     kind: row.kind,
     url: row.url,
     source: row.source,
+    icon: row.icon,
     hasToken: !!row.token,
     status: live?.status ?? row.lastStatus,
     error: (live ? live.error : row.lastError) ?? undefined,

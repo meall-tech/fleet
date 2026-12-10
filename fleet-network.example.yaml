@@ -5,3 +5,11 @@ defaults:
   start_dirs:
     - ~/fleet-work
 devices: {}
+  # Example device entry showing every field, including the optional icon
+  # descriptor rendered in the Web UI (see docs/configuration.md for the list):
+  # worker:
+  #   kind: ssh
+  #   ssh: operator@worker.example
+  #   service: systemd
+  #   url: http://worker.example:4780
+  #   icon: server
