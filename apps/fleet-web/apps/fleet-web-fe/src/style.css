@@ -250,7 +250,7 @@ svg {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--surface-2);
+  background: var(--panel);
 }
 .session-heading {
   padding: 25px 26px 21px;
