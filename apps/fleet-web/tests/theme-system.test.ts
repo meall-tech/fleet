@@ -130,6 +130,74 @@ test('the MeAll two-triangle mark is fully replaced by the network-of-agents ico
   }
 });
 
+test('dark-mode --on-accent is light for every theme; light mode keeps dark ink on the base accent', () => {
+  const luminance = (hex: string): number => {
+    let h = hex.replace('#', '');
+    if (h.length === 3) h = [...h].map(c => c + c).join('');
+    const c = (i: number) => {
+      const v = parseInt(h.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * c(0) + 0.7152 * c(2) + 0.0722 * c(4);
+  };
+  const normalizeHex = (hex: string): string => {
+    let h = hex.replace('#', '').toLowerCase();
+    if (h.length === 3) h = [...h].map(c => c + c).join('');
+    return h;
+  };
+  const resolve = (sel: string, token: string): string | undefined => {
+    const block = tokens.split(sel)[1]?.split('}')[0];
+    if (!block) return undefined;
+    const decl = block.match(new RegExp(token + ':\\s*([^;]+);'));
+    return decl?.[1].trim();
+  };
+  const themes = ['green', 'amber', 'violet', 'blue', 'cyan', 'teal', 'rose', 'pink', 'orange', 'indigo', 'slate', 'red'];
+  for (const theme of themes) {
+    const darkSel = theme === 'green' ? ':root {' : `:root[data-theme="${theme}"] {`;
+    const dark = resolve(darkSel, '--on-accent');
+    assert.ok(dark, `${theme}: dark-mode --on-accent defined`);
+    assert.match(dark, /^#/, `${theme}: dark-mode --on-accent is a concrete hex, not a var`);
+    assert.ok(luminance(dark!) > 0.5, `${theme}: dark-mode --on-accent (${dark}) is light`);
+    const lightSel = theme === 'green'
+      ? ':root[data-theme-mode="light"] {'
+      : `:root[data-theme="${theme}"][data-theme-mode="light"] {`;
+    const expected = theme === 'green' ? '#06251a' : '#ffffff';
+    const light = resolve(lightSel, '--on-accent');
+    if (theme === 'green' || ['amber', 'violet'].includes(theme)) {
+      assert.ok(light, `${theme}: light-mode --on-accent defined`);
+      assert.equal(normalizeHex(light!), normalizeHex(expected), `${theme}: light-mode --on-accent unchanged (${expected})`);
+    } else {
+      // Monochrome themes keep a single declaration for both modes; it must already be light.
+      assert.equal(light, undefined, `${theme}: no separate light override`);
+      assert.equal(normalizeHex(dark!), normalizeHex(expected), `${theme}: single-mode --on-accent is light (${expected})`);
+    }
+  }
+  // amber/violet no longer carry dark ink in dark mode (regression guard for the old values).
+  assert.match(tokens, /:root\[data-theme="amber"\] \{[\s\S]*?--on-accent: #f5f7f5;/);
+  assert.match(tokens, /:root\[data-theme="violet"\] \{[\s\S]*?--on-accent: #f5f7f5;/);
+  assert.doesNotMatch(tokens, /--on-accent: #07130d/);
+  assert.doesNotMatch(tokens, /--on-accent: #201604/);
+  assert.doesNotMatch(tokens, /--on-accent: #1b1033/);
+});
+
+test('accent-filled controls keep consuming var(--on-accent) with no hardcoded label colors', () => {
+  const button = readFileSync(new URL('src/design/Button.vue', fe), 'utf8');
+  const overview = readFileSync(new URL('src/components/DeviceOverview.vue', fe), 'utf8');
+  const primaryRule = button.match(/\.fleet-btn--primary\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.match(primaryRule, /color:\s*var\(--on-accent\)/, 'primary button label uses the token');
+  const dangerRule = button.match(/\.fleet-btn--danger\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.match(dangerRule, /color:\s*var\(--on-accent\)/, 'danger button label uses the token');
+  const banner = style.match(/\.[\w-]*banner[\w-]*\s*\{[^}]*--on-accent[^}]*\}/g) ?? [];
+  assert.ok(banner.length > 0, 'accent-filled floating banner uses the token');
+  for (const rule of banner) assert.match(rule, /var\(--on-accent\)/);
+  const actionLink = [...overview.matchAll(/\.action-link[^\n]*/g)].map(m => m[0]).find(s => s.includes('--on-accent')) ?? '';
+  assert.match(actionLink, /var\(--on-accent\)/, 'accent-filled action link uses the token');
+  for (const src of [button, overview]) {
+    assert.doesNotMatch(src, /\.fleet-btn--primary[^}]*color:\s*#[0-9a-fA-F]{3,8}/, 'no hardcoded primary label color');
+    assert.doesNotMatch(src, /\.action-link[^}]*color:\s*#[0-9a-fA-F]{3,8}/, 'no hardcoded action-link label color');
+  }
+});
+
 test('composer variant backgrounds resolve through each palette without send overrides', () => {
  const button=readFileSync(new URL('src/design/Button.vue',fe),'utf8');
  for(const file of ['src/style.css','src/network.css','src/mobile.css','src/components/Composer.vue']) {
