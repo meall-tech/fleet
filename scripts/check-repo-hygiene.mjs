@@ -64,9 +64,10 @@ for (const f of ['README.md', 'docs/install-and-upgrade.md', 'apps/fleet-sdk/REA
 check('backend engines floor stays >=22.19.0', /">=22\.19\.0"/.test(read('apps/fleet-backend/package.json')));
 
 // 7. No machine-local paths in tracked files.
+const localPathNeedle = ['/home/', 'jpt'].join('');
 const localPathFiles = tracked.filter((f) => {
   if (f.startsWith('vendor/')) return false; // vendored upstream docs may quote paths
-  try { return read(f).includes('/home/jpt'); } catch { return false; }
+  try { return read(f).includes(localPathNeedle); } catch { return false; }
 });
 check('no /home/jpt path remains in tracked files', localPathFiles.length === 0, localPathFiles.join(', '));
 
