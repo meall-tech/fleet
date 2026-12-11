@@ -1,12 +1,12 @@
 # Install, update, and remove Fleet
 
-Fleet runs from a source checkout. There is no native installer or Windows package. The full install requires **Linux with systemd**; individual core deployment also supports macOS launchd.
+Fleet runs from a source checkout. There is no native installer or Windows package. The full install (`./fleet install all`) supports **Linux with systemd** and **macOS** (launchd, no sudo for the UI hub). Windows is unsupported.
 
 ## Before you start
 
 - Install **Node.js 26.13.1 LTS and npm**. The backend pins 26.13.1 in `apps/fleet-backend/.nvmrc`; its compatibility minimum remains 22.19.
 - Have `curl` and a writable checkout. Dependency installation needs network access.
-- For a full install, have working system and user systemd managers. Core installation may ask for your sudo password.
+- For a full install on Linux, have working system and user systemd managers; core installation may ask for your sudo password. On macOS, everything installs as the current user via launchd (no sudo); have Node.js on `PATH`.
 - Remote devices need SSH access; Docker sandboxes need Docker Engine. exe.dev management uses `ssh exe.dev`, not a separate Fleet cloud account.
 
 ## Install a local core and clients
@@ -17,7 +17,7 @@ From the repository root:
 ./fleet install
 ```
 
-This installs SDK/network and TUI dependencies, builds the Web UI, creates or updates one local core, then enables and starts the Web UI user service.
+This installs SDK/network and TUI dependencies, builds the Web UI, creates or updates one local core, then enables and starts the Web UI service. `./fleet install all` is the same command under its explicit spelling.
 
 The default core ID is `workstation`. To choose it explicitly, use `./fleet install --name workstation` **instead of** the command above. An existing single local core is reused and **updated**, not merely attached. Multiple local cores, a conflicting ID, or a Web UI service owned by another checkout cause a refusal.
 
@@ -50,7 +50,9 @@ For documentation, `./fleet setup docs` creates `.venv-docs` and installs the Ze
 
 ## Manage the Web UI service
 
-The hub uses the **user** unit `meall-fleet-ui.service`. The core uses the **system** unit `meall-fleet-backend.service`; these are different services.
+On Linux, the hub uses the **user** unit `meall-fleet-ui.service` and the core uses the **system** unit `meall-fleet-backend.service`; these are different services.
+
+On macOS, the hub installs a per-user LaunchAgent at `~/Library/LaunchAgents/meall-fleet-ui.plist` and the core installs a LaunchAgent at `~/Library/LaunchAgents/meall-fleet-backend.plist`. Neither requires sudo — launchd manages both in your user session, unlike the Linux core service which runs as a system unit and may prompt for sudo. Logs for both go to `$FLEET_HOME` (`backend.log`, `ui.log`).
 
 ```sh
 ./fleet service install
@@ -58,7 +60,9 @@ The hub uses the **user** unit `meall-fleet-ui.service`. The core uses the **sys
 ./fleet service status
 ```
 
-`service install` writes and enables the unit; it does not build the UI or start it. `stop`, `restart`, and `uninstall` are also available. Service uninstall retains Fleet data.
+`service install` writes and enables the service; it does not build the UI or start it. `stop`, `restart`, and `uninstall` are also available. Service uninstall retains Fleet data.
+
+On macOS you can inspect the hub with `launchctl print gui/$(id -u)/meall-fleet-ui` and the core with `launchctl print gui/$(id -u)/meall-fleet-backend`. To apply plist edits, run `launchctl bootout gui/$(id -u)/<label>` then `./fleet service start` (hub) or `./fleet device start <core>`.
 
 Set `FLEET_HUB_HOST` / `FLEET_HUB_PORT` before installation to change the hub's default `127.0.0.1:14781` address. The installed unit captures these values. See [security](security.md#network-exposure) before changing the bind address.
 
@@ -108,7 +112,7 @@ Pack compatibility ranges are enforced after upgrading. An archive that excludes
 
 The launcher removes the selected local core's service and device entry, this checkout's Web UI service, component `node_modules`, the generated Web UI build, and documentation artifacts (`.venv-docs`, `site`, `.cache`). The source/docs, core data/provider credentials, client registry, and network YAML remain.
 
-It does not stop or remove remote, Docker, exe.dev, or URL cores. Exit foreground clients first. Use `--name workstation` to select the configured local core explicitly. An untracked local systemd core blocks dependency cleanup.
+It does not stop or remove remote, Docker, exe.dev, or URL cores. Exit foreground clients first. Use `--name workstation` to select the configured local core explicitly. An untracked local systemd core blocks dependency cleanup (Linux only; on macOS the core is a launchd agent owned by the device entry).
 
 ## Erase local data too
 
