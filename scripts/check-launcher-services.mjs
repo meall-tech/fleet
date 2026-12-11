@@ -80,6 +80,24 @@ const APP = join(root, 'apps/fleet-web');
   rmSync(home, { recursive: true, force: true });
 }
 
+// --- macOS: a failing launchctl must surface the intended 'not loaded' error ---
+// Regression guard: the old one-line pipeline `launchctl print ... | sed ... || { ... }`
+// silently exited 0 because the pipeline status was sed's, not launchctl's.
+{
+  const { home, bin, log } = sandbox();
+  const env = { FAKE_OS: 'Darwin' };
+  writeFileSync(join(bin, 'launchctl'), '#!/bin/sh\necho "launchctl failing" >> "$SANDBOX_LOG"\nexit 1\n', { mode: 0o755 });
+  let r = run(env, home, bin, log, ['service', 'status']);
+  check('darwin: failing launchctl makes status exit non-zero', r.status !== 0, `status=${r.status} stdout=${r.stdout.trim()}`);
+  check('darwin: failing launchctl status prints the not-loaded error',
+    r.stderr.includes('not loaded') && r.stderr.includes('fleet service install'), r.stderr.trim());
+  // A succeeding launchctl that prints no state line must also not be mistaken for OK output.
+  writeFileSync(join(bin, 'launchctl'), '#!/bin/sh\necho "launchctl print empty" >> "$SANDBOX_LOG"\nexit 0\n', { mode: 0o755 });
+  r = run(env, home, bin, log, ['service', 'status']);
+  check('darwin: status with no state line exits 0 silently', r.status === 0 && r.stdout.trim() === '', r.stderr.trim());
+  rmSync(home, { recursive: true, force: true });
+}
+
 // --- Linux systemd path must stay byte-for-byte unchanged ---
 {
   const { home, bin, log } = sandbox();

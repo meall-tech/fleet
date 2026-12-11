@@ -407,8 +407,11 @@ EOF
             stop) ui_service_stop ;;
             restart) ui_service_stop; ui_service_start ;;
             status)
-              launchctl print "gui/$(id -u)/$LAUNCHD_LABEL" 2>/dev/null |
-                sed -n 's/^.*state = //p' || { printf 'meall-fleet-ui is not loaded (no plist installed? run: fleet service install)\n' >&2; exit 1; }
+              status_output=$(launchctl print "gui/$(id -u)/$LAUNCHD_LABEL" 2>/dev/null) || {
+                printf 'meall-fleet-ui is not loaded (no plist installed? run: fleet service install)\n' >&2
+                exit 1
+              }
+              printf '%s\n' "$status_output" | sed -n 's/^.*state = //p'
               ;;
           esac
         else
