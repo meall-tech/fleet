@@ -6,7 +6,7 @@ Install the components you change, run their checks, and exercise the affected c
 
 Use Node.js **26.13.1 LTS** and npm. The pin is `apps/fleet-backend/.nvmrc`, not a root `.nvmrc`; backend compatibility starts at 22.19.
 
-The launcher is POSIX shell. Full local installation requires Linux/systemd; core deployment supports Linux systemd and macOS launchd. Docker workflows need Docker Engine. SSH deployment needs rsync and host access appropriate for the service manager. See [installation](install-and-upgrade.md) rather than treating a component build as a platform installer.
+The launcher is POSIX shell. Full local installation supports Linux (systemd) and macOS (launchd, without sudo). Docker workflows need Docker Engine. SSH deployment needs rsync and host access appropriate for the service manager. See [installation](install-and-upgrade.md) rather than treating a component build as a platform installer.
 
 ## Repository map
 

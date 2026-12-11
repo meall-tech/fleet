@@ -21,14 +21,14 @@ Run agents on your own computer, a remote machine, or a Docker desktop. Connect 
 
 ## Start on one computer
 
-From a Fleet checkout on Linux with systemd:
+From a Fleet checkout (Linux with systemd, or macOS with launchd):
 
 ```sh
 ./fleet install
 ./fleet tui
 ```
 
-The installer starts a local core and Web UI service. Open **http://127.0.0.1:14781/** for the browser client. It may ask for sudo to install the core service.
+The installer starts a local core and Web UI service. Open **http://127.0.0.1:14781/** for the browser client. On Linux, core installation may ask for your sudo password; on macOS everything installs via launchd as the current user, without sudo.
 
 Only want clients? See [component-only installation](install-and-upgrade.md). You don't need a local core to use remote ones.
 
@@ -80,7 +80,7 @@ Install a reviewed pack to add backend behavior and Web UI panels. Build your ow
 [See the architecture](architecture.md) for process boundaries and data locations.
 
 !!! note "Current platform support"
-    The all-in-one installer requires Linux and systemd. Managed SSH cores support Linux/systemd and macOS/launchd. Native Windows installers are not available yet.
+    The all-in-one installer supports Linux (systemd) and macOS (launchd, without sudo). Managed SSH cores support Linux/systemd and macOS/launchd. Native Windows installers are not available yet.
 
 ## Keep the useful references close
 

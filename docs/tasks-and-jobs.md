@@ -155,7 +155,7 @@ Definitions use stable task names `demo.job.<job-id>` and explicit versions. Cha
 
 ### Retention
 
-`demo.job-runs` keeps a target of 30 run records per conversation. Starting a new job evicts oldest terminal records first; live/waiting runs are retained even when this exceeds 30. Each phase keeps at most 40 step records. Details/output are clipped, and forks start a fresh job-run document.
+`demo.job-runs` keeps a target of 30 run records per conversation. Hiding a finished run from the owner's listing is separate: `POST C/runs/:runId/archive` on [the API reference](api-reference.md) archives the run's workers and hides the record without deleting it. Starting a new job evicts oldest terminal records first; live/waiting runs are retained even when this exceeds 30. Each phase keeps at most 40 step records. Details/output are clipped, and forks start a fresh job-run document.
 
 Do not use the document as permanent audit storage. Retained task outcomes and conversation entries are separate from this bounded workflow record.
 

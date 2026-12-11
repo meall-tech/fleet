@@ -88,7 +88,7 @@ Configuration applies to subsequent requests. Changing an agent's cwd does not r
 
 Reaching the tool-round limit stops the run after that round's tools finish. The conversation and its results remain available. Use `/continue` in either client, or the Web chat's continuation button, to resume without adding a synthetic user message. The API is `POST .../continue` with `{requestId}`; it is for idle conversations and rejects a busy one.
 
-Read-only removes Fleet's known writer names: `bash`, `write`, `edit`, `update_state`, `run_durable_job`, `subagent`, `start_session`. Agent detail reports each tool's `writes`, `offered`, schema and replay policy.
+Read-only removes Fleet's known writer names: `bash`, `write`, `edit`, `update_state`, `run_durable_job`, `subagent`, `start_session`, `start_agent`, `publish_artifact`, `validate_pack` and `request_pack_install`. Agent detail reports each tool's `writes`, `offered`, schema and replay policy.
 
 This classification is a fixed built-in list; arbitrary extension tools have no automatic write annotation. The setting does not block direct state/job APIs or sandbox the service account. See [Security](security.md), rather than relying on the label for isolation.
 

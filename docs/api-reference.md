@@ -52,6 +52,9 @@ Directory results contain at most 500 sorted non-hidden child directories, exclu
 | `GET /v1/sessions/:s/tasks` | `status=live|terminal` (default `terminal`); terminal `limit` default 20, clamped 1–200 | `TaskNode[]` live / `TaskOutcome[]` terminal |
 | `POST /v1/sessions/:s/tasks/:taskId/abort` | — | `{status}` from runtime abort |
 | `GET /v1/sessions/:s/inspect` | — | pi-durable recovery inspection |
+| `GET /v1/sessions/:s/operator-inputs` | — | Pending `OperatorInputRequest[]` |
+| `POST /v1/sessions/:s/operator-inputs/:id/reply` | `{value:string}` | **204** empty body |
+| `POST /v1/sessions/:s/operator-inputs/:id/cancel` | — | **204** empty body |
 | `GET /v1/sessions/:s/submissions/:id` | `waitMs` optional, capped at 300000 | `SendResult` (HTTP 200, even queued/pending) |
 
 `SessionSummary`: `{id,name,cwd,model,createdAt,dbPath,busy,agents,compaction,error?}`. `model` is an ID string; obtain the provider from agent config. Unavailable sessions retain catalog metadata and `error`, with empty `agents` and `busy:false`.
@@ -61,6 +64,20 @@ Creation requires an existing backend directory. Relative cwd resolves against t
 Archive aborts foreground/background work, closes the harness, moves its database directory and removes active catalog/name records. It does not delete the workspace. No restore route exists.
 
 `CompactionSettings`: `{enabled,reserveTokens,backgroundTokens,keepRecentTokens}`. Accepted integer ranges: reserve 1024–1000000, background 0–1000000, recent 500–200000. These are margins, not absolute trigger positions; see [compaction](agents-and-sessions.md#reset-fork-compaction).
+
+### Operator inputs
+
+Agents can block on an operator decision with the core `inputs.ask` tool; these routes are the operator side of that request. `GET /v1/sessions/:s/operator-inputs` lists only currently `pending` requests of that session, ordered by `createdAt` then `id`.
+
+`OperatorInputRequest`: `{id, requestKey, sessionId, agentId, title, prompt, secret, choices?, state, createdAt}`.
+
+- `id` is a UUID path value for the reply/cancel routes; `agentId` is the numeric conversation ID (as a string); `createdAt` is epoch milliseconds.
+- `title` is at most 200 characters, `prompt` at most 4000. `secret:true` requests never carry `choices`; otherwise `choices` is 1–32 nonblank strings of at most 200 characters.
+- `state` is `pending`, `answered`, `cancelled` or `interrupted`. A backend restart marks pending requests `interrupted`; the list never returns them.
+
+`POST …/reply` body is `{value:string}`, at most 4000 characters without NUL; when the request offered `choices`, the value must match one of them exactly. Both actions require the request to still be pending in this session: unknown ids return `404`, non-pending ones `409 conflict`, and invalid bodies `400`. On success the awaiting agent tool resolves (reply) or faults (cancel), the request leaves the pending list, and the response is an empty **204**.
+
+When the session's or agent's abort fires — foreground abort, archive or a core restart while the agent still waits — the agent-side request faults with `503 unavailable` ("Operator input was cancelled") and the stored request becomes `cancelled` or `interrupted`.
 
 ## Agents and messages
 
@@ -130,8 +147,11 @@ The backend also accepts shorthand `{goal:string}`, `{increment:true}` or `{note
 | `GET C/jobs` | — | `JobDef[]`; core definitions need no pack activation |
 | `POST C/jobs` | `{job,input?}`; accepts `Idempotency-Key` | **201** `{taskId}` |
 | `POST C/jobs/:taskId/approval` | `{approved:boolean}` | `{ok:true}`; `409 conflict` unless approval is pending in this agent's run record |
+| `GET C/runs` | `filter=active|archived|all` (default `active`) | Job-run records of this conversation, newest first |
+| `POST C/runs/:runId/archive` | — | `{archived:<run id>}`; idempotent retries add `{idempotent:true}` |
+| `POST C/runs/:runId/unarchive` | — | `{unarchived:<run id>}`; idempotent retries add `{idempotent:true}` |
 
-There is no standalone job-run GET route. Fetch `C/docs/demo.job-runs`, subscribe to `C/events?docs=demo.job-runs`, or use core `check_durable_job`.
+Run listings are per owning conversation; there is no session-wide run route. `active` hides archived runs and runs whose workers are all archived (transitively); `archived` returns exactly those; `all` returns everything. Archiving a run stops and hides every top-level worker of the run (each worker and everything it owns) but deletes nothing; restore brings the run and its workers back unless a descendant was archived independently (explicit agent-archive rows stay archived). Archived runs cannot be approved, aborted or restored through mutation APIs (`409`). This is separate from `DELETE C/inbox/:submissionId` and from run retention: `demo.job-runs` keeps a bounded record target per conversation (see [tasks and jobs](tasks-and-jobs.md#retention)). For full run detail fetch `C/docs/demo.job-runs`, subscribe to `C/events?docs=demo.job-runs`, or use core `check_durable_job`.
 
 | Job | Inputs: default; limits | Phases |
 |---|---|---|
