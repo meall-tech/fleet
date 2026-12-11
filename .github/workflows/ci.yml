@@ -14,10 +14,13 @@ jobs:
         with:
           node-version: 26.13.1
 
-      - name: Install SDK and backend dependencies
+      - name: Install SDK, backend and pack dependencies
         run: |
           npm --prefix apps/fleet-sdk ci
           npm --prefix apps/fleet-backend ci
+          # The backend tsconfig compiles pack sources; their dependencies must exist.
+          npm --prefix packs/proactive-ops ci --ignore-scripts
+          npm --prefix packs/browser ci --ignore-scripts
 
       - name: SDK check and tests
         run: |
@@ -27,6 +30,8 @@ jobs:
       - name: Backend check and tests
         run: |
           npm --prefix apps/fleet-backend run check
+          # pack-review-api tests install dist/fleet-browser.zip; build it from source.
+          ./fleet pack build packs/browser --out dist/fleet-browser.zip
           npm --prefix apps/fleet-backend test
 
       - name: TUI dependencies, check and tests
