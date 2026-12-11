@@ -168,7 +168,7 @@ The Tuxee source is vendored under `vendor/tuxee/`; its upstream attribution, li
 
 ## Licensing
 
-MeAll Fleet is **source-available, free for noncommercial use**; it is not open source. The product is licensed under the [PolyForm Noncommercial 1.0.0](LICENSE): free for personal, educational, research, and internal-noncommercial use. Commercial use requires a separate license from MeAll Technologies; contact mailto:mail@meall.tech.
+MeAll Fleet is **source-available, free for noncommercial use**. The product is licensed under the [PolyForm Noncommercial 1.0.0](LICENSE): free for personal, educational, research, and internal-noncommercial use. Commercial use requires a separate license from MeAll Technologies; contact mailto:mail@meall.tech.
 
 The vendored Tuxee source under `vendor/tuxee/` keeps its upstream MIT license and third-party notices (`vendor/tuxee/LICENSE`, `vendor/tuxee/THIRD_PARTY_NOTICES.md`, `vendor/tuxee/web/dist/licenses/`).
 
