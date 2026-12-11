@@ -53,7 +53,7 @@ Packs can orchestrate task-owned subagents, persistent named agents and independ
 The [Browser pack](docs/browser-pack.md) provides real Chromium tools, captures and explicit companion pairing. [Published files](docs/artifacts.md) travel from their core to Web/TUI clients through authenticated artifact streams instead of unusable local paths.
 ## Requirements
 
-- Node.js 26.13.1 LTS and npm (backend compatibility minimum: Node.js 22.19).
+- Node.js 26.13.1 LTS and npm (backend compatibility minimum: Node.js 22.19; pinned in `apps/fleet-backend/.nvmrc`).
 - Linux/macOS shell for `./fleet`; the launcher is a POSIX shell script.
 - SSH access and a compatible service manager for SSH provisioning.
 - Docker Engine for managed Docker sandboxes.
