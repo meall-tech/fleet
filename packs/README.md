@@ -6,7 +6,7 @@ State, durable jobs, history search, file publication and the authoring workflow
 
 ## Proactive Ops
 
-Source: [`packs/proactive-ops`](../packs/proactive-ops). It uses the public Pack SDK, not private Fleet Store imports.
+Source: [`packs/proactive-ops`](packs/proactive-ops). It uses the public Pack SDK, not private Fleet Store imports.
 
 This is an optional advanced example, not installed by `fleet install` or device provisioning. Build and install it explicitly. Core upgrades do not replace independently installed pack archives; rebuild and upgrade this pack separately when moving to a new Pi Durable version. The current example targets Pi Durable 1.6.
 
@@ -26,7 +26,7 @@ The demo analyzes mock logs and simulates rollout; it does not deploy a real ser
 
 ## Browser
 
-Source: [`packs/browser`](../packs/browser). It provides real Chromium navigation, inspection, pointer/text input, screenshots, PDFs, downloads and a durable capture job.
+Source: [`packs/browser`](packs/browser). It provides real Chromium navigation, inspection, pointer/text input, screenshots, PDFs, downloads and a durable capture job.
 
 ```sh
 npm ci --prefix packs/browser --ignore-scripts
