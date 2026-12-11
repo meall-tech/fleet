@@ -22,7 +22,7 @@ For example, an SSH core with a non-default data home and default provider:
 
 ```yaml
 defaults:
-  node: 24
+  node: 26.13.1  # matches the built-in default; override explicitly when a core must pin a different Node version
   port: 4780
   start_dirs: ["~/fleet-work"]
 devices:

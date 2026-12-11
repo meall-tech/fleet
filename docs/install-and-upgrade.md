@@ -52,7 +52,7 @@ For documentation, `./fleet setup docs` creates `.venv-docs` and installs the Ze
 
 On Linux, the hub uses the **user** unit `meall-fleet-ui.service` and the core uses the **system** unit `meall-fleet-backend.service`; these are different services.
 
-On macOS, the hub installs a per-user LaunchAgent at `~/Library/LaunchAgents/meall-fleet-ui.plist` and the core installs a LaunchAgent at `~/Library/LaunchAgents/meall-fleet-backend.plist`. Neither requires sudo — launchd manages both in your user session, unlike the Linux core service which runs as a system unit and may prompt for sudo. Logs for both go to `$FLEET_HOME` (`backend.log`, `ui.log`).
+On macOS, the hub installs a per-user LaunchAgent at `~/Library/LaunchAgents/meall-fleet-ui.plist` and the core installs a LaunchAgent at `~/Library/LaunchAgents/com.meall.fleet.backend.plist` (labels differ: the hub uses `meall-fleet-ui`, the core uses `com.meall.fleet.backend`). Neither requires sudo — launchd manages both in your user session, unlike the Linux core service which runs as a system unit and may prompt for sudo. Logs for both go to `$FLEET_HOME` (`backend.log`, `ui.log`).
 
 ```sh
 ./fleet service install
@@ -62,7 +62,7 @@ On macOS, the hub installs a per-user LaunchAgent at `~/Library/LaunchAgents/mea
 
 `service install` writes and enables the service; it does not build the UI or start it. `stop`, `restart`, and `uninstall` are also available. Service uninstall retains Fleet data.
 
-On macOS you can inspect the hub with `launchctl print gui/$(id -u)/meall-fleet-ui` and the core with `launchctl print gui/$(id -u)/meall-fleet-backend`. To apply plist edits, run `launchctl bootout gui/$(id -u)/<label>` then `./fleet service start` (hub) or `./fleet device start <core>`.
+On macOS you can inspect the hub with `launchctl print gui/$(id -u)/meall-fleet-ui` and the core with `launchctl print gui/$(id -u)/com.meall.fleet.backend`. To apply plist edits, run `launchctl bootout gui/$(id -u)/<label>` then `./fleet service start` (hub) or `./fleet device start <core>`.
 
 Set `FLEET_HUB_HOST` / `FLEET_HUB_PORT` before installation to change the hub's default `127.0.0.1:14781` address. The installed unit captures these values. See [security](security.md#network-exposure) before changing the bind address.
 

@@ -28,7 +28,7 @@ First run `./fleet setup network`. Choose **one** example below and replace its 
 ./fleet device add local workstation
 ```
 
-Linux uses a system-wide systemd core service; macOS uses a per-user launchd agent. The full `./fleet install` also installs clients and the hub, but is Linux/systemd-only.
+Linux uses a system-wide systemd core service; macOS uses a per-user launchd agent. The full `./fleet install` also installs clients and the hub, and supports Linux (systemd) and macOS (launchd, without sudo).
 
 A manually written local YAML entry can omit `service`. Its `up` flow prepares dependencies/environment; you must start the backend yourself. It has no managed restart/uninstall lifecycle.
 

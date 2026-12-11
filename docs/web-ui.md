@@ -149,9 +149,20 @@ The REST proxy rejects `/events` paths. Arbitrary pack SSE endpoints are not aut
 | Route | Purpose |
 |---|---|
 | `GET /api/network` | Token-free registry view, status, info, last tree, icon descriptor |
+| `GET /api/network/management` | Management authorization state; loopback-only callers receive the operator key when enabled |
+| `POST /api/network/management/attach-url` | Attach a URL device from the browser |
+| `POST /api/network/management/attach-docker` | Attach a Docker sandbox device |
+| `POST /api/network/management/provision` | Start a browser-driven device provisioning operation |
+| `POST /api/network/management/provision-status` | Poll that operation's progress record |
+| `POST /api/network/management/detach` | Remove a device from the registry |
 | `POST /api/network/management/device-icon` | Set/clear a device's icon descriptor (`{id, icon}`) |
+| `POST /api/network/management/docker-power` | Start/stop a Docker device's container |
+| `POST /api/network/management/docker-delete` | Request deletion of a Docker device (recorded as a `deletions/` intent) |
+| `POST /api/network/management/desktop` | Open the Docker device's desktop session in the browser, or reveal its password |
 | `POST /api/devices/:id/check` | Probe device; send JSON (for example `{}`) |
 | `GET` / `PUT /api/ui-state/:key` | Read/write browser preferences |
 | `GET /api/stream` | Open a tab's multiplexed SSE connection |
 | `PUT /api/stream/:streamId` | Replace subscriptions |
 | `ALL /api/devices/:id/v1/*` | Authenticated device REST/asset proxy |
+| `GET /api/notifications/feature`, `/api/notifications/vapid`, `/api/notifications/register-token` | Browser push-notification feature state, VAPID public key and scoped service-worker registration token (the token route is reachable from remote browser installs; unknown hosts are still rejected) |
+| `POST /api/notifications/subscriptions`, `DELETE /api/notifications/subscriptions/:id` | Store/remove a browser push subscription (authorized) |

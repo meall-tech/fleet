@@ -105,6 +105,7 @@ Errors use a stable code and human-readable message:
 | `busy` | 409 | Retry later or choose queue/steer |
 | `conflict` | 409 | Refresh revision/approval/pack state |
 | `ambiguous` | 409 | Use IDs rather than duplicate names |
+| `archived` | 409 | The agent/run is archived; unarchive it or select another agent |
 | `unavailable` | 503 | Resolve a session/runtime/storage problem |
 | `internal` | 500 | Inspect backend logs; don't blindly repeat effects |
 | `offline` | Client/proxy | Check connectivity; SDK/hub transport failure, not an ordinary core route result |

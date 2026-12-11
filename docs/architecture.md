@@ -32,7 +32,7 @@ The backend requires Node 22.19 or newer; the checkout pins Node 26.13.1 LTS. St
 
 The default listener is `127.0.0.1:4780`. Binding to `0.0.0.0` also prints available IPv4 addresses. Fleet itself serves HTTP; HTTPS belongs at a proxy or another trusted transport boundary.
 
-The Linux/systemd installation runs tools as the backend service account. Docker changes the filesystem and process boundary, not the agent model: mount both persistent data and required workspaces. SSH, exe.dev and direct URLs describe how clients reach/deploy a device; execution still happens on that device.
+On a managed Linux core, tools run as the backend systemd system-service account. On a managed macOS core, tools run under the same user account that owns the launchd agent — the service is per-user, not a separate service account. A Docker sandbox changes the filesystem and process boundary, not the agent model: mount both persistent data and required workspaces. SSH, exe.dev and direct URLs describe how clients reach/deploy a device; execution still happens on that device, under the service manager of that host.
 
 ## Data layout and persistence
 
@@ -42,6 +42,11 @@ The Linux/systemd installation runs tools as the backend service account. Docker
 |---|---|
 | `catalog.sqlite` | Persistent device UID; session names, absolute cwd/DB paths and models; agent names; saved idempotency responses; spawned-session receipts; compaction settings; managed-agent mappings |
 | `app-state.sqlite` | Device-wide App State, initialization/revision metadata and mutation receipts |
+| `operator-inputs.sqlite` | Operator input request records (`id`, `requestKey`, state, `choices`); pending requests are marked `interrupted` on restart |
+| `network.sqlite` | Hub/TUI client registry of configured devices |
+| `deletions/`, `desktop-secrets/`, `device-operations/` | Client-side Docker delete intents, Docker desktop secrets and Web-UI device provisioning operation records |
+
+The client registry lives at the `FLEET_HOME` root: `network.sqlite` holds configured devices, and `deletions/`, `desktop-secrets/` and `device-operations/` hold client-side Docker delete intents, Docker desktop secrets and Web-UI provisioning operation records. When a core and its clients share one machine, `FLEET_DATA_DIR` and `FLEET_HOME` coincide; on remote devices the core store and the client registry are separate directories on separate hosts.
 | `sessions/<uuid>/agent.sqlite` | Conversation entries/configuration, task graph/checkpoints and conversation documents such as `demo.job-runs` |
 | `sessions/<uuid>/artifacts/` | Immutable file blobs and publication receipts; visibility references remain in the session database |
 | `archive/<uuid>-<timestamp>/` | Session database directory moved out of the active catalog by archive |
