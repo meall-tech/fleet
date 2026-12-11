@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, basename, join, relative, resolve } from "node:path";
 import { exeVms, runDeviceAdd } from "../../../../fleet-sdk/src/node/drivers.js";
 import { desktopSecretPath, inspectDockerDevice } from "../../../../fleet-sdk/src/node/docker-device.js";
 import {
+  networkConfigParseMessage,
   readNetworkDocument,
   withNetworkMutation,
   writeNetworkDocument,
@@ -199,10 +200,17 @@ export function submitProvision(
         save("complete");
       });
     } catch (error) {
+      const parseMessage = networkConfigParseMessage(error);
       record.message =
         (error as NodeJS.ErrnoException).code === "NETWORK_BUSY"
           ? "Another Fleet network change is in progress. Retry with a new operation ID."
-          : failure;
+          : parseMessage
+            ? `${basename(file)} could not be parsed: ${parseMessage.trimEnd()} Fix the file and retry.`
+            : failure;
+      console.error(
+        `Provisioning of ${input.id} failed (config: ${resolve(file)}).`,
+        error instanceof Error ? (error.stack ?? error.message) : error,
+      );
       save("failed");
     }
   }

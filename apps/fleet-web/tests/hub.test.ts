@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   bootServer,
@@ -719,6 +719,59 @@ test("real Docker: provision, reveal, pause, resume and detach a Tuxee device", 
     cleanup("rm", "-f", name);
     cleanup("volume", "rm", ...["data", "work", "tuxee-state", "tuxee-root", "tuxee-init"].map((suffix) => `${name}-${suffix}`));
     cleanup("image", "rm", `meall-fleet-sandbox:${id}`);
+    await t.cleanup();
+  }
+});
+
+test("unreadable fleet-network.yaml: mutations name the YAML problem and log the real cause (#144)", async () => {
+  const t = await tempStore();
+  const key = "b".repeat(64);
+  const file = join(t.root, "fleet-network.yaml");
+  writeFileSync(file, 'devices:\n  broken-icon:\n    kind: url\n    url: "http://127.0.0.1:1"\n');
+  const hub = await bootHub(join(t.root, "hub"), file, { FLEET_HUB_OPERATOR_KEY: key });
+  try {
+    const post = (path: string, body: unknown) =>
+      fetch(`${hub.base}/api/network/management/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key}`, origin: hub.base },
+        body: JSON.stringify(body),
+      });
+    // Healthy file: an icon save on a config-source device still succeeds.
+    const healthy = await post("device-icon", { id: "broken-icon", icon: "server" });
+    assert.equal(healthy.status, 200);
+    assert.match(readFileSync(file, "utf8"), /icon: server/);
+    // Then a manual edit breaks the YAML with a duplicate key.
+    writeFileSync(file, `devices:\n  broken-icon:\n    kind: url\n    url: "http://127.0.0.1:1"\n    icon: server\n    host: 127.0.0.1\n    host: 0.0.0.0\n`);
+    const icon = await post("device-icon", { id: "broken-icon", icon: "laptop" });
+    assert.equal(icon.status, 500);
+    const iconMessage = ((await icon.json()) as { error: { message: string } }).error.message;
+    assert.match(iconMessage, /^fleet-network\.yaml could not be parsed: /);
+    assert.match(iconMessage, /Map keys must be unique/);
+    assert.match(iconMessage, /Fix the file and retry\./);
+    assert.ok(!iconMessage.includes(t.root), `leaked filesystem path: ${iconMessage}`);
+    const detach = await post("detach", { id: "broken-icon" });
+    assert.equal(detach.status, 500);
+    assert.match(((await detach.json()) as { error: { message: string } }).error.message, /could not be parsed/);
+    const operation = "0".repeat(36);
+    assert.equal((await post("provision", { operation, id: "next-device", kind: "docker", port: await freePort(), desktopPort: await freePort() })).status, 202);
+    let status: { state?: string; message?: string } = {};
+    await until(async () => {
+      status = (await (await post("provision-status", { operation })).json()) as { state?: string; message?: string };
+      return status.state === "failed";
+    }, 15_000, "provision failure");
+    assert.match(status.message ?? "", /could not be parsed/);
+    // The hub log names the underlying YAML error and the config file path.
+    await until(() => hub.output().includes("Map keys must be unique") && hub.output().includes(file), 10_000, "server log");
+    // Unknown failures keep the generic message but are logged with the cause.
+    rmSync(file);
+    mkdirSync(file);
+    const unknown = await post("detach", { id: "broken-icon" });
+    assert.equal(unknown.status, 500);
+    assert.match(((await unknown.json()) as { error: { message: string } }).error.message, /Could not complete detachment/);
+    await until(() => hub.output().includes("EISDIR") && hub.output().includes(file), 10_000, "server log for unknown failure");
+    rmSync(file, { recursive: true });
+  } finally {
+    await hub.stop();
     await t.cleanup();
   }
 });

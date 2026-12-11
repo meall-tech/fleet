@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { parse, stringify } from "yaml";
+import { parse, stringify, YAMLParseError } from "yaml";
 import { parseNetworkConfig } from "./config.js";
 
 type Document = Record<string, unknown> & { devices?: Record<string, unknown> };
@@ -18,6 +18,13 @@ export function readNetworkDocument(file: string): Document {
     throw Error(`${path}: defaults must be a map`);
   document.devices ??= {};
   return document;
+}
+
+/** Message of a YAML parse failure while reading the network document, else undefined.
+ *  Surfaced to operators so a manually broken file (e.g. a duplicate `host:` key) is
+ *  diagnosable: the message names the problem and line, never a filesystem path. */
+export function networkConfigParseMessage(error: unknown): string | undefined {
+  return error instanceof YAMLParseError ? error.message : undefined;
 }
 
 export function writeNetworkDocument(file: string, document: Document, backup = true): string | undefined {
