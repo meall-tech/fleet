@@ -69,7 +69,7 @@ const localPathFiles = tracked.filter((f) => {
   if (f.startsWith('vendor/')) return false; // vendored upstream docs may quote paths
   try { return read(f).includes(localPathNeedle); } catch { return false; }
 });
-check('no /home/jpt path remains in tracked files', localPathFiles.length === 0, localPathFiles.join(', '));
+check(`no ${localPathNeedle} path remains in tracked files`, localPathFiles.length === 0, localPathFiles.join(', '));
 
 // 8. Community files and CI workflow.
 for (const f of ['CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md', '.github/workflows/ci.yml']) {
