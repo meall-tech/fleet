@@ -1,6 +1,6 @@
 # Fleet SDK
 
-The shared contract, client, models, and device registry used by Fleet backend, Fleet web, Fleet TUI, and network tooling. Source under `src/` has no runtime dependencies; code outside `src/node/` also runs in browsers. `src/node/` uses `yaml`, `node:sqlite`, and child processes, so it needs Node 22.19 or newer (the repository pins 24).
+The shared contract, client, models, and device registry used by Fleet backend, Fleet web, Fleet TUI, and network tooling. Source under `src/` has no runtime dependencies; code outside `src/node/` also runs in browsers. `src/node/` uses `yaml`, `node:sqlite`, and child processes, so it needs Node 22.19 or newer (the repository pins 26.13.1 LTS).
 
 Applications import this code by relative path (`../../fleet-sdk/src/client.ts`) or through `@sdk/*` in the Vite client. It is not published to npm.
 

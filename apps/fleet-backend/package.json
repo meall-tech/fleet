@@ -40,5 +40,6 @@
   },
   "engines": {
     "node": ">=22.19.0"
-  }
+  },
+  "enginesNote": "Compatibility minimum Node.js >=22.19.0; development/CI pin is Node.js 26.13.1 LTS in .nvmrc."
 }

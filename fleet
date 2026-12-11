@@ -2,24 +2,65 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 FLEET_HOME=${FLEET_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/meall-fleet}
+OS=$(uname -s)
 UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 UNIT_FILE=$UNIT_DIR/meall-fleet-ui.service
+LAUNCHD_DIR=$HOME/Library/LaunchAgents
+LAUNCHD_LABEL=meall-fleet-ui
+LAUNCHD_PLIST=$LAUNCHD_DIR/$LAUNCHD_LABEL.plist
 export FLEET_HOME
 HUB_HOST=${FLEET_HUB_HOST:-127.0.0.1}
 HUB_PORT=${FLEET_HUB_PORT:-14781}
 export FLEET_HUB_HOST=$HUB_HOST FLEET_HUB_PORT=$HUB_PORT
 ui_service_matches_root() {
-  [ -f "$UNIT_FILE" ] || return 1
-  command -v systemctl >/dev/null 2>&1 || return 1
-  UI_WORKDIR=$(systemctl --user show meall-fleet-ui.service --property=WorkingDirectory --value 2>/dev/null) || return 1
-  [ "$UI_WORKDIR" = "$ROOT/apps/fleet-web" ]
+  if [ "$OS" = Darwin ]; then
+    [ -f "$LAUNCHD_PLIST" ] || return 1
+    [ -x /usr/libexec/PlistBuddy ] || return 1
+    UI_WORKDIR=$(/usr/libexec/PlistBuddy -c 'Print :WorkingDirectory' "$LAUNCHD_PLIST" 2>/dev/null) || return 1
+    [ "$UI_WORKDIR" = "$ROOT/apps/fleet-web" ]
+  else
+    [ -f "$UNIT_FILE" ] || return 1
+    command -v systemctl >/dev/null 2>&1 || return 1
+    UI_WORKDIR=$(systemctl --user show meall-fleet-ui.service --property=WorkingDirectory --value 2>/dev/null) || return 1
+    [ "$UI_WORKDIR" = "$ROOT/apps/fleet-web" ]
+  fi
+}
+
+ui_service_is_active() {
+  if [ "$OS" = Darwin ]; then
+    launchctl print "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1
+  else
+    systemctl --user is-active --quiet meall-fleet-ui.service
+  fi
+}
+
+ui_service_start() {
+  if [ "$OS" = Darwin ]; then
+    launchctl print "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1 ||
+      launchctl bootstrap "gui/$(id -u)" "$LAUNCHD_PLIST"
+    launchctl kickstart "gui/$(id -u)/$LAUNCHD_LABEL"
+  else
+    systemctl --user start meall-fleet-ui.service
+  fi
+}
+
+ui_service_stop() {
+  if [ "$OS" = Darwin ]; then
+    launchctl bootout "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1 || true
+  else
+    systemctl --user stop meall-fleet-ui.service
+  fi
+}
+
+ui_service_installed() {
+  if [ "$OS" = Darwin ]; then [ -f "$LAUNCHD_PLIST" ]; else [ -f "$UNIT_FILE" ]; fi
 }
 
 ui_update_cleanup() {
   UI_UPDATE_STATUS=$?
   trap - EXIT
   if [ "$UI_WAS_ACTIVE" -eq 1 ]; then
-    systemctl --user start meall-fleet-ui.service >/dev/null 2>&1 || UI_UPDATE_STATUS=1
+    ui_service_start >/dev/null 2>&1 || UI_UPDATE_STATUS=1
   fi
   exit "$UI_UPDATE_STATUS"
 }
@@ -27,7 +68,7 @@ uninstall_restore_ui() {
   UNINSTALL_STATUS=$?
   trap - EXIT
   if [ "$UNINSTALL_UI_WAS_ACTIVE" -eq 1 ]; then
-    systemctl --user start meall-fleet-ui.service >/dev/null 2>&1 || true
+    ui_service_start >/dev/null 2>&1 || true
   fi
   exit "$UNINSTALL_STATUS"
 }
@@ -44,15 +85,15 @@ update_ui_service() {
   fi
 
   UI_WAS_ACTIVE=0
-  if systemctl --user is-active --quiet meall-fleet-ui.service; then
+  if ui_service_is_active; then
     UI_WAS_ACTIVE=1
-    systemctl --user stop meall-fleet-ui.service
+    ui_service_stop
   fi
   trap 'ui_update_cleanup' EXIT
   printf 'Updating local Web UI dependencies and build...\n'
   (cd "$ROOT/apps/fleet-web" && npm ci --no-audit --no-fund --loglevel=error && npm run build)
   if [ "$UI_WAS_ACTIVE" -eq 1 ]; then
-    systemctl --user start meall-fleet-ui.service
+    ui_service_start
     curl --retry 20 --retry-delay 1 --retry-connrefused --max-time 30 -fsS -o /dev/null "http://$HUB_HOST:$HUB_PORT/"
     printf 'Web UI rebuilt, restarted, and responding at http://%s:%s/\n' "$HUB_HOST" "$HUB_PORT"
   else
@@ -79,7 +120,8 @@ setup_docs() {
 usage() {
   cat <<'EOF'
 Usage: fleet COMMAND
-  install [--name CORE]  Set up clients, local core, and local Web UI service
+  install [all] [--name CORE]  Set up clients, local core, and local Web UI service
+                             (Linux with systemd, or macOS; macOS uses launchd without sudo)
   uninstall [--name CORE] [--purge]  Remove local components; preserve data by default
   setup ui|tui|network|docs|browser  Install component dependencies
   ui                 Run the local Web UI hub in foreground
@@ -105,6 +147,7 @@ case "${1:-}" in
     ;;
   install)
     shift
+    if [ "${1:-}" = all ]; then shift; fi
     INSTALL_NAME=
     while [ "$#" -gt 0 ]; do
       case "$1" in
@@ -113,11 +156,16 @@ case "${1:-}" in
         *) usage >&2; exit 2 ;;
       esac
     done
-    [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1 || {
-      echo "Full Fleet install currently requires Linux with systemd." >&2
+    if [ "$OS" = Linux ]; then
+      command -v systemctl >/dev/null 2>&1 || {
+        echo "A full Fleet install on Linux requires systemd; macOS is also supported." >&2
+        exit 1
+      }
+    elif [ "$OS" != Darwin ]; then
+      echo "A full Fleet install supports Linux with systemd and macOS; ${OS} is not supported." >&2
       exit 1
-    }
-    if [ -e "$UNIT_FILE" ] && ! ui_service_matches_root; then
+    fi
+    if ui_service_installed && ! ui_service_matches_root; then
       echo "A Web UI service from another checkout is installed; refusing to replace it." >&2
       exit 1
     fi
@@ -154,13 +202,13 @@ case "${1:-}" in
     fi
     cd "$ROOT"
     export FLEET_INVOKE_DIR=$ROOT
-    if [ -e "$UNIT_FILE" ] && ! ui_service_matches_root; then
+    if ui_service_installed && ! ui_service_matches_root; then
       echo "A Web UI service from another checkout is installed; refusing to remove it." >&2
       exit 1
     fi
     UNINSTALL_UI_WAS_ACTIVE=0
-    if ui_service_matches_root && systemctl --user is-active --quiet meall-fleet-ui.service; then
-      systemctl --user stop meall-fleet-ui.service
+    if ui_service_matches_root && ui_service_is_active; then
+      ui_service_stop
       UNINSTALL_UI_WAS_ACTIVE=1
     fi
     trap 'uninstall_restore_ui' EXIT
@@ -175,7 +223,7 @@ case "${1:-}" in
     else
       "$ROOT/fleet" device remove-local
     fi
-    if [ -e /etc/systemd/system/meall-fleet-backend.service ]; then
+    if [ "$OS" != Darwin ] && [ -e /etc/systemd/system/meall-fleet-backend.service ]; then
       echo "A local core service remains but is not tracked by the selected local device; refusing to remove dependencies." >&2
       exit 1
     fi
@@ -298,7 +346,30 @@ case "${1:-}" in
     action=${2:-}
     case "$action" in
       install)
-        mkdir -p "$UNIT_DIR" "$FLEET_HOME"
+        if [ "$OS" = Darwin ]; then
+          NODE_BIN=$(command -v node) || {
+            echo "node is required to install the Web UI service." >&2
+            exit 1
+          }
+          UI_PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | sed -n '/^\//p' | paste -sd: -)
+          UI_PATH=${UI_PATH:+$UI_PATH:}$(dirname "$NODE_BIN")
+          esc_sed() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
+          mkdir -p "$LAUNCHD_DIR" "$FLEET_HOME"
+          sed \
+            -e "s|__LABEL__|$(esc_sed "$LAUNCHD_LABEL")|g" \
+            -e "s|__NODE__|$(esc_sed "$NODE_BIN")|g" \
+            -e "s|__APP__|$(esc_sed "$ROOT/apps/fleet-web")|g" \
+            -e "s|__HOME__|$(esc_sed "$HOME")|g" \
+            -e "s|__FLEET_HOME__|$(esc_sed "$FLEET_HOME")|g" \
+            -e "s|__HUB_HOST__|$(esc_sed "$HUB_HOST")|g" \
+            -e "s|__HUB_PORT__|$(esc_sed "$HUB_PORT")|g" \
+            -e "s|__PATH__|$(esc_sed "$UI_PATH")|g" \
+            -e "s|__LOG__|$(esc_sed "$FLEET_HOME/ui.log")|g" \
+            "$ROOT/apps/fleet-web/deploy/fleet-ui.plist" > "$LAUNCHD_PLIST"
+          launchctl bootout "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1 || true
+          printf 'Installed LaunchAgent at %s. Start it with: fleet service start\n' "$LAUNCHD_PLIST"
+        else
+          mkdir -p "$UNIT_DIR" "$FLEET_HOME"
         cat >"$UNIT_FILE" <<EOF
 [Unit]
 Description=MeAll Fleet local UI hub
@@ -320,6 +391,7 @@ EOF
         systemctl --user daemon-reload
         systemctl --user enable meall-fleet-ui.service
         printf 'Installed user service. Start it with: fleet service start\n'
+        fi
         ;;
       update)
         case "${3:-}" in
@@ -329,12 +401,32 @@ EOF
         esac
         ;;
       start|stop|restart|status)
-        systemctl --user "$action" meall-fleet-ui.service
+        if [ "$OS" = Darwin ]; then
+          case "$action" in
+            start) ui_service_start ;;
+            stop) ui_service_stop ;;
+            restart) ui_service_stop; ui_service_start ;;
+            status)
+              status_output=$(launchctl print "gui/$(id -u)/$LAUNCHD_LABEL" 2>/dev/null) || {
+                printf 'meall-fleet-ui is not loaded (no plist installed? run: fleet service install)\n' >&2
+                exit 1
+              }
+              printf '%s\n' "$status_output" | sed -n 's/^.*state = //p'
+              ;;
+          esac
+        else
+          systemctl --user "$action" meall-fleet-ui.service
+        fi
         ;;
       uninstall)
-        systemctl --user disable --now meall-fleet-ui.service 2>/dev/null || true
-        rm -f "$UNIT_FILE"
-        systemctl --user daemon-reload
+        if [ "$OS" = Darwin ]; then
+          launchctl bootout "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1 || true
+          rm -f "$LAUNCHD_PLIST"
+        else
+          systemctl --user disable --now meall-fleet-ui.service 2>/dev/null || true
+          rm -f "$UNIT_FILE"
+          systemctl --user daemon-reload
+        fi
         printf 'Removed service unit; Fleet data in %s was kept.\n' "$FLEET_HOME"
         ;;
       *) usage >&2; exit 2 ;;

@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+
+      - name: Install SDK and backend dependencies
+        run: |
+          npm --prefix apps/fleet-sdk ci
+          npm --prefix apps/fleet-backend ci
+
+      - name: SDK check and tests
+        run: |
+          npm --prefix apps/fleet-sdk run check
+          npm --prefix apps/fleet-sdk test
+
+      - name: Backend check and tests
+        run: |
+          npm --prefix apps/fleet-backend run check
+          npm --prefix apps/fleet-backend test
+
+      - name: TUI dependencies, check and tests
+        run: |
+          npm --prefix apps/fleet-tui ci
+          npm --prefix apps/fleet-tui run check
+          npm --prefix apps/fleet-tui test
+
+      - name: Web dependencies, tests and build
+        run: |
+          npm --prefix apps/fleet-web ci
+          npm --prefix apps/fleet-web test
+          npm --prefix apps/fleet-web run build

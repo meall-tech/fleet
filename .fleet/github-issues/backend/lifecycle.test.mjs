@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
-const require = createRequire('/home/jpt/fleet/apps/fleet-backend/package.json');
+const require = createRequire(new URL('../../../apps/fleet-backend/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
 const source = (await readFile(new URL('./index.ts', import.meta.url), 'utf8')).replace(/^import .*?;\n/gm, '').replace('export async function register', 'async function register');
 async function fixture(implementing) {

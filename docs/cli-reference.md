@@ -8,7 +8,7 @@ File arguments to launcher-dispatched commands are relative to your invocation d
 
 | Command | Action |
 |---|---|
-| `install [--name CORE]` | Install clients, create/update one local core, and start the hub; Linux/systemd only |
+| `install [all] [--name CORE]` | Install clients (`setup network`/`ui`/`tui`), create/update one local core via `device ensure-local`, and install+start the Web UI hub. `all` is accepted and identical. Supported on Linux with systemd and on macOS (launchd, no sudo); other platforms are refused with a clear error |
 | `uninstall [--name CORE] [--purge]` | Remove local components; retain data unless confirmed purge |
 | `setup ui\|tui\|network\|docs\|browser` | Install dependencies; UI also builds, docs uses `.venv-docs`; browser installs the optional companion |
 | `ui` | Run the Web hub in the foreground |
@@ -31,7 +31,7 @@ File arguments to launcher-dispatched commands are relative to your invocation d
 ./fleet service update [--if-installed]
 ```
 
-`install` writes/enables the unit; start it separately. `update` installs UI dependencies, rebuilds, and restarts only if previously active. `--if-installed` skips a missing service or one belonging to another checkout. Uninstall keeps data. See [installation](install-and-upgrade.md).
+`install` writes/enables the service: a systemd user unit on Linux, a LaunchAgent plist under `~/Library/LaunchAgents` on macOS (no sudo in either case). Start it separately with `service start`. `update` installs UI dependencies, rebuilds, and restarts only if previously active. `--if-installed` skips a missing service or one belonging to another checkout. Uninstall keeps data. See [installation](install-and-upgrade.md).
 
 ## Device commands
 

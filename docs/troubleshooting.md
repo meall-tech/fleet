@@ -12,9 +12,13 @@ Start with read-only diagnostics. `device start`, `device update`, rotation, and
 
 This runs SDK `npm ci`. Use Node 26.13.1 LTS and ensure npm can reach its registry. The backend pins 26.13.1 and requires at least 22.19; there is no root `.nvmrc`.
 
-### Full install requires Linux/systemd
+### macOS full install was unsupported in earlier versions
 
-This is a platform limit. `./fleet install` needs Linux and systemd, including a working user manager for the hub. macOS cores can use launchd through device setup; the full all-in-one installation is not implemented there.
+`./fleet install all` now supports macOS: the core installs via the existing
+launchd driver (`com.meall.fleet.backend`) and the Web UI hub installs as a
+per-user LaunchAgent (`meall-fleet-ui`), both without sudo. Linux behavior is
+unchanged. See [install-and-upgrade](install-and-upgrade.md) and the agent
+runbook `.agents/install-configure-debug.md`.
 
 ### Documentation setup fails
 
