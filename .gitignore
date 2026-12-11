@@ -24,6 +24,11 @@ node_modules/
 **/test-results/
 coverage/
 
+# Built pack and frontend output (rebuild from source)
+/dist/
+/.packwork/
+eurohpc-aifsw-15-*.md
+
 # Standalone reference demo build (not a product distribution artifact)
 /apps/proactive-dpi-demo/apps/proactive-dpi-fe/dist/
 
