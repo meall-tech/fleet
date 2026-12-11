@@ -15,12 +15,24 @@ source-available, not open source.
 - `CONTRIBUTING.md`, `SECURITY.md`, and a GitHub Actions CI workflow
   (`.github/workflows/ci.yml`) running the per-component checks.
 - `.agents/worklog/` archive of historical agent work products with an index.
+- `.agents/README.md` and `.agents/install-configure-debug.md`: AI-agent
+  guides and an install/configure/debug runbook.
+- macOS full install: `./fleet install all` now works on macOS via launchd
+  (per-user LaunchAgents, no sudo), alongside Linux with systemd; the Web UI
+  hub uses the new `apps/fleet-web/deploy/fleet-ui.plist` template.
+- `scripts/check-launcher-services.mjs`: non-browser regression checks for
+  both service-manager paths of the launcher.
 
 ### Changed
 
 - Repository hygiene: untracked the built root `dist/` pack output (rebuild
   from source), removed stale issue verification documents from `docs/`, and
   relocated root `ISSUE-*` work products to `.agents/worklog/`.
+- Also untracked `apps/fleet-web/apps/fleet-web-fe/dist/` (ignored;
+  `apps/fleet-web/apps/fleet-web-fe/public/` remains the tracked source).
+- README overhauled for the public 1.0: table of contents, requirements and
+  OS matrix, `install all`, command/configuration reference, four example
+  topologies, pack-system section, and an updated repository layout.
 - Node.js target unified to **26.13.1 LTS** across `.nvmrc`,
   `apps/fleet-backend/package.json`, `README.md`,
   `docs/install-and-upgrade.md`, and `apps/fleet-sdk/README.md`
