@@ -10,7 +10,7 @@ flowchart LR
   CoreB -->|persistent storage| Workspace[Workspace and agent state]
 ```
 
-The repository is private and source-distributed. It currently has a shell launcher rather than platform-native installers. Runtime support is Linux-first; SSH deployment supports systemd Linux and launchd macOS hosts. Windows packaging is not provided. The repository has no root product license yet; vendored Tuxee and other third-party license notices are retained in `vendor/tuxee/`.
+The repository is source-available. It currently has a shell launcher rather than platform-native installers. Runtime support is Linux-first; SSH deployment supports systemd Linux and launchd macOS hosts. Windows packaging is not provided. Vendored Tuxee and other third-party license notices are retained in `vendor/tuxee/`; see [Licensing](#licensing).
 
 ## Components
 
@@ -166,6 +166,12 @@ cd apps/fleet-web && npm ci && npm test && npm run build
 
 The Tuxee source is vendored under `vendor/tuxee/`; its upstream attribution, license, and third-party notices are retained. The Docker core build is `apps/fleet-backend/Dockerfile.tuxee`.
 
+## Licensing
+
+MeAll Fleet is **source-available, free for noncommercial use**; it is not open source. The product is licensed under the [PolyForm Noncommercial 1.0.0](LICENSE): free for personal, educational, research, and internal-noncommercial use. Commercial use requires a separate license from MeAll Technologies; contact mailto:mail@meall.tech.
+
+The vendored Tuxee source under `vendor/tuxee/` keeps its upstream MIT license and third-party notices (`vendor/tuxee/LICENSE`, `vendor/tuxee/THIRD_PARTY_NOTICES.md`, `vendor/tuxee/web/dist/licenses/`).
+
 ## Repository layout
 
 ```text
@@ -175,4 +181,5 @@ apps/fleet-tui/       terminal client
 apps/fleet-web/       Web UI hub and client
 vendor/tuxee/         branded Tuxee source and license notices
 fleet                 product launcher
+.agents/              agent worklog and work products
 ```
