@@ -174,6 +174,15 @@ docker run --rm -e USER=root -e LC_ALL=C.UTF-8 --entrypoint /usr/local/go/bin/go
 
 This container is disposable and mounts no core data. `USER` supplies the keeper fixture's account; the UTF-8 locale keeps Unicode prompt tests independent of the host shell environment.
 
+## AI agent guides
+
+Orientation and runbooks written for AI agents operating on this repository
+live in `.agents/`: a directory purpose note (`README.md`), the install,
+configuration, and debugging runbook (`install-configure-debug.md`), and the
+dated work products under `.agents/worklog/` (indexed in that directory's
+README). These are plain repository files, not part of the built docs site;
+keep them consistent with `docs/`, which stays authoritative.
+
 ## Release and distribution limits
 
 Fleet is distributed as this source checkout; native installers, Windows packaging, and a published SDK package are not provided. Updates deploy the selected checkout version, not an automatic release download. Network bundles move connection definitions/tokens, not core data.
