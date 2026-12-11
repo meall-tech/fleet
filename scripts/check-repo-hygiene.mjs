@@ -83,6 +83,41 @@ check('CI workflow pins the Node target and runs the component checks',
   ci.includes('npm --prefix apps/fleet-web run build'));
 check('SECURITY.md uses the agreed contact', read('SECURITY.md').includes('mail@meall.tech'));
 
+// 9. Issue #138: untracked web frontend dist.
+const feDist = 'apps/fleet-web/apps/fleet-web-fe/dist';
+check('no tracked files under apps/fleet-web/apps/fleet-web-fe/dist/',
+  !tracked.some((f) => f.startsWith(`${feDist}/`)));
+check('.gitignore covers the web frontend dist', gitignore.includes(`${feDist}/`));
+
+// 10. Issue #138: README overhaul.
+check('README has a table of contents', readme.includes('## Contents'));
+check('README pins exact Node version', readme.includes('Node.js 26.13.1 LTS'));
+check('README documents install all', readme.includes('`./fleet install all`') || readme.includes('./fleet install all'));
+check('README has a command reference', readme.includes('## Command reference'));
+check('README has a configuration reference', readme.includes('## Configuration reference'));
+check('README has four topology diagrams',
+  (readme.match(/```mermaid/g) || []).length >= 5, 'needs the overview diagram plus four topologies');
+check('README has a pack-system section', readme.includes('## Packs'));
+check('README layout includes .agents/, .fleet/, packs/, docs/, scripts/',
+  readme.includes('.agents/') && readme.includes('.fleet/') && readme.includes('packs/') &&
+  readme.includes('docs/') && readme.includes('scripts/'));
+
+// 11. Issue #138: macOS install support.
+const launcherSrc = read('fleet');
+check('launcher accepts install all', launcherSrc.includes('[ "${1:-}" = all ]'));
+check('launcher installs the hub via launchd on macOS',
+  launcherSrc.includes('launchctl bootstrap') && launcherSrc.includes('LAUNCHD_PLIST'));
+check('launcher keeps systemd behavior on Linux',
+  launcherSrc.includes('systemctl --user daemon-reload') && launcherSrc.includes('meall-fleet-ui.service'));
+check('hub LaunchAgent template exists', existsSync(join(root, 'apps/fleet-web/deploy/fleet-ui.plist')));
+check('install-and-upgrade documents macOS without sudo',
+  read('docs/install-and-upgrade.md').includes('macOS'));
+
+// 12. Issue #138: .agents/ guides.
+check('.agents/README.md exists', existsSync(join(root, '.agents/README.md')));
+check('.agents/install-configure-debug.md exists', existsSync(join(root, '.agents/install-configure-debug.md')));
+check('docs reference the agent runbook', read('docs/development.md').includes('.agents/install-configure-debug.md'));
+
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);

@@ -180,7 +180,8 @@ Orientation and runbooks written for AI agents operating on this repository
 live in `.agents/`: a directory purpose note (`README.md`), the install,
 configuration, and debugging runbook (`install-configure-debug.md`), and the
 dated work products under `.agents/worklog/` (indexed in that directory's
-README). These are plain repository files, not part of the built docs site;
+README). These are plain repository files (`install-configure-debug.md` is
+the install/configure/debug runbook, e.g. `.agents/install-configure-debug.md`), not part of the built docs site;
 keep them consistent with `docs/`, which stays authoritative.
 
 ## Release and distribution limits
