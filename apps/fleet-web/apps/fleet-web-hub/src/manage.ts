@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { readFileSync } from "node:fs";
@@ -5,6 +6,7 @@ import { resolve } from "node:path";
 import type { Express, RequestHandler } from "express";
 import {
   detachNetworkDevice,
+  networkConfigParseMessage,
   readNetworkDocument,
   withNetworkMutation,
   writeNetworkDocument,
@@ -30,6 +32,34 @@ const validPort = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 65535;
 const validOperation = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9-]{36}$/.test(value);
+
+const NETWORK_BUSY = { status: 409, message: "Another Fleet network change is in progress." } as const;
+
+/**
+ * Operator-facing failure for a network-management mutation (#144).
+ * Maps YAML parse failures of the config file to an actionable message naming the
+ * file and the YAML problem, keeps NETWORK_BUSY as a 409, and always logs the real
+ * cause (message and config path) for unknown failures that stay generic.
+ */
+function networkMutationFailure(
+  error: unknown,
+  file: string,
+  fallback: { status: number; message: string },
+): { status: number; message: string } {
+  if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY") return NETWORK_BUSY;
+  const name = basename(file);
+  const parseMessage = networkConfigParseMessage(error);
+  if (parseMessage)
+    return {
+      status: fallback.status,
+      message: `${name} could not be parsed: ${parseMessage.trimEnd()} Fix the file and retry.`,
+    };
+  console.error(
+    `${fallback.message} (config: ${resolve(file)})`,
+    error instanceof Error ? (error.stack ?? error.message) : error,
+  );
+  return fallback;
+}
 
 async function verifyCore(endpoint: string | URL, token: string): Promise<string> {
   const response = await fetch(new URL("/v1/device", endpoint), {
@@ -218,14 +248,13 @@ export function mountManagement(
         return res.status(201).json({ id });
       });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
-        return fail(409, "Another Fleet network change is in progress.");
-      return fail(
-        500,
-        saved
+      const failure = networkMutationFailure(error, file, {
+        status: 500,
+        message: saved
           ? "Definition saved, but registration failed. Recover it with Fleet CLI."
           : "Could not save the network definition.",
-      );
+      });
+      return fail(failure.status, failure.message);
     }
   });
   app.post(`${path}/detach`, authorize, async (req, res) => {
@@ -241,9 +270,11 @@ export function mountManagement(
       });
       return res.json({ id });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
-        return fail(409, "Another Fleet network change is in progress.");
-      return fail(500, "Could not complete detachment. Retry detaching the device.");
+      const failure = networkMutationFailure(error, file, {
+        status: 500,
+        message: "Could not complete detachment. Retry detaching the device.",
+      });
+      return fail(failure.status, failure.message);
     }
   });
   /** Minimal per-device metadata edit (#127): set or clear an attached device's icon. */
@@ -296,9 +327,11 @@ export function mountManagement(
         return res.json({ id, icon: iconValue });
       });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
-        return fail(409, "Another Fleet network change is in progress.");
-      return fail(500, "Could not save the device icon.");
+      const failure = networkMutationFailure(error, file, {
+        status: 500,
+        message: "Could not save the device icon.",
+      });
+      return fail(failure.status, failure.message);
     }
   });
   app.post(`${path}/docker-power`, authorize, async (req, res) => {
@@ -318,12 +351,12 @@ export function mountManagement(
         return res.json({ id, paused });
       });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
-        return fail(409, "Another Fleet network change is in progress.");
-      return fail(
-        422,
-        "Could not change Docker state. Check Docker access and matching container ownership and ports.",
-      );
+      const failure = networkMutationFailure(error, file, {
+        status: 422,
+        message:
+          "Could not change Docker state. Check Docker access and matching container ownership and ports.",
+      });
+      return fail(failure.status, failure.message);
     }
   });
   app.post(`${path}/attach-docker`, authorize, async (req, res) => {
@@ -387,14 +420,13 @@ export function mountManagement(
         return res.status(201).json({ id });
       });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "NETWORK_BUSY")
-        return fail(409, "Another Fleet network change is in progress.");
-      return fail(
-        saved ? 500 : 422,
-        saved
+      const failure = networkMutationFailure(error, file, {
+        status: saved ? 500 : 422,
+        message: saved
           ? "Definition saved but registration failed. Recover with the Fleet CLI."
           : "Could not attach. Check Docker access, container ownership, running state, and both published ports.",
-      );
+      });
+      return fail(failure.status, failure.message);
     }
   });
   app.post(`${path}/provision`, authorize, (req, res) => {
@@ -430,10 +462,12 @@ export function mountManagement(
       if (!status)
         return res.status(409).json({ error: { message: "Operation ID already used." } });
       return res.status(202).json(status);
-    } catch {
-      return res
-        .status(500)
-        .json({ error: { message: "Could not record provisioning operation." } });
+    } catch (error) {
+      const failure = networkMutationFailure(error, file, {
+        status: 500,
+        message: "Could not record provisioning operation.",
+      });
+      return res.status(failure.status).json({ error: { message: failure.message } });
     }
   });
   app.post(`${path}/provision-status`, authorize, (req, res) => {
@@ -443,7 +477,8 @@ export function mountManagement(
       const status = validOperation(operation) ? readProvision(operation) : undefined;
       if (status) return res.json(status);
       return res.status(404).json({ error: { message: "Operation not found." } });
-    } catch {
+    } catch (error) {
+      console.error(`Could not read provisioning status (config: ${resolve(file)}).`, error);
       return res.status(500).json({ error: { message: "Could not read provisioning status." } });
     }
   });
@@ -465,8 +500,17 @@ export function mountManagement(
       });
       return res.json({ id });
     } catch (cause) {
-      const detail =
-        cause instanceof Error ? cause.message.slice(0, 1200) : "Unknown cleanup failure.";
+      const name = basename(file);
+      const parseMessage = networkConfigParseMessage(cause);
+      const detail = parseMessage
+        ? `${name} could not be parsed: ${parseMessage.trimEnd()} Fix the file and retry.`
+        : cause instanceof Error
+          ? cause.message.slice(0, 1200)
+          : "Unknown cleanup failure.";
+      console.error(
+        `Deletion incomplete (config: ${resolve(file)}).`,
+        cause instanceof Error ? (cause.stack ?? cause.message) : cause,
+      );
       return res
         .status(409)
         .json({ error: { message: `Deletion incomplete: ${detail} Refresh before retrying.` } });
