@@ -4,9 +4,9 @@ Followed the impact analysis in `artifacts/pi-durable-1.6.0-to-1.9.0-dependency-
 
 ## Conversation store backups (taken before any code touched)
 
-No conversation SQLite/JSONL stores exist under `apps/` in the repository (the only ones found were stale copies under `.git/disk-recovery/20261130T230253Z/...`, left untouched). The live device data dir (`FLEET_HOME=/home/jpt/.local/share/meall-fleet`, default `dataDir` per `apps/fleet-backend/src/config.ts`) holds the real stores, so those were backed up consistently with `sqlite3 .backup` (backend service was live at the time):
+No conversation SQLite/JSONL stores exist under `apps/` in the repository (the only ones found were stale copies under `.git/disk-recovery/20261130T230253Z/...`, left untouched). The live device data dir (`FLEET_HOME=<local-device-data-dir>/.local/share/meall-fleet`, default `dataDir` per `apps/fleet-backend/src/config.ts`) holds the real stores, so those were backed up consistently with `sqlite3 .backup` (backend service was live at the time):
 
-- Location: `/home/jpt/fleet-work/issue123-store-backup-20261210T142859` (also recorded in `ISSUE-123-BACKUP-LOCATION.txt`)
+- Location: `<local-device-backup-dir>/issue123-store-backup-20261210T142859` (also recorded in `ISSUE-123-BACKUP-LOCATION.txt`)
 - Contents: `app-state.sqlite`, `catalog.sqlite`, `operator-inputs.sqlite`, `network.sqlite`, `proactive-ops-agent.sqlite`, pack-data durable DBs (`packdata__fleet-proactive-ops__proactive-ops.sqlite`, `packdata__fleet-project-github-issues__durable__implementer-job-slots.sqlite`), plus full copies of `sessions/` and `archive/` JSONL stores (~179 MB).
 
 Note: this session upgraded the repository source only; the running backend service was not restarted, so the live stores were not migrated by 1.9.0 during this work. Migration (SQLite schema v3, pi.live v4, etc.) happens automatically and one-way at first open by a 1.9.0 backend; the backups above are the rollback point for the next deploy/restart.
