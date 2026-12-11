@@ -29,6 +29,9 @@ coverage/
 /.packwork/
 eurohpc-aifsw-15-*.md
 
+# Web frontend build output (rebuild from source; `public/` remains the tracked source)
+/apps/fleet-web/apps/fleet-web-fe/dist/
+
 # Standalone reference demo build (not a product distribution artifact)
 /apps/proactive-dpi-demo/apps/proactive-dpi-fe/dist/
 
