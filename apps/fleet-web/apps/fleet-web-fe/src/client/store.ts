@@ -193,7 +193,9 @@ export async function boot() {
     // Every device starts folded; select() opens only the active device, workspace and agent.
     expanded.value = new Set();
     if (width) treeWidth.value = width;
-    if (rightWidth) inspectorWidth.value = Math.max(320, Math.min(560, rightWidth));
+    // Issue #146: restore the saved inspector width without an upper clamp;
+    // only the 320px minimum still applies.
+    if (rightWidth) inspectorWidth.value = Math.max(320, rightWidth);
     if (overview && net.devices.some((d) => d.id === overview)) openDevice(overview);
     else if (sel && net.devices.some((d) => d.id === sel.deviceId)) select(sel);
     else autoSelect(net.devices);
