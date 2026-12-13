@@ -226,8 +226,10 @@ function resize(e: PointerEvent) {
 function resizeInspector(e: PointerEvent) {
   const start = e.clientX;
   const width = inspectorWidth.value;
+  // Issue #146: the inspector is freely resizable — no upper bound; flex
+  // compression keeps the chat panel usable instead of a hard cap.
   const move = (m: PointerEvent) =>
-    (inspectorWidth.value = Math.max(320, Math.min(560, width + start - m.clientX)));
+    (inspectorWidth.value = Math.max(320, width + start - m.clientX));
   const up = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
