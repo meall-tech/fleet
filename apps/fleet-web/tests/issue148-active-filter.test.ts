@@ -54,7 +54,6 @@ test("toggling off restores the exact original row list (off -> on -> off cycle)
  const tree = [device([session([agent(1, true), agent(2, false)])])];
  const expanded = new Set(["d", "d/s"]);
  const original = sidebarRows(tree, expanded, {}).map(r => r.key);
- const filtered = activeOnlyTree(tree, new Set());
  const restored = sidebarRows(tree, expanded, {}).map(r => r.key);
  assert.deepEqual(original, ["d", "d/s", "d/s/a/1", "d/s/a/2"]);
  assert.deepEqual(keys(activeOnlyTree(tree, new Set())), ["d", "d/s", "d/s/a/1"]);
@@ -62,7 +61,6 @@ test("toggling off restores the exact original row list (off -> on -> off cycle)
 });
 
 test("a busy agent that stops working, or a reply that is read, disappears while the filter stays on", () => {
- const tree = [device([session([agent(1, true), agent(2, false)])])];
  // Stop working:
  assert.deepEqual(activeOnlyTree([device([session([agent(1, false), agent(2, false)])])], new Set()).map(n => n.key), []);
  // Reply read (removed from unreadReplies):
