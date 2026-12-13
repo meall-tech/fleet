@@ -2,13 +2,13 @@
 import FleetButton from "../design/Button.vue";
 import IconChooser from "../design/IconChooser.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore, Link2, Bookmark, Container, HardDriveDownload, Monitor } from "@lucide/vue";
+import { Network, Settings2, PanelLeftClose, PanelLeftOpen, X, Archive, ArchiveRestore, Link2, Bookmark, Container, HardDriveDownload, Monitor, Activity } from "@lucide/vue";
 import DeviceIcon from "./DeviceIcon.vue";
 import TypingEllipsis from "../design/TypingEllipsis.vue";
 import { sessionKey, type TreeNode } from "@sdk/models";
 import type { JobRun } from "@sdk/jobs";
 import SidebarJobs from "./SidebarJobs.vue";
-import { sidebarRows, runKey, type SidebarRow } from "../client/sidebar-rows";
+import { sidebarRows, runKey, activeOnlyTree, type SidebarRow } from "../client/sidebar-rows";
 import TreeRow from "./TreeRow.vue";
 import { deviceClient, hub, type ProvisionStatus } from "../client/hub";
 import { watchOwnerRuns, reconcileOwnerRuns } from "../client/run-coordinator";
@@ -30,9 +30,11 @@ import {
   ui,
   panelKeys,
   showArchived,
+  showActiveOnly,
   archiveAgent,
   unarchiveAgent,
   displayTree,
+  unreadReplies,
 } from "../client/store";
 
 import { useInputAttention } from "../client/input-attention";
@@ -371,7 +373,13 @@ const rowTarget = (row: Row) =>
   row.node.type === "agent"
     ? { deviceId: row.node.deviceId, sessionId: row.node.sessionId, agentId: row.node.agent.id }
     : runOwners.value[row.key];
-const rows = computed(() => sidebarRows(displayTree.value, expanded.value, showArchived.value ? archivedRunRows.value : ownerRuns.value));
+const rows = computed(() => {
+ // #148: active-only is a pure presentation filter on the shown tree; archive view ignores it.
+ const shown = showActiveOnly.value && !showArchived.value
+  ? activeOnlyTree(displayTree.value, unreadReplies.value)
+  : displayTree.value;
+ return sidebarRows(shown, expanded.value, showArchived.value ? archivedRunRows.value : ownerRuns.value);
+});
 const focusKey = ref<string>();
 const list = ref<HTMLElement>();
 
@@ -568,6 +576,16 @@ function keydown(e: KeyboardEvent) {
             >({{ network.devices.value.filter((d) => d.status === "online").length }} online)</span
           ></span
         >
+        <FleetButton variant="icon" icon-only
+          v-if="!showArchived"
+          type="button"
+          :aria-label="showActiveOnly ? 'Show all agents' : 'Show only working or unread agents'"
+          :aria-pressed="showActiveOnly"
+          :title="showActiveOnly ? 'Show all agents' : 'Show only working or unread agents'"
+          @click="((showActiveOnly = !showActiveOnly), undefined)"
+        >
+          <Activity :size="14" aria-hidden="true" />
+        </FleetButton>
         <FleetButton variant="icon" icon-only
           class=""
           type="button"
