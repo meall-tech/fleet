@@ -38,8 +38,15 @@ export function sidebarRows(nodes: TreeNode[], expanded: Set<string>, runs: Reco
  * Operator-input attention deliberately does NOT count: the filter is strictly busy + unread. */
 export function activeOnlyTree(nodes: TreeNode[], unreadReplies: ReadonlySet<string>): TreeNode[] {
  const keep = (node: TreeNode): TreeNode | undefined => {
-  if (node.type === "agent")
-   return node.agent.busy || unreadReplies.has(replyKey(node.deviceId, node.sessionId, node.agent.id)) ? node : undefined;
+  if (node.type === "agent") {
+   // Decide agent nodes bottom-up: an idle parent agent is kept when any subagent below
+   // it is kept, so nested workers stay reachable through their coordinator. A kept
+   // agent keeps its own subtree as-is, matching the pre-filter row content.
+   const kept = node.children.map(keep).filter(Boolean) as TreeNode[];
+   const self = node.agent.busy || unreadReplies.has(replyKey(node.deviceId, node.sessionId, node.agent.id));
+   if (self) return node;
+   return kept.length ? { ...node, children: kept } : undefined;
+  }
   const children = node.children.map(keep).filter(Boolean) as TreeNode[];
   // Parents with no retained agent anywhere below them are pruned so the filtered list stays short.
   return children.length ? { ...node, children } : undefined;
