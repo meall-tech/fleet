@@ -46,7 +46,6 @@
 }
 .net-workspace > .inspector {
   width: var(--inspector-w);
-  max-width: 560px;
   flex: 0 0 auto;
   border-right: 0;
   border-left: 1px solid var(--line);
@@ -803,9 +802,9 @@
 .tree-head .network-device-count { font-size: .75rem; letter-spacing: normal; white-space: nowrap; }
 .tree-head .manage-trigger { margin-inline-start: auto; min-width: 28px; min-height: 28px; color: var(--muted); border-radius: 6px; }
 .tree-head .manage-trigger:is(:hover,:focus-visible) { background: var(--line); color: var(--text); }
-/* Reserve reading space when both resizable panels are at their saved maxima. */
+/* Reserve reading space for the left sidebar at its saved maximum (27vw cap);
+   issue #146 removed the inspector's max-size bound, so it has no media cap. */
 @media (min-width: 761px) { .net-workspace > .network-sidebar:not(.collapsed) { max-width: 27vw; } }
-@media (min-width: 1101px) { .net-workspace > .inspector:not(.collapsed) { max-width: min(34vw,560px); } }
 
 .creation-menu-wrap { position: relative; }
 .creation-trigger { width: 36px; height: 36px; }
