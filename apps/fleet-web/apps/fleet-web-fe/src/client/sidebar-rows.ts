@@ -34,7 +34,7 @@ export function sidebarRows(nodes: TreeNode[], expanded: Set<string>, runs: Reco
  walk(nodes,0); return out;
 }
 
-/** #148: an agent belongs in the active-only view while it is working or has an unread reply.
+/** issue 148: an agent belongs in the active-only view while it is working or has an unread reply.
  * Operator-input attention deliberately does NOT count: the filter is strictly busy + unread. */
 export function activeOnlyTree(nodes: TreeNode[], unreadReplies: ReadonlySet<string>): TreeNode[] {
  const keep = (node: TreeNode): TreeNode | undefined => {

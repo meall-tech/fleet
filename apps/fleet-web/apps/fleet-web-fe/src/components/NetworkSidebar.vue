@@ -374,7 +374,7 @@ const rowTarget = (row: Row) =>
     ? { deviceId: row.node.deviceId, sessionId: row.node.sessionId, agentId: row.node.agent.id }
     : runOwners.value[row.key];
 const rows = computed(() => {
- // #148: active-only is a pure presentation filter on the shown tree; archive view ignores it.
+ // issue 148: active-only is a pure presentation filter on the shown tree; archive view ignores it.
  const shown = showActiveOnly.value && !showArchived.value
   ? activeOnlyTree(displayTree.value, unreadReplies.value)
   : displayTree.value;
