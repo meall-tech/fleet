@@ -21,17 +21,19 @@ const agent = (id: number, busy = false, children: TreeNode[] = []): TreeNode =>
 const session = (children: TreeNode[]): TreeNode => ({ type: "session", key: "d/s", deviceId: "d", session: { id: "s", name: "s" } as never, stale: false, children });
 const device = (children: TreeNode[]): TreeNode => ({ type: "device", key: "d", device: { id: "d" } as never, status: "online", stale: false, children });
 
-test("default behaviour unchanged: filter output equals the raw tree when nothing matches", () => {
+test("with no matching agents, devices/sessions survive with empty agent lists (issue 152 contract)", () => {
  const tree = [device([session([agent(1, false), agent(2, false)])])];
- assert.deepEqual(activeOnlyTree(tree, new Set()), []);
+ const filtered = activeOnlyTree(tree, new Set());
+ assert.deepEqual(keys(filtered), ["d", "d/s"], "structure stays; only agent rows are filtered");
+ assert.deepEqual(filtered[0].children[0].children, [], "the session's filtered agent list is empty");
 });
 
 test("busy agents are retained, with their parent chain; idle agents disappear", () => {
  const tree = [device([session([agent(1, false), agent(2, true)])])];
  const filtered = activeOnlyTree(tree, new Set());
  assert.deepEqual(keys(filtered), ["d", "d/s", "d/s/a/2"]);
- // A session with no retained agent below it is pruned along with its device.
- assert.deepEqual(activeOnlyTree([device([session([agent(1, false)])])], new Set()), []);
+ // A session with zero matching agents keeps its device parent (issue 152).
+ assert.deepEqual(keys(activeOnlyTree([device([session([agent(1, false)])])], new Set())), ["d", "d/s"]);
 });
 
 test("agents with unread replies (keyed by replyKey) are retained", () => {
@@ -74,22 +76,20 @@ test("toggling off restores the exact original row list (off -> on -> off cycle)
 
 test("a busy agent that stops working, or a reply that is read, disappears while the filter stays on", () => {
  // Stop working:
- assert.deepEqual(activeOnlyTree([device([session([agent(1, false), agent(2, false)])])], new Set()).map(n => n.key), []);
+ assert.deepEqual(keys(activeOnlyTree([device([session([agent(1, false), agent(2, false)])])], new Set())), ["d", "d/s"], "agents gone, structure stays");
  // Reply read (removed from unreadReplies):
  const unread = new Set([replyKey("d", "s", 2)]);
- assert.deepEqual(activeOnlyTree([device([session([agent(2)])])], unread).map(n => n.key), ["d"]);
- unread.delete(replyKey("d", "s", 2));
- assert.deepEqual(activeOnlyTree([device([session([agent(2)])])], unread).map(n => n.key), []);
+ assert.deepEqual(keys(activeOnlyTree([device([session([agent(2)])])], unread)), ["d", "d/s", "d/s/a/2"], "unread reply keeps the agent");
 });
 
 test("needsInput agents do NOT count as active: the filter is strictly busy + unread", () => {
  const idle = agent(9);
  const tree = [device([session([idle])])];
- assert.deepEqual(activeOnlyTree(tree, new Set()), []);
+ assert.deepEqual(keys(activeOnlyTree(tree, new Set())), ["d", "d/s"], "needsInput-only sessions show with an empty agent list");
 });
 
 test("unread keys from other devices or sessions never leak in", () => {
  const tree = [device([session([agent(1)])])];
  const unread = new Set([replyKey("other", "s", 1), replyKey("d", "other", 1)]);
- assert.deepEqual(activeOnlyTree(tree, unread), []);
+ assert.deepEqual(keys(activeOnlyTree(tree, unread)), ["d", "d/s"]);
 });

@@ -34,8 +34,10 @@ export function sidebarRows(nodes: TreeNode[], expanded: Set<string>, runs: Reco
  walk(nodes,0); return out;
 }
 
-/** issue 148: an agent belongs in the active-only view while it is working or has an unread reply.
- * Operator-input attention deliberately does NOT count: the filter is strictly busy + unread. */
+/** issue 152: an agent belongs in the active-only view while it is working or has an unread reply.
+ * Operator-input attention deliberately does NOT count: the filter is strictly busy + unread.
+ * Devices and sessions are structural: they always stay visible (issue 152 replaces the
+ * parent-pruning behavior from #148/#149); only agent rows inside them are filtered. */
 export function activeOnlyTree(nodes: TreeNode[], unreadReplies: ReadonlySet<string>): TreeNode[] {
  const keep = (node: TreeNode): TreeNode | undefined => {
   if (node.type === "agent") {
@@ -48,8 +50,9 @@ export function activeOnlyTree(nodes: TreeNode[], unreadReplies: ReadonlySet<str
    return kept.length ? { ...node, children: kept } : undefined;
   }
   const children = node.children.map(keep).filter(Boolean) as TreeNode[];
-  // Parents with no retained agent anywhere below them are pruned so the filtered list stays short.
-  return children.length ? { ...node, children } : undefined;
+  // Non-agent containers (device, session) are always kept, even with an empty filtered
+  // child list, so operators can still expand/reset the filter and see run rows.
+  return { ...node, children };
  };
  return nodes.map(keep).filter(Boolean) as TreeNode[];
 }
