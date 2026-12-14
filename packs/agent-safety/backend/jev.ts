@@ -1,5 +1,7 @@
-// Minimal Jev client (TypeSafe System One), from harness/extensions/jev-bash/core/client.ts: one call answers a few
-// bounded questions about a JSON state in a few hundred milliseconds.
+// Minimal Jev client (TypeSafe System One), ported from the core client (apps/fleet-backend/src/jev.ts) and the
+// harness copy (harness/extensions/jev-bash/core/client.ts): one call answers a few bounded questions about a JSON
+// state in a few hundred milliseconds. Kept self-contained inside the pack so the archive is installable and
+// reviewable without core internals; apps/fleet-backend/tests/jev-conformance.test.ts pins the shared behavior.
 export type JevQuestion =
   | { type: "noul"; instructions: string; criteria?: { true?: string; false?: string } }
   | { type: "choice"; instructions: string; criteria: Record<string, string> };

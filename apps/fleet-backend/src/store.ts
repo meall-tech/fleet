@@ -77,10 +77,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createCoreTools, Workspace, type SpawnSession } from "./core-tools.js";
 import { createJobs, JobRuns, JOB_DEFS, resolveJobInput, type Jobs } from "./jobs.js";
 import { observeJobRuns } from "./job-reconciliation.js";
-import { ADDON_INFO, createAddons, PROMPTS, PromptChecklist } from "./addons.js";
-import type { JevCredentialProvider } from "./jev.js";
 import { JOB_RUNS_DOC } from "../../fleet-sdk/src/jobs.js";
-import { PACKS } from "./packs.js";
 import { PackRegistry } from "./packs.js";
 import type { Context } from "@earendil-works/chord/context";
 import { Router } from "express";
@@ -267,12 +264,6 @@ export class Store {
   get startDirs() {
     return this.options.startDirs;
   }
-  async jevCredential(provider: JevCredentialProvider): Promise<string | undefined> {
-    const credential = await this.credentials.read(provider);
-    const key = credential?.type === "oauth" ? credential.access : credential?.key;
-    return typeof key === "string" && key.length > 0 ? key : undefined;
-  }
-
   private constructor(readonly options: StoreOptions) {
     mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
     this.credentials = new SqliteCredentialStore(join(options.dataDir, "auth", "credentials.sqlite"));
@@ -315,10 +306,7 @@ export class Store {
       versions: { sdk: 1, fleetApi: 1, piDurable: DURABLE_VERSION },
       validationImage: process.env.FLEET_PACK_VALIDATOR_IMAGE,
       packs: {
-        list: () => [
-          ...PACKS.map(pack => ({ ...pack, builtIn: true })),
-          ...this.packs.list(),
-        ],
+        list: () => [...this.packs.list()],
         install: (archive) => this.packs.install(archive),
         replace: (archive, expectedArchiveSha256) => this.packs.replace(archive, expectedArchiveSha256),
         activate: (id) => this.packs.activate(id),
@@ -419,10 +407,7 @@ export class Store {
       codeDir: CODE_DIR,
       capabilities: ["events", "docs", "jobs", "packs", "artifacts", "pack-authoring", "continue", "max-turns", "parked-tools", "nested-tools", "operator-input"],
       jobs: [...new Map([...JOB_DEFS, ...[...this.opened.values()].flatMap(({ jobs }) => jobs.defs)].map((def) => [def.id, def])).values()],
-      packs: [
-        ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
-        ...this.packs.list(),
-      ],
+      packs: [...this.packs.list()],
     };
   }
 
@@ -591,6 +576,7 @@ export class Store {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     return {
       sdkVersion: 1, manifest, packDir, dataDir, legacyDataDir: this.options.dataDir, router, recoveryRouter,
+      provider: this.options.provider,
       sessions: {
         list: () => Promise.all(this.list().map((row) => this.sessionSummary(row))),
         resolve: async (ref) => this.packSession(id, this.resolveSession(ref)),
@@ -1429,13 +1415,8 @@ export class Store {
         ...createPackAuthoringTools(this.packWorkflow, row.id),
       ], (input) => this.startPeer(row, input));
       registry.install(coreTools);
-      // Optional add-ons are installed but not selected by default.
-      const addons = createAddons({
-        offline: this.options.provider === "faux",
-        resolveJevCredential: (provider) => this.jevCredential(provider),
-      });
-      for (const extension of addons.list) registry.install(extension);
-      const extensions: Record<string, Extension> = { ...addons.all };
+      // Pack extensions (installed packs, including agent-scope packs) are installed but not selected by default.
+      const extensions: Record<string, Extension> = {};
       for (const [id, runtime] of this.runtimes) {
         const bundle = packs.prepare(id, await this.packInitialization(id, () => runtime.session(this.packSession(id, row), ctx)));
         await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat([...packs.bundles.values(), bundle]));
@@ -2072,22 +2053,26 @@ export class Store {
 
   async extensionsOf(row: SessionRow, c: Conversation): Promise<AgentExtensions> {
     const active = new Set((await c.agent(ctx)).extensions.map((e) => e.name));
-    const checked = (await this.harness(row).snapshot(PromptChecklist, c.id, ctx))?.enabled ?? [PROMPTS[0].id];
-    const infos = ADDON_INFO.map((info) => ({ ...info, packId: "fleet-agent-safety" }));
     const opened = this.opened.get(row.id);
-    for (const bundle of opened?.packs.bundles.values() ?? []) {
-      for (const member of bundle.extensions) infos.push({ name: member.extension.name, title: member.title, description: member.description, packId: bundle.id });
-    }
+    const bundles = [...(opened?.packs.bundles.values() ?? [])];
+    const infos = bundles.flatMap((bundle) => bundle.extensions.map((member) => ({ name: member.extension.name, title: member.title, description: member.description, packId: bundle.id })));
+    // A checklist extension (system-prompts) declares its prompts; the pack also contributes the checklist document
+    // whose stored state decides which prompts render, so decisions survive restarts and forks unchanged.
+    const promptsMember = bundles.flatMap((bundle) => bundle.extensions).find((member) => member.prompts);
+    const checklistToken = bundles.flatMap((bundle) => bundle.documents)
+      .find((doc) => doc.token.definition.kind === "ext.system-prompts")?.token as ConversationDocToken<{ enabled?: string[] }> | undefined;
+    const checked = checklistToken ? (await this.harness(row).snapshot(checklistToken, c.id, ctx))?.enabled : undefined;
+    const defaultEnabled = promptsMember?.prompts?.length ? [promptsMember.prompts[0].id] : [];
     return {
       builtIn: [...active].filter((name) => !infos.some((info) => info.name === name)),
       extensions: infos.map((info) => ({
         ...info,
         enabled: active.has(info.name),
-        ...(info.name === "system-prompts"
-          ? { prompts: PROMPTS.map(({ id, title, description, text }) => ({ id, title, description, text, enabled: checked.includes(id) })) }
+        ...(promptsMember && info.name === promptsMember.extension.name
+          ? { prompts: promptsMember.prompts!.map(({ id, title, description, text }) => ({ id, title, description, text, enabled: (checked ?? defaultEnabled).includes(id) })) }
           : {}),
       })),
-      packs: [...PACKS, ...this.packs.list()].map((pack) => {
+      packs: [...this.packs.list()].map((pack) => {
         const names = opened?.packs.bundles.get(pack.id)?.extensions.filter((member) => member.selection === "optional").map(({ extension }) => extension.name) ?? pack.components.extensions.map((extension) => extension.id);
         const enabled = names.filter((name) => active.has(name)).length;
         return {
@@ -2102,7 +2087,7 @@ export class Store {
 
   async setPack(row: SessionRow, c: Conversation, id: string, enabled: unknown) {
     if (typeof enabled !== "boolean") throw invalid("enabled must be a boolean");
-    const names = !enabled ? [] : id === "fleet-agent-safety" ? ADDON_INFO.map((info) => info.name) :
+    const names = !enabled ? [] :
       this.opened.get(row.id)?.packs.bundles.get(id)?.extensions.filter((member) => member.selection === "optional").map(({ extension }) => extension.name);
     if (!names) throw invalid(`Unknown or unloaded pack ${id}`);
     await this.selectPackExtensions(row, c, id, enabled ? names : []);
@@ -2113,10 +2098,10 @@ export class Store {
   async selectPackExtensions(row: SessionRow, c: Conversation, id: string, names: readonly string[], receiptKey?: string) {
     const opened = this.opened.get(row.id);
     if (!opened) throw new ApiFault("unavailable", "Session is not open");
-    const members = id === "fleet-agent-safety" ? ADDON_INFO.map((info) => ({ extension: opened.extensions[info.name], selection: "optional" as const })) : opened.packs.bundles.get(id)?.extensions;
+    const members = opened.packs.bundles.get(id)?.extensions;
     const installed = this.packs.list().find((pack) => pack.id === id);
     if (!members && (!installed || names.length)) throw invalid(`Unknown or unloaded pack ${id}`);
-    if (names.length && id !== "fleet-agent-safety" && !this.packs.isActive(id)) throw invalid(`Pack ${id} is not accepting new selections`);
+    if (names.length && !this.packs.isActive(id)) throw invalid(`Pack ${id} is not accepting new selections`);
     const saved = (await opened.harness.snapshot(PackMembers, ctx))?.items[id];
     const available = new Set(members ? members.filter((member) => member.selection === "optional").map((member) => member.extension.name) : []);
     if (new Set(names).size !== names.length || names.some((name) => !available.has(name))) throw invalid("Selection must name only this pack's optional extensions");
@@ -2163,13 +2148,21 @@ export class Store {
       await c.configure({ extensions: next }, ctx);
     } else if (typeof body.prompt === "string") {
       const prompt = body.prompt;
-      if (!PROMPTS.some((p) => p.id === prompt)) throw invalid(`Unknown prompt ${prompt}. Known: ${PROMPTS.map((p) => p.id).join(", ")}`);
+      // The checklist and its prompt list come from the installed pack that contributes system-prompts.
+      const opened = this.opened.get(row.id);
+      const bundles = [...(opened?.packs.bundles.values() ?? [])];
+      const promptsMember = bundles.flatMap((bundle) => bundle.extensions).find((member) => member.prompts);
+      const prompts = promptsMember?.prompts ?? [];
+      if (!prompts.some((p) => p.id === prompt)) throw invalid(`Unknown prompt ${prompt}. Known: ${prompts.map((p) => p.id).join(", ")}`);
+      const token = bundles.flatMap((bundle) => bundle.documents)
+        .find((doc) => doc.token.definition.kind === "ext.system-prompts")?.token as ConversationDocToken<{ enabled: string[] }> | undefined;
+      if (!token) throw invalid("No installed pack provides the prompt checklist");
       await c.commit(async (tx) => {
-        const doc = await tx.doc(PromptChecklist, c.id);
+        const doc = await tx.doc(token, c.id);
         const next = new Set(doc.enabled);
         if (enabled) next.add(prompt);
         else next.delete(prompt);
-        doc.enabled = PROMPTS.map((p) => p.id).filter((id) => next.has(id));
+        doc.enabled = prompts.map((p) => p.id).filter((id) => next.has(id));
       }, ctx);
     } else throw invalid("name or prompt is required");
     this.notify();

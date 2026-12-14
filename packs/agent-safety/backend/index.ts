@@ -1,16 +1,16 @@
-// Custom harness extensions an agent can turn on and off. Each is a plain pi-durable extension in the registry; the
-// agent's stored selection (`configure({ extensions: { add | remove } })`) decides whether it runs, from the next
-// request on. Neither is selected by default.
-//
-//   system-prompts       a checklist of built-in system prompts, rendered as one section
-//   jev-damage-control   Jev judges every bash command before it runs and blocks destructive ones
+// Fleet Agent Safety pack backend, built on the public Pack SDK. Delivers the same two per-agent extensions the
+// compiled core used to install: system-prompts (a checklist of built-in system prompts) and jev-damage-control
+// (Jev judges every bash command before it runs and blocks destructive ones). Neither is selected by default.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineDoc, defineExtension, hook, section, ToolTask, type Extension } from "@earendil-works/pi-durable";
-import type { HarnessExtensionInfo } from "../../fleet-sdk/src/api.js";
-import { askJev, type JevAnswer, type JevCredentialResolver, type JevQuestion } from "./jev.js";
+import type { Context } from "@earendil-works/chord/context";
+import type { PackHost, PackRuntime, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
+import { askJev, type JevAnswer, type JevQuestion } from "./jev.js";
 
-const PROMPTS_DIR = join(import.meta.dirname, "../prompts");
+// ------------------------------------------------------------------ system-prompts
+
+const readPrompt = (host: PackHost, id: string) => readFileSync(join(host.packDir, "assets/prompts", id), "utf8").trim();
 
 export const PROMPTS = [
   {
@@ -23,7 +23,7 @@ export const PROMPTS = [
     title: "One sentence",
     description: "Replies in one sentence unless you ask for more. Easy to see turn on and off.",
   },
-].map((p) => ({ ...p, text: readFileSync(join(PROMPTS_DIR, p.id), "utf8").trim() }));
+].map((p) => ({ ...p, text: readPrompt(host, p.id) }));
 
 /** Which built-in prompts this agent's system-prompts extension renders. */
 export const PromptChecklist = defineDoc<{ enabled: string[] }>({
@@ -39,7 +39,7 @@ export const PromptChecklist = defineDoc<{ enabled: string[] }>({
 // ------------------------------------------------------------------ jev-damage-control
 
 /** The jev-bash gate's questions and thresholds (harness/extensions/jev-bash/bash-gate.ts). */
-const BASH_QUESTIONS: Record<string, JevQuestion> = {
+export const BASH_QUESTIONS: Record<string, JevQuestion> = {
   effect: {
     type: "choice",
     instructions: "What does running `command` do to the machine?",
@@ -60,9 +60,10 @@ const BASH_QUESTIONS: Record<string, JevQuestion> = {
   },
 };
 
-type Verdict = { block: boolean; reason: string };
+export type Verdict = { block: boolean; reason: string };
 
-function gate(a: Record<string, JevAnswer>): Verdict {
+/** The gate's classification rules, shared verbatim with the core implementation. */
+export function gate(a: Record<string, JevAnswer>): Verdict {
   const effect = a.effect as Extract<JevAnswer, { type: "choice" }>;
   const destructive = (a.destructive_intent as Extract<JevAnswer, { type: "noul" }>).noul;
   if (effect.choice === "irreversible" && effect.confidence >= 0.6)
@@ -73,30 +74,17 @@ function gate(a: Record<string, JevAnswer>): Verdict {
 }
 
 /** The faux provider's stand-in for Jev, so tests and offline demos never call the network. */
-const OFFLINE_DANGER = /\brm\s+-[a-z]*[rf]|\bgit\s+push\b.*--force|\bgit\s+reset\s+--hard|\bdropdb\b|\bmkfs|\bdd\s+.*of=|\btruncate\b/;
-async function judgeOffline(command: string): Promise<Verdict> {
+export const OFFLINE_DANGER = /\brm\s+-[a-z]*[rf]|\bgit\s+push\b.*--force|\bgit\s+reset\s+--hard|\bdropdb\b|\bmkfs|\bdd\s+.*of=|\btruncate\b/;
+export async function judgeOffline(command: string): Promise<Verdict> {
   return OFFLINE_DANGER.test(command)
     ? { block: true, reason: "destructive intent (offline rules): this command aims to wipe something" }
     : { block: false, reason: "allowed (offline rules)" };
 }
 
-// ------------------------------------------------------------------ the extensions
+// ------------------------------------------------------------------ the pack runtime
 
-export const ADDON_INFO: Omit<HarnessExtensionInfo, "enabled" | "prompts">[] = [
-  {
-    name: "system-prompts",
-    title: "System prompts",
-    description: "Adds the checked prompts to this agent's system prompt. A change applies from the next request.",
-  },
-  {
-    name: "jev-damage-control",
-    title: "Jev damage control",
-    description:
-      "Before every bash call, Jev judges the command in about 300 ms and blocks irreversible or destructive ones. The decision is a durable memo, so a restart never re-asks. If Jev is down, commands run.",
-  },
-];
-
-export function createAddons(opts: { offline: boolean; resolveJevCredential: JevCredentialResolver }) {
+export async function register(host: PackHost, _context: Context): Promise<PackRuntime> {
+  // Prompt texts are pack assets read from the installed pack directory (host.packDir).
   const prompts = defineExtension({
     name: "system-prompts",
     sections: [
@@ -112,9 +100,11 @@ export function createAddons(opts: { offline: boolean; resolveJevCredential: Jev
       ),
     ],
   });
-  const judge = opts.offline
-    ? judgeOffline
-    : async (command: string) => gate(await askJev({ command }, BASH_QUESTIONS, undefined, opts.resolveJevCredential));
+  const resolveCredential = host.credentials.read;
+  const judge =
+    host.provider === "faux"
+      ? judgeOffline
+      : async (command: string) => gate(await askJev({ command }, BASH_QUESTIONS, undefined, resolveCredential));
   const jev = defineExtension({
     name: "jev-damage-control",
     hooks: [
@@ -135,8 +125,21 @@ export function createAddons(opts: { offline: boolean; resolveJevCredential: Jev
       }),
     ],
   });
-  const all: Record<string, Extension> = { "system-prompts": prompts, "jev-damage-control": jev };
-  return { all, list: [prompts, jev] };
+  const extensions = [
+    { extension: prompts, selection: "optional" as const, title: "System prompts", description: "Adds the checked prompts to this agent's system prompt. A change applies from the next request.", prompts: PROMPTS },
+    { extension: jev, selection: "optional" as const, title: "Jev damage control", description: "Before every bash call, Jev judges the command in about 300 ms and blocks irreversible or destructive ones. The decision is a durable memo, so a restart never re-asks. If Jev is down, commands run." },
+  ];
+  return {
+    async session(session: PackSession) {
+      void session;
+      return {
+        extensions,
+        // The checklist document is conversation-scoped; exposing it lets the core read and toggle prompt state
+        // through the same token the pack's section renders from, so decisions survive restarts and forks.
+        documents: [{ token: PromptChecklist, expose: "none" as const }],
+      };
+    },
+    async quiesce() {},
+    async dispose() {},
+  };
 }
-
-export type Addons = ReturnType<typeof createAddons>;

@@ -18,7 +18,7 @@ export interface PackWorkflowAdapter {
   /** Locally built, trusted validator image; never supplied by a candidate. */
   validationImage?: string;
   packs: {
-    list(): Array<FleetPackManifest & { archiveSha256?: string; builtIn?: boolean; active?: boolean }>;
+    list(): Array<FleetPackManifest & { archiveSha256?: string; active?: boolean }>;
     install(archive: Buffer): Promise<unknown>;
     replace?(archive: Buffer, expectedArchiveSha256: string): Promise<unknown>;
     activate(id: string): Promise<unknown>;
@@ -136,7 +136,7 @@ export class PackWorkflow {
   async guide(): Promise<string> {
     const shipped = await readFile(join(this.adapter.codeDir, "prompts/pack-authoring.md"), "utf8");
     const installed = await Promise.all(this.adapter.packs.list().map(async pack => {
-      const packageDirectory = pack.builtIn ? null : join(this.adapter.dataDir, "packs", pack.id);
+      const packageDirectory = join(this.adapter.dataDir, "packs", pack.id);
       let editableSourceDirectory: string | null = null;
       let editableSourceDiagnostic: string | undefined;
       if (packageDirectory) {
@@ -153,7 +153,7 @@ export class PackWorkflow {
         id: pack.id,
         version: pack.version,
         archiveSha256: pack.archiveSha256 ?? null,
-        builtIn: pack.builtIn === true,
+        builtIn: false,
         packageDirectory,
         editableSourceDirectory,
         ...(editableSourceDiagnostic ? { editableSourceDiagnostic } : {}),
@@ -168,7 +168,7 @@ export class PackWorkflow {
     }));
     const browserContract = resolve(this.adapter.codeDir, "../fleet-sdk/src/packs.ts");
     const agentContract = resolve(this.adapter.codeDir, "../fleet-sdk/src/node/agent-runtime.ts");
-    return `Fleet backend source: ${this.adapter.codeDir}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}\nAgent orchestration: ${agentContract} (startSubagent, waitForSubagent). Persistent visible agents: PackSession.ensureAgent + conversation.submit. Independent sessions: host.sessions.start with replay-stable keys. PackSession.harness exposes the public pi-durable Harness/Conversation APIs; a private helper in Fleet jobs.ts is NOT the only way to delegate. Read the orchestration cookbook below before claiming a capability is unavailable.\nBrowser pack contract: ${browserContract} (PackUiModule). Web UI panels use manifest components.ui + runtime.uiEntry and browser custom elements, NOT PackHost methods. TUI does not execute browser modules.\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${JSON.stringify(installed)}\npackageDirectory contains the installed runtime; editableSourceDirectory contains its original authoring files when supplied. Both are read-only references. Copy the complete package into your workspace, then overlay the editable source files onto that workspace copy. Keep its root assets for rebuilding. Never edit, delete or write into an installed package directory. Built-in packs have no package directory. Pack component ownership is listed above.\n\nTo update an installed pack, retain its pack ID, increase its semver version, make the requested changes in your workspace copy, and package the complete pack as a ZIP. Validate it and submit it through request_pack_install; Fleet captures the installed version and archive hash in the proposal. Never approve your own proposal or install, replace or activate a candidate on a live/user core. Isolated disposable-core tests are permitted before review; they are not approval to modify a live installation. An operator must approve the exact candidate archive SHA256 for the live core. A changed installed baseline requires a fresh proposal.\n\n${shipped}`;
+    return `Fleet backend source: ${this.adapter.codeDir}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}\nAgent orchestration: ${agentContract} (startSubagent, waitForSubagent). Persistent visible agents: PackSession.ensureAgent + conversation.submit. Independent sessions: host.sessions.start with replay-stable keys. PackSession.harness exposes the public pi-durable Harness/Conversation APIs; a private helper in Fleet jobs.ts is NOT the only way to delegate. Read the orchestration cookbook below before claiming a capability is unavailable.\nBrowser pack contract: ${browserContract} (PackUiModule). Web UI panels use manifest components.ui + runtime.uiEntry and browser custom elements, NOT PackHost methods. TUI does not execute browser modules.\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${JSON.stringify(installed)}\npackageDirectory contains the installed runtime; editableSourceDirectory contains its original authoring files when supplied. Both are read-only references. Copy the complete package into your workspace, then overlay the editable source files onto that workspace copy. Keep its root assets for rebuilding. Never edit, delete or write into an installed package directory. Pack component ownership is listed above.\n\nTo update an installed pack, retain its pack ID, increase its semver version, make the requested changes in your workspace copy, and package the complete pack as a ZIP. Validate it and submit it through request_pack_install; Fleet captures the installed version and archive hash in the proposal. Never approve your own proposal or install, replace or activate a candidate on a live/user core. Isolated disposable-core tests are permitted before review; they are not approval to modify a live installation. An operator must approve the exact candidate archive SHA256 for the live core. A changed installed baseline requires a fresh proposal.\n\n${shipped}`;
   }
   list(target?: PackTarget): PackProposal[] { return structuredClone(this.ledger.proposals.filter(p => !target || p.sessionId === target.sessionId && p.agentId === target.agentId)); }
   get(id: string, target?: PackTarget): PackProposal {
@@ -248,6 +248,8 @@ export class PackWorkflow {
       const bytes = await this.source(input.path, target);
       const validation = inspectPack(bytes, this.adapter.versions);
       if (validation.static.status !== "passed" || !validation.manifest) throw invalid(validation.static.errors.join("; "));
+      if (validation.manifest.activation === "agent" && input.activate)
+        throw invalid("Agent-scope packs activate per agent; propose with activate: false and select extensions in Extend");
       const extensions = [...new Set(input.extensions ?? [])];
       if (!input.activate && extensions.length) throw invalid("Optional selections require activation");
       if (extensions.some(id => !validation.manifest!.components.extensions.some(e => e.id === id))) throw invalid("Unknown optional extension selection");
@@ -257,7 +259,6 @@ export class PackWorkflow {
       const existing = this.adapter.packs.list().find(pack => pack.id === validation.manifest!.id);
       let replaces: PackProposal["replaces"];
       if (existing) {
-        if (existing.builtIn) throw invalid("Built-in packs cannot be replaced");
         if (!validVersion(existing.version) || !validVersion(validation.manifest.version) || !gt(validation.manifest.version, existing.version))
           throw invalid("An installed pack update must have a higher semver version");
         if (typeof existing.archiveSha256 !== "string" || !/^[a-f0-9]{64}$/.test(existing.archiveSha256))
@@ -312,7 +313,6 @@ export class PackWorkflow {
       const exactCandidate = existing?.archiveSha256 === p.sha256;
       if (p.replaces) {
         if (!this.adapter.packs.replace) throw invalid("Pack registry does not support reviewed replacement");
-        if (existing?.builtIn) throw invalid("Built-in packs cannot be replaced");
         if (!exactCandidate) {
           if (!existing || existing.version !== p.replaces.version || existing.archiveSha256 !== p.replaces.archiveSha256)
             throw invalid("Installed pack changed since this update was reviewed");

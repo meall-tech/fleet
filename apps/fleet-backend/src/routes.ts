@@ -4,7 +4,6 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { agentStream, deviceStream, sessionStream } from "./streams.js";
-import { PACKS } from "./packs.js";
 import { idempotent } from "./idempotency.js";
 import { invalid } from "./errors.js";
 import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
@@ -58,10 +57,7 @@ export function v1(store: Store) {
     if (!Buffer.isBuffer(req.body)) throw invalid("Pack archive body must be application/zip");
     res.status(201).json(await store.packs.install(req.body));
   }));
-  r.get("/packs", (_req, res) => res.json([
-    ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
-    ...store.packs.list(),
-  ]));
+  r.get("/packs", (_req, res) => res.json(store.packs.list()));
   r.post("/packs/:id/activate", route(async (req, res) => {
     const id = param(req, "id");
     await store.packs.activate(id);

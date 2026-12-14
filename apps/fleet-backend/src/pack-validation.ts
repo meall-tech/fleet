@@ -95,7 +95,7 @@ export function manifestDiagnostics(manifest: FleetPackManifest, versions: PackC
 }
 
 export function validatePackManifest(value: unknown, versions: PackCompatibilityVersions): FleetPackManifest {
-  if (!record(value) || !id(value.id) || typeof value.version !== "string" || !valid(value.version) || typeof value.title !== "string" || !value.title || typeof value.description !== "string" || value.activation !== "core" || !record(value.components)) fail("Invalid pack manifest; executable ZIP packs must be core-scoped with a semver version");
+  if (!record(value) || !id(value.id) || typeof value.version !== "string" || !valid(value.version) || typeof value.title !== "string" || !value.title || typeof value.description !== "string" || (value.activation !== "core" && value.activation !== "agent") || !record(value.components)) fail("Invalid pack manifest; executable ZIP packs must be core- or agent-scoped with a semver version");
   const m = value as Record<string, unknown> & { components: Record<string, unknown> };
   for (const key of ["extensions", "tools", "jobs", "ui", "triggers"]) {
     const members = m.components[key];
