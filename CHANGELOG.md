@@ -3,6 +3,15 @@
 All notable changes to MeAll Fleet are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- `fleet-agent-safety` is a real installable pack (`packs/agent-safety`, built with
+  `npm run pack:agent-safety`) instead of a compiled core special case: the hardcoded
+  `PACKS` entry, `ADDON_INFO` metadata and the `builtIn` merges/guards are gone, and
+  agent-scope packs load their backend runtime on installation with per-agent selection.
+
 ## [1.0.0] - 2026-12-11
 
 First source-available release: **free for noncommercial use** under the

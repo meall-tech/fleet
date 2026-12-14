@@ -30,7 +30,7 @@ In Fleet Web, select an agent, open the Inspector, then **Extend** (**Packs & ex
 
 ## Fleet Agent Safety
 
-`fleet-agent-safety` is opt-in. It groups:
+`fleet-agent-safety` is an installable, agent-scope pack built from `packs/agent-safety` like every other pack. Install it once on the device (Fleet Web **Extend** or the pack workflow); it has no core activation switch — per-agent selection is all that gates availability. It groups:
 
 - `system-prompts`: a selectable prompt checklist;
 - `jev-damage-control`: Jev review before shell commands run.

@@ -156,7 +156,7 @@ test("failed dependency activation retains recovery metadata and closes resource
   }
 });
 
-test("core pack activation rejects missing and cyclic dependencies; archive packs must be core-scoped", async () => {
+test("core pack activation rejects missing and cyclic dependencies; agent-scope packs install without core activation", async () => {
   const t = await makeRegistry();
   try {
     await t.registry.install(zip({ "fleet-pack.json": JSON.stringify(manifest("missing", ["not-installed"])) }));
@@ -166,12 +166,21 @@ test("core pack activation rejects missing and cyclic dependencies; archive pack
     await t.registry.install(zip({ "fleet-pack.json": JSON.stringify(manifest("cycle-b", ["cycle-a"])) }));
     await assert.rejects(() => t.registry.activate("cycle-a"), /dependency cycle/);
 
+    // Agent-scope archives install as first-class packs: no core activation state, and activation routes refuse.
     const agentManifest = { ...manifest("agent-only"), activation: "agent" };
-    await assert.rejects(
-      () => t.registry.install(zip({ "fleet-pack.json": JSON.stringify(agentManifest) })),
-      /core-scoped/,
-    );
-    assert.equal(t.registry.list().some((pack) => pack.id === "agent-only"), false);
+    await t.registry.install(zip({ "fleet-pack.json": JSON.stringify(agentManifest) }));
+    const agentPack = t.registry.list().find((pack) => pack.id === "agent-only");
+    assert.equal(agentPack?.activation, "agent");
+    assert.equal(agentPack?.active, undefined, "agent packs have per-agent state, not global core state");
+    assert.equal(agentPack?.lifecycle, undefined, "agent packs have per-agent state, not global core state");
+    await assert.rejects(() => t.registry.activate("agent-only"), /cannot activate as a core pack/);
+    await assert.rejects(() => t.registry.deactivate("agent-only"), /Agent-scope packs have no core activation/);
+
+    // Reviewable replacement follows ordinary archive update rules for agent-scope packs too.
+    const baseline = createHash("sha256").update(zip({ "fleet-pack.json": JSON.stringify(agentManifest) })).digest("hex");
+    await assert.rejects(() => t.registry.install(zip({ "fleet-pack.json": JSON.stringify({ ...agentManifest, version: "1.1.0" }) })), (error: unknown) => error instanceof ApiFault && error.code === "invalid");
+    await t.registry.replace(zip({ "fleet-pack.json": JSON.stringify({ ...agentManifest, version: "1.1.0" }) }), baseline);
+    assert.equal(t.registry.list().find((pack) => pack.id === "agent-only")?.version, "1.1.0");
   } finally {
     await t.store.close();
     await rm(t.root, { recursive: true, force: true });

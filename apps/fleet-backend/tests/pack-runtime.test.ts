@@ -12,7 +12,7 @@ import type { PackRuntime } from "../../fleet-sdk/src/node/pack-host.js";
 import { JobRuns } from "../../fleet-sdk/src/node/job-runtime.js";
 import { createPackArchive } from "../src/pack-validation.js";
 import { PackDrain } from "../src/pack-contributions.js";
-import { faux, tempStore, until } from "./helpers.js";
+import { faux, installSafetyPack, tempStore, until } from "./helpers.js";
 
 function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean; legacyTool?: boolean; legacyDoc?: boolean; toolText?: string } = {}) {
   const managedName = id === "fleet-proactive-ops" ? "proactive-ops-desk" : `${id}.managed`;
@@ -97,6 +97,7 @@ export async function register(host, context) {
 test("dynamic contributions preserve exact selections, managed identities and read-only policy", async () => {
   const t = await tempStore();
   let store = await t.open();
+    await installSafetyPack(store);
   const fixture = runtimeFixture("runtime-proof", { managed: true, legacyDoc: true });
   try {
     const session = await store.create({ name: "Catalog", cwd: t.work, model: faux });

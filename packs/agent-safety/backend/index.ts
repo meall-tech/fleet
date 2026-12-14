@@ -12,7 +12,7 @@ import { askJev, type JevAnswer, type JevQuestion } from "./jev.js";
 
 const readPrompt = (host: PackHost, id: string) => readFileSync(join(host.packDir, "assets/prompts", id), "utf8").trim();
 
-export const PROMPTS = [
+export const PROMPT_META = [
   {
     id: "clear_concise.md",
     title: "Clear, concise, actionable communication",
@@ -23,7 +23,7 @@ export const PROMPTS = [
     title: "One sentence",
     description: "Replies in one sentence unless you ask for more. Easy to see turn on and off.",
   },
-].map((p) => ({ ...p, text: readPrompt(host, p.id) }));
+];
 
 /** Which built-in prompts this agent's system-prompts extension renders. */
 export const PromptChecklist = defineDoc<{ enabled: string[] }>({
@@ -32,7 +32,7 @@ export const PromptChecklist = defineDoc<{ enabled: string[] }>({
   scope: "conversation",
   history: "latest",
   fork: "current",
-  initial: () => ({ enabled: [PROMPTS[0].id] }),
+  initial: () => ({ enabled: ["clear_concise.md"] }),
   checkpointWhen: () => false,
 });
 
@@ -85,6 +85,7 @@ export async function judgeOffline(command: string): Promise<Verdict> {
 
 export async function register(host: PackHost, _context: Context): Promise<PackRuntime> {
   // Prompt texts are pack assets read from the installed pack directory (host.packDir).
+  const PROMPTS = PROMPT_META.map((p) => ({ ...p, text: readPrompt(host, p.id) }));
   const prompts = defineExtension({
     name: "system-prompts",
     sections: [

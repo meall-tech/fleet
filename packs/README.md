@@ -2,7 +2,7 @@
 
 Packs are versioned ZIPs containing their backend implementation, runtime Web UI and assets. A core installs the archive inactive. Review it before activation; Fleet Web loads its panels without a rebuild.
 
-State, durable jobs, history search, file publication and the authoring workflow are core capabilities. They do not require a pack. The built-in `fleet-agent-safety` pack groups independent prompt-guidance and Jev-review extensions.
+State, durable jobs, history search, file publication and the authoring workflow are core capabilities. They do not require a pack. The installable `fleet-agent-safety` pack groups independent prompt-guidance and Jev-review extensions.
 
 ## Proactive Ops
 
