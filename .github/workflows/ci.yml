@@ -21,11 +21,15 @@ jobs:
           # The backend tsconfig compiles pack sources; their dependencies must exist.
           npm --prefix packs/proactive-ops ci --ignore-scripts
           npm --prefix packs/browser ci --ignore-scripts
+          npm --prefix packs/kanban ci --ignore-scripts
 
       - name: SDK check and tests
         run: |
           npm --prefix apps/fleet-sdk run check
           npm --prefix apps/fleet-sdk test
+
+      - name: Kanban pack tests
+        run: npm --prefix packs/kanban test
 
       - name: Backend check and tests
         run: |
