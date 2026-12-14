@@ -180,7 +180,8 @@ test("provisioned core: bundle packs listed with bundled flag, inactive across r
   try {
     const base = server.base;
     const headers = { authorization: `Bearer ${token}` };
-    const list = async () => (await fetch(`${base}/v1/packs`, { headers })).json();
+    const list = async (): Promise<Array<{ id: string; active?: boolean; bundled?: boolean; lifecycle?: string; builtIn?: boolean; archiveSha256?: string }>> =>
+      (await fetch(`${base}/v1/packs`, { headers })).json();
     let packs = await list();
     for (const id of ["fleet-kanban", "fleet-project-github-issues"]) {
       const pack = packs.find((item) => item.id === id);
