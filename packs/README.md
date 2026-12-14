@@ -2,6 +2,19 @@
 
 Packs are versioned ZIPs containing their backend implementation, runtime Web UI and assets. A core installs the archive inactive. Review it before activation; Fleet Web loads its panels without a rebuild.
 
+## Core pack bundle
+
+Fleet ships a default bundle of core capability packs, defined in [`packs/bundle.json`](packs/bundle.json): the built-in `fleet-agent-safety`, plus archive packs `fleet-project-github-issues` ([source](github-issues)), `fleet-kanban` ([source](kanban)), `fleet-browser` ([source](browser)) and `fleet-proactive-ops` ([source](proactive-ops)).
+
+Provisioning builds every bundle archive and installs them **inactive**:
+
+```sh
+./fleet setup packs                       # pack dependencies + all bundle archives into dist/
+./fleet core pack bundle-install TARGET   # install every missing bundle pack, inactive
+```
+
+A fresh install (`fleet install all`) and device provisioning do this automatically; the bundle is never auto-activated and never replaces archives an operator already installed. Missing archives are skipped with a warning at boot; invalid bytes fail precisely. Build only the bundle with `npm --prefix apps/fleet-backend run pack:bundle`.
+
 State, durable jobs, history search, file publication and the authoring workflow are core capabilities. They do not require a pack. The built-in `fleet-agent-safety` pack groups independent prompt-guidance and Jev-review extensions.
 
 ## Proactive Ops
