@@ -3,6 +3,8 @@ export interface PackComponent {
   id: string;
   title: string;
   description: string;
+  /** Optional sidebar tab icon descriptor (kebab-case lucide name, e.g. "globe"); see docs/pack-development.md. Absent or unknown values render the default puzzle glyph. Applies to components.ui panels; applies on the next pack-version bump. */
+  icon?: string;
   /** Custom-element tag registered by runtime.uiEntry; optional when its panels export maps this ID. */
   element?: string;
   entryKinds?: string[];

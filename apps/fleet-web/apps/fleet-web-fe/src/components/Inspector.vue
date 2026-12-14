@@ -25,6 +25,7 @@ import AgentActivity from "./AgentActivity.vue";
 import TasksPanel from "./TasksPanel.vue";
 import ExtensionsPanel from "./ExtensionsPanel.vue";
 import ContextBar from "./ContextBar.vue";
+import { packPanelIcon } from "../design/packIcons";
 import { message } from "../client/hub";
 import { toolSignature } from "../client/signature";
 import {
@@ -115,7 +116,7 @@ const tabs = computed(() => [
     : []),
   ...runtimePanels.value
     .filter(({ pack, component }) => panelTag(pack.id, component.id))
-    .map(({ component, id }) => ({ id, label: component.title, icon: Puzzle })),
+    .map(({ component, id }) => ({ id, label: component.title, icon: packPanelIcon(component.icon) })),
   { id: "tasks", label: "Tasks", icon: Activity },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "extensions", label: "Extend", icon: Puzzle },
