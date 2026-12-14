@@ -312,7 +312,7 @@ export const panels = { "example-panel": "fleet-example-panel" };
 export const transcriptRenderers = { "example.event": "fleet-example-event" };
 ```
 
-A panel needs a `components.ui` record with `id`, `title`, `description` and optionally `element`. A conversation renderer also declares `entryKinds`; set `transcriptOnly: true` if it should not add a tab.
+A panel needs a `components.ui` record with `id`, `title`, `description` and optionally `element`. Set the record's optional `icon` field to a kebab-case lucide icon descriptor (for example `"monitor"`, `"globe"`, `"terminal"`) to customize the inspector sidebar tab glyph in both the expanded tab bar and the collapsed rail. Every name from the shared machine-icon catalog (`DEVICE_ICON_NAMES` in `apps/fleet-sdk/src/icons.ts`, issue #127) is supported, plus a set of common panel-suitable lucide names (`PANEL_ICON_COMPONENTS` in `apps/fleet-web/apps/fleet-web-fe/src/design/packIcons.ts`); the icon applies on the next pack-version bump like other manifest changes. Absent, empty or unrecognized values fall back to the default puzzle glyph. Built-in tabs are unaffected. A conversation renderer also declares `entryKinds`; set `transcriptOnly: true` if it should not add a tab.
 
 Fleet supplies `device-id`, `session-id`, `agent-id`, `pack-id` and `pack-version` attributes. Conversation renderers additionally receive `entry` and `data` properties. Watch attributes/properties when selection changes. Use `textContent` or equivalent escaping for untrusted content.
 

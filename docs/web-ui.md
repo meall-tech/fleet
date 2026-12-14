@@ -95,7 +95,7 @@ export const panels = { "panel-id": "my-pack-panel" };
 export const transcriptRenderers = { "my.event": "my-pack-event" };
 ```
 
-- Panels match manifest component IDs; the manifest `element` is a fallback tag. Components marked `transcriptOnly` do not get tabs.
+- Panels match manifest component IDs; the manifest `element` is a fallback tag. Components marked `transcriptOnly` do not get tabs. A component's optional `icon` (kebab-case lucide descriptor; see [Pack development](pack-development.md#browser-entry-contract)) sets the inspector tab glyph; unknown values fall back to the puzzle glyph.
 - Transcript cards require a declared matching `entryKinds` value and an exported renderer mapping. Import failure falls back to ordinary event rendering.
 - Core packs can supply active or draining recovery UI. Agent bundles remain eligible while a relevant member is selected.
 - The host supplies selection attributes; transcript cards also receive `entry` and `data` properties. A panel can dispatch `fleet-navigate-agent` to select a conversation.

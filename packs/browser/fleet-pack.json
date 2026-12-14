@@ -23,7 +23,7 @@
       "inputs": [{ "name": "url", "type": "string", "default": "https://example.com", "description": "Authorized HTTP(S) URL. Navigation can repeat on recovery." }, { "name": "format", "type": "string", "default": "png", "description": "png or pdf" }],
       "approval": false
     }],
-    "ui": [{ "id": "browser-status", "title": "Browser", "description": "Connection status and explicit authorized companion pairing.", "element": "fleet-browser-status" }],
+    "ui": [{ "id": "browser-status", "title": "Browser", "description": "Connection status and explicit authorized companion pairing.", "element": "fleet-browser-status", "icon": "monitor" }],
     "triggers": []
   }
 }
