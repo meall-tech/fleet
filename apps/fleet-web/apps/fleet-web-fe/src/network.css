@@ -803,7 +803,7 @@
 .tree-head .manage-trigger { margin-inline-start: auto; min-width: 28px; min-height: 28px; color: var(--muted); border-radius: 6px; }
 .tree-head .manage-trigger:is(:hover,:focus-visible) { background: var(--line); color: var(--text); }
 /* Reserve reading space for the left sidebar at its saved maximum (27vw cap);
-   issue #146 removed the inspector's max-size bound, so it has no media cap. */
+   issue 146 removed the inspector's max-size bound, so it has no media cap. */
 @media (min-width: 761px) { .net-workspace > .network-sidebar:not(.collapsed) { max-width: 27vw; } }
 
 .creation-menu-wrap { position: relative; }
