@@ -28,7 +28,6 @@ export async function tempStore() {
 }
 
 import { readFile } from "node:fs/promises";
-import type { Store } from "../src/store.js";
 
 /** The agent-safety pack archive, built once per process from packs/agent-safety. */
 let safetyArchive: Promise<Buffer> | undefined;
