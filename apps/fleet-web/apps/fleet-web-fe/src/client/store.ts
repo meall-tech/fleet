@@ -438,6 +438,9 @@ export function preset(text: string) {
 
 /** Archived-only tree view. Nothing is deleted by archiving; unarchive restores everything. */
 export const showArchived = ref(false);
+/** issue 148: active-only sidebar filter (busy or unread-reply agents). Presentation-only, session-scoped:
+ * it resets to off on every reload, exactly like `showArchived`, and is forced off in archive view. */
+export const showActiveOnly = ref(false);
 const archivedLists = ref(new Map<string, AgentSummary[]>());
 export const archivedCount = (deviceId: string, sessionId: string) =>
   archivedLists.value.get(`${deviceId}/${sessionId}`)?.length ?? 0;
