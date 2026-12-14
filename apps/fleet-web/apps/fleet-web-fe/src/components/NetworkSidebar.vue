@@ -380,6 +380,12 @@ const rows = computed(() => {
   : displayTree.value;
  return sidebarRows(shown, expanded.value, showArchived.value ? archivedRunRows.value : ownerRuns.value);
 });
+const activeOnlyEmpty = computed(
+  () =>
+    showActiveOnly.value &&
+    !showArchived.value &&
+    displayTree.value.length > 0,
+);
 const focusKey = ref<string>();
 const list = ref<HTMLElement>();
 
@@ -949,7 +955,7 @@ function keydown(e: KeyboardEvent) {
         </template>
         <div v-if="!rows.length" class="tree-state">
           <div
-            v-if="networkTreeState({ rowCount: rows.length, networkReady }) === 'loading'"
+            v-if="networkTreeState({ rowCount: rows.length, networkReady, activeOnlyEmpty: activeOnlyEmpty }) === 'loading'"
             class="tree-loading"
             role="status"
           >
@@ -957,12 +963,18 @@ function keydown(e: KeyboardEvent) {
             <TypingEllipsis />
           </div>
           <p
-            v-else-if="networkTreeState({ rowCount: rows.length, networkReady }) === 'empty'"
+            v-else-if="networkTreeState({ rowCount: rows.length, networkReady, activeOnlyEmpty: activeOnlyEmpty }) === 'empty'"
             class="hint tree-empty"
           >
             No devices yet. Declare them in <code>fleet-network.yaml</code> (start from
             <code>fleet-network.example.yaml</code>), then run
             <code>npm --prefix apps/fleet-sdk run net -- up &lt;id&gt;</code>.
+          </p>
+          <p
+            v-else-if="networkTreeState({ rowCount: rows.length, networkReady, activeOnlyEmpty: activeOnlyEmpty }) === 'activeOnlyEmpty'"
+            class="hint tree-empty"
+          >
+            No active or unread agents.
           </p>
         </div>
       </div>

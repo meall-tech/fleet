@@ -224,7 +224,7 @@ test('#121: NetworkSidebar renders the animated loading state before the first f
   assert.match(sidebar, /networkTreeState\(/, 'the tree state helper drives the branch');
   assert.match(sidebar, /class="tree-loading"/, 'animated waiting state exists');
   assert.match(sidebar, /Fetching your fleet/, 'loading copy present');
-  assert.match(sidebar, /v-else-if="networkTreeState\(\{ rowCount: rows\.length, networkReady \}\) === 'empty'"/, 'empty hint gated on the first frame');
+  assert.match(sidebar, /v-else-if="networkTreeState\(\{ rowCount: rows\.length, networkReady, activeOnlyEmpty: activeOnlyEmpty \}\) === 'empty'"/, 'empty hint gated on the first frame');
   assert.match(sidebar, /Checking hub management…\s*\n\s*<TypingEllipsis/s, 'device-management progress uses the ellipsis');
 });
 
