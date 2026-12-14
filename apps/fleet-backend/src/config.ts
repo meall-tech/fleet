@@ -14,6 +14,7 @@ export interface BackendConfig {
   envFile: string;
   dataDir: string;
   startDirs: string[];
+  packBundleDir?: string;
   provider: string;
   token: string;
 }
@@ -47,6 +48,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Bac
       .map((p) => resolve(expand(p))),
     provider,
     token: env.FLEET_TOKEN ?? "",
+    packBundleDir: env.FLEET_PACK_BUNDLE_DIR ? resolve(expand(env.FLEET_PACK_BUNDLE_DIR)) : undefined,
   };
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535)
     throw Error(`Invalid port: ${config.port}`);

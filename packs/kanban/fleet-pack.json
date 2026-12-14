@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "fleet-kanban",
+  "version": "0.1.0",
+  "title": "Fleet Kanban",
+  "description": "A standalone shared Kanban board for task tracking, usable from Fleet Web and by agents.",
+  "activation": "core",
+  "compatibility": { "sdk": 1, "fleetApi": { "min": 1, "max": 1 }, "piDurable": ">=1.9.0 <1.10.0" },
+  "access": [
+    { "kind": "filesystem", "description": "Stores the board state as a JSON file in pack-private storage." }
+  ],
+  "runtime": { "backendEntry": "backend/index.mjs", "uiEntry": "ui/index.js" },
+  "components": {
+    "extensions": [{
+      "id": "fleet.kanban",
+      "title": "Kanban",
+      "description": "Optional shared Kanban board access: list, add, move and complete tasks."
+    }],
+    "tools": [],
+    "jobs": [],
+    "ui": [{ "id": "kanban-board", "title": "Kanban", "description": "Shared Kanban board with backlog, in-progress, review and done columns.", "element": "fleet-kanban-board", "icon": "kanban" }],
+    "triggers": []
+  }
+}

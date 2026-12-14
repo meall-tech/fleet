@@ -39,6 +39,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdir, readdir, realpath, rename as renamePath, stat } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { lockFile } from "./locks.js";
+import { installStoreBundle } from "./pack-bundle.js";
 import { join, dirname, resolve } from "node:path";
 import { homedir, hostname, platform } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -169,6 +170,8 @@ export interface StoreOptions {
   startDirs: string[];
   name: string;
   provider: string;
+  /** Directory containing packs/bundle.json and its archives; unset disables boot-time bundle installation. */
+  packBundleDir?: string;
 }
 
 /** Agent documents a client may read or stream, by kind. */
@@ -345,6 +348,8 @@ export class Store {
     await Promise.all(options.startDirs.map((dir) => mkdir(dir, { recursive: true }).catch(() => {})));
     await store.packs.open();
     try {
+      // Core pack bundle: shipped archives install inactive, never auto-activated (#154).
+      await installStoreBundle(store);
       store.unlockShared = lockFile(`${store.sharedStatePath}.lock`);
       store.shared = await SharedState.open(store.sharedStatePath);
       store.shared.harness.observeCommits({ advance: () => store.notify(), end() {} });
