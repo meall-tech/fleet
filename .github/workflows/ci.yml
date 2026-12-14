@@ -30,8 +30,8 @@ jobs:
       - name: Backend check and tests
         run: |
           npm --prefix apps/fleet-backend run check
-          # pack-review-api tests install dist/fleet-browser.zip; build it from source.
-          ./fleet pack build packs/browser --out dist/fleet-browser.zip
+          # Build the full core pack bundle from source (all five packs).
+          npm --prefix apps/fleet-backend run pack:bundle
           npm --prefix apps/fleet-backend test
 
       - name: TUI dependencies, check and tests
