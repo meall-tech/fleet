@@ -121,7 +121,7 @@ test("bundle install on a fresh data dir installs every archive pack inactive; r
     // Re-running the bundle install is a no-op for present packs.
     const again = await installBundlePacks(dir, (await loadBundle(dir)).manifest, (archive) => second.packs.install(archive),
       (id) => second.packs.list().some((pack) => pack.id === id));
-    assert.deepEqual(again, { installed: [], present: ["fleet-agent-safety", "fleet-browser", "fleet-kanban"], skipped: [] });
+    assert.deepEqual(again, { installed: [], present: ["fleet-agent-safety", "fleet-kanban", "fleet-browser"], skipped: [] });
     await second.close();
   } finally {
     await fixture.cleanup();
