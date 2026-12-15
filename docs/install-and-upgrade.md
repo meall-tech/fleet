@@ -30,6 +30,8 @@ Open **http://127.0.0.1:14781/**. Check the hub and start the TUI:
 
 Newly provisioned cores default to the test provider `faux` unless configured otherwise. Set up a real provider using [provider authentication](configuration.md#authenticate-providers).
 
+Every install also builds the [core pack bundle](extensions.md#the-core-pack-bundle) and installs its packs **inactive**: nothing is enabled until you switch a pack on in the **Extend** panel. Re-run `./fleet setup packs` after pulling newer pack sources to rebuild the archives.
+
 ## Install only what you need
 
 These commands are independent component setup steps:
@@ -38,11 +40,13 @@ These commands are independent component setup steps:
 ./fleet setup network
 ./fleet setup ui
 ./fleet setup tui
+./fleet setup packs
 ```
 
 - `network` installs the SDK command dependencies.
 - `ui` installs dependencies and builds the Web UI. If this checkout's UI service exists, it updates that service instead.
 - `tui` installs terminal-client dependencies.
+- `packs` installs pack source dependencies and builds every [core bundle](extensions.md#the-core-pack-bundle) archive into `dist/`.
 
 Run `./fleet ui` in the foreground, or `./fleet tui` to choose a saved device. A client does not need to host a local core: [add a remote or URL device](devices-and-network.md).
 

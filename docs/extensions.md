@@ -26,6 +26,20 @@ The device's `capabilities` and job catalog advertise core support. **Tasks** an
 
 ZIP-installed packs are core-scoped. Agent bundles are currently built into Fleet, not installable ZIPs.
 
+## The core pack bundle
+
+Every new Fleet install ships a default bundle of five core capability packs, **installed inactive** on a fresh core. Nothing runs and no agent sees bundle tools or extensions until an operator enables them in the Extend panel; activation is always a deliberate decision.
+
+| Pack | Scope | What it adds |
+|---|---|---|
+| `fleet-agent-safety` | Built in | Prompt guidance and Jev review (compiled core, per-agent) |
+| `fleet-project-github-issues` | Core | GitHub issue create/implement durable jobs |
+| `fleet-kanban` | Core | Shared Kanban board panel and optional agent extension |
+| `fleet-browser` | Core | Real Chromium navigation, inspection and captures |
+| `fleet-proactive-ops` | Core | Watcher, managed agents and rollout dashboard |
+
+Provisioning (`fleet install all`, device provisioning) builds the bundle with `fleet setup packs`, installs every archive inactive and leaves the choice to the operator. Re-run `./fleet core pack bundle-install TARGET` to install a rebuilt bundle on an existing core; provisioning never replaces archives an operator already has.
+
 In Fleet Web, select an agent, open the Inspector, then **Extend** (**Packs & extensions**). Installed core packs and per-agent packs have separate groups. Optional extensions appear inside their owning pack, with individual switches below its group switch. Core capabilities are not presented as optional extensions.
 
 ## Fleet Agent Safety

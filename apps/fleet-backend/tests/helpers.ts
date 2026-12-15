@@ -66,7 +66,7 @@ export async function freePort() {
 export const newToken = () => `fleet_${randomBytes(32).toString("base64url")}`;
 
 /** Boot the real backend as a child process (faux provider, temp FLEET_HOME). */
-export async function bootServer(opts: { home: string; startDirs: string; token: string; port?: number; name?: string; cwd?: string }) {
+export async function bootServer(opts: { home: string; startDirs: string; token: string; port?: number; name?: string; cwd?: string; bundleDir?: string }) {
   const port = opts.port ?? (await freePort());
   const base = `http://127.0.0.1:${port}`;
   let child: ChildProcess | undefined;
@@ -81,6 +81,7 @@ export async function bootServer(opts: { home: string; startDirs: string; token:
         FLEET_PROVIDER: "faux",
         FLEET_START_DIRS: opts.startDirs,
         FLEET_DEVICE_NAME: opts.name ?? "test-device",
+        ...(opts.bundleDir ? { FLEET_PACK_BUNDLE_DIR: opts.bundleDir } : {}),
       },
       stdio: ["ignore", "pipe", "pipe"],
       cwd: opts.cwd ?? resolve(import.meta.dirname, ".."),
