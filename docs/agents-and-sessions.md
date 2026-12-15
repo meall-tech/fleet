@@ -50,7 +50,7 @@ Agent summaries expose `kind`, optional fork/owner IDs, `busy` and a background-
 
 State, durable jobs, history search and orchestration are always core capabilities, for new and persisted agents. They do not require an optional pack selection. Read-only filtering and managed-agent tool restrictions still determine which tools a model is offered.
 
-Safety prompt guidance and Jev shell review are opt-in members of `fleet-agent-safety`. Its group switch changes both; individual switches can leave it partial. A normal fork inherits optional selections. Changes apply to subsequent requests, without erasing past entries or canceling running background work. See [Extensions](extensions.md).
+Safety prompt guidance and Jev shell review are opt-in members of the installable `fleet-agent-safety` pack. Its group switch changes both; individual switches can leave it partial. A normal fork inherits optional selections. Changes apply to subsequent requests, without erasing past entries or canceling running background work. See [Extensions](extensions.md).
 
 ## Message submission and work control
 

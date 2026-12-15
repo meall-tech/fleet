@@ -27,6 +27,27 @@ export async function tempStore() {
   };
 }
 
+import { readFile } from "node:fs/promises";
+
+/** The agent-safety pack archive, built once per process from packs/agent-safety. */
+let safetyArchive: Promise<Buffer> | undefined;
+export function agentSafetyArchive(): Promise<Buffer> {
+  safetyArchive ??= (async () => {
+    try { return await readFile(resolve(import.meta.dirname, "../../../dist/fleet-agent-safety.zip")); }
+    catch {
+      const { buildPack } = await import("../scripts/build-pack.js");
+      const built = await buildPack(resolve(import.meta.dirname, "../../../packs/agent-safety"));
+      return readFile(built.path);
+    }
+  })();
+  return safetyArchive;
+}
+
+/** Install the agent-safety pack (agent-scope: available as soon as it is installed). */
+export async function installSafetyPack(store: Store) {
+  return store.packs.install(await agentSafetyArchive());
+}
+
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
@@ -45,7 +66,7 @@ export async function freePort() {
 export const newToken = () => `fleet_${randomBytes(32).toString("base64url")}`;
 
 /** Boot the real backend as a child process (faux provider, temp FLEET_HOME). */
-export async function bootServer(opts: { home: string; startDirs: string; token: string; port?: number; name?: string; cwd?: string }) {
+export async function bootServer(opts: { home: string; startDirs: string; token: string; port?: number; name?: string; cwd?: string; bundleDir?: string }) {
   const port = opts.port ?? (await freePort());
   const base = `http://127.0.0.1:${port}`;
   let child: ChildProcess | undefined;
@@ -60,6 +81,7 @@ export async function bootServer(opts: { home: string; startDirs: string; token:
         FLEET_PROVIDER: "faux",
         FLEET_START_DIRS: opts.startDirs,
         FLEET_DEVICE_NAME: opts.name ?? "test-device",
+        ...(opts.bundleDir ? { FLEET_PACK_BUNDLE_DIR: opts.bundleDir } : {}),
       },
       stdio: ["ignore", "pipe", "pipe"],
       cwd: opts.cwd ?? resolve(import.meta.dirname, ".."),

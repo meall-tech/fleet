@@ -12,33 +12,8 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { gt, satisfies, valid, validRange } from "semver";
 import { manifestDiagnostics, readPackArchive, validatePackFiles } from "./pack-validation.js";
 
-import type { PackComponent } from "../../fleet-sdk/src/packs.js";
-import { ADDON_INFO } from "./addons.js";
-
 /** The installed pi-durable version, so pack compatibility checks read the real dependency (#123). */
 const PI_DURABLE_VERSION = (createRequire(import.meta.url)("@earendil-works/pi-durable/package.json") as { version: string }).version;
-
-const component = (id: string, title: string, description: string): PackComponent => ({ id, title, description });
-
-export const PACKS: FleetPackManifest[] = [
-  {
-    id: "fleet-agent-safety",
-    version: "1.0.0",
-    title: "Fleet Agent Safety",
-    description: "Optional prompt guidance and Jev review before shell commands run.",
-    activation: "agent",
-    installed: true,
-    components: {
-      extensions: ADDON_INFO.map((info) => component(info.name, info.title, info.description)),
-      tools: [],
-      jobs: [],
-      ui: [],
-      triggers: [],
-    },
-  },
-];
-
-export const packById = (id: string) => PACKS.find((pack) => pack.id === id);
 
 type Installed = {
   manifest: FleetPackManifest; dir: string; active: boolean;
@@ -153,6 +128,12 @@ export class PackRegistry {
         break;
       }
     }
+    // Agent-scope packs load outside core recovery: they are always available once installed.
+    for (const item of this.installed.values()) {
+      if (item.manifest.activation !== "agent" || item.runtime) continue;
+      try { await this.loadAgentRuntime(item); }
+      catch (error) { this.recoveryFailures.set(item.manifest.id, error instanceof Error ? error.message : String(error)); }
+    }
   }
   recoveryProblems(): string[] {
     const problems = new Map(this.recoveryFailures);
@@ -235,10 +216,53 @@ export class PackRegistry {
   }
   list() {
     return [...this.installed.values()].map(({ manifest, active, lifecycle, diagnostics, archiveSha256 }) =>
-      ({ ...manifest, installed: true as const, active, lifecycle, compatibilityDiagnostics: diagnostics, archiveSha256, builtIn: false }));
+      // Agent-scope packs have no core activation state: they report per-agent selection through AgentPackState.
+      ({ ...manifest, installed: true as const, compatibilityDiagnostics: diagnostics, archiveSha256, builtIn: false,
+        ...(manifest.activation === "core" ? { active, lifecycle } : {}) }));
   }
   isActive(id: string) { return this.installed.get(id)?.lifecycle === "active"; }
   isLoaded(id: string) { return this.installed.get(id)?.runtime !== undefined; }
+  /** Agent-scope packs have no core activation: their runtime loads whenever the pack is installed, so per-agent
+   *  selection is all that gates availability. Loaded runtimes report lifecycle "active" for admission, but stay
+   *  outside activeIds so recovery never treats them as core-activated. */
+  private async loadAgentRuntime(item: Installed) {
+    if (item.manifest.activation !== "agent" || !item.manifest.runtime?.backendEntry) return;
+    if (item.runtime) return;
+    if (item.diagnostics.length) throw invalid(item.diagnostics.join("; "));
+    const router = Router(), recoveryRouter = Router();
+    try {
+      const mod = await import(`${pathToFileURL(join(item.dir, item.manifest.runtime.backendEntry)).href}?sha256=${item.archiveSha256 ?? randomUUID()}`) as FleetPackModule;
+      if (typeof mod.register !== "function") throw invalid("Backend pack must export register(host, context)");
+      const host: PackHost = this.store.createPackHost(item.manifest, item.dir, router, recoveryRouter);
+      const runtime = await mod.register(host, context);
+      if (!runtime || typeof runtime.session !== "function" || typeof runtime.quiesce !== "function" || typeof runtime.dispose !== "function")
+        throw invalid("register() must return a PackRuntime");
+      await this.store.installPackRuntime(item.manifest.id, runtime);
+      item.runtime = runtime; item.router = router; item.recoveryRouter = recoveryRouter;
+      item.active = true; item.lifecycle = "active";
+      this.loadedOrder.push(item.manifest.id);
+      this.store.resumePackServices(item.manifest.id);
+      this.changed();
+    } catch (error) {
+      item.active = false; item.lifecycle = "inactive";
+      await this.store.removePackRuntime(item.manifest.id).catch(() => {});
+      await this.store.closePackServices(item.manifest.id).catch(() => {});
+      throw invalid(`Could not activate pack ${item.manifest.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  /** Quiesce and unload an agent-scope pack's runtime (replacement, uninstall, or restore refresh). */
+  private async unloadAgentRuntime(item: Installed) {
+    if (!item.runtime) return;
+    const id = item.manifest.id;
+    this.stoppedRouters.add(id);
+    try { await item.runtime.quiesce(context); }
+    finally { this.stoppedRouters.delete(id); }
+    await this.store.removePackRuntime(id);
+    await this.store.closePackServices(id).catch(() => {});
+    item.active = false; item.lifecycle = "inactive";
+    item.runtime = undefined; item.router = undefined; item.recoveryRouter = undefined;
+    this.loadedOrder = this.loadedOrder.filter((loaded) => loaded !== id);
+  }
   private activationOrder(roots: Iterable<string>) {
     const order: Installed[] = [], visited = new Set<string>(), visiting = new Set<string>();
     const visit = (id: string) => {
@@ -277,11 +301,11 @@ export class PackRegistry {
     let legacyReplacement = false;
     if (expectedArchiveSha256 === undefined) {
       if (existing?.archiveSha256 === archiveSha256) return this.list().find((pack) => pack.id === manifest.id)!;
-      if (packById(manifest.id) || (existing && (!existing.diagnostics.length || existing.lifecycle !== "inactive" || existing.runtime)))
+      if (existing && (!existing.diagnostics.length || existing.lifecycle !== "inactive" || existing.runtime))
         throw invalid(`Pack ${manifest.id} is already installed with different or unknown archive bytes; only unloaded incompatible archives can be replaced`);
       legacyReplacement = existing !== undefined;
     } else {
-      if (!/^[a-f0-9]{64}$/.test(expectedArchiveSha256) || packById(manifest.id) || !existing ||
+      if (!/^[a-f0-9]{64}$/.test(expectedArchiveSha256) || !existing ||
         existing.archiveSha256 !== expectedArchiveSha256 || !valid(existing.manifest.version) ||
         !valid(manifest.version) || !gt(manifest.version, existing.manifest.version))
         throw invalid(`Pack ${manifest.id} no longer matches the reviewed update baseline`);
@@ -369,6 +393,8 @@ export class PackRegistry {
         try { await directory.sync(); } finally { await directory.close(); }
       } else await rename(temp, dir);
       this.installed.set(manifest.id, { manifest, dir, active: false, lifecycle: "inactive", diagnostics, archiveSha256 });
+      // Agent-scope packs become available immediately after installation; reviewed updates reload them too.
+      await this.loadAgentRuntime(this.installed.get(manifest.id)!);
     } catch (error) {
       await rm(temp, { recursive: true, force: true });
       if (journalWritten && existing) {
@@ -443,9 +469,22 @@ export class PackRegistry {
     }
     this.changed();
   }); }
-  deactivate(id: string) { return this.serialize(() => this.deactivateNow(id)); }
+  deactivate(id: string) { return this.serialize(async () => {
+    const item = this.installed.get(id);
+    if (!item) throw notFound(`Installed pack ${id} not found`);
+    if (item.manifest.activation === "agent")
+      throw invalid("Agent-scope packs have no core activation; per-agent selection controls their availability");
+    await this.deactivateNow(id);
+  }); }
   private async deactivateNow(id: string) {
     if (!this.installed.has(id)) throw notFound(`Installed pack ${id} not found`);
+    const item = this.installed.get(id)!;
+    if (item.manifest.activation === "agent") {
+      // No draining lifecycle: agent packs have no core-admitted durable work, only live session contributions.
+      await this.unloadAgentRuntime(item);
+      this.changed();
+      return;
+    }
     const roots = new Set(this.activeIds); roots.delete(id);
     const needed = new Set(this.activationOrder(roots).map((item) => item.manifest.id));
     if (needed.has(id)) {

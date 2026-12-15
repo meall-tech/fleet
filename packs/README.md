@@ -2,7 +2,29 @@
 
 Packs are versioned ZIPs containing their backend implementation, runtime Web UI and assets. A core installs the archive inactive. Review it before activation; Fleet Web loads its panels without a rebuild.
 
-State, durable jobs, history search, file publication and the authoring workflow are core capabilities. They do not require a pack. The built-in `fleet-agent-safety` pack groups independent prompt-guidance and Jev-review extensions.
+## Core pack bundle
+
+Fleet ships a default bundle of five core capability packs, defined in [`packs/bundle.json`](packs/bundle.json): `fleet-agent-safety` ([source](agent-safety)), `fleet-project-github-issues` ([source](github-issues)), `fleet-kanban` ([source](kanban)), `fleet-browser` ([source](browser)) and `fleet-proactive-ops` ([source](proactive-ops)) — all real archive packs built from source.
+
+Provisioning builds every bundle archive and installs them **inactive**:
+
+```sh
+./fleet setup packs                       # pack dependencies + all bundle archives into dist/
+./fleet core pack bundle-install TARGET   # install every missing bundle pack, inactive
+```
+
+A fresh install (`fleet install all`) and device provisioning do this automatically; the bundle is never auto-activated and never replaces archives an operator already installed. Missing archives are skipped with a warning at boot; invalid bytes fail precisely. Build only the bundle with `npm --prefix apps/fleet-backend run pack:bundle`.
+
+State, durable jobs, history search, file publication and the authoring workflow are core capabilities. They do not require a pack. The `fleet-agent-safety` pack groups independent prompt-guidance and Jev-review extensions.
+
+## Agent safety
+
+Source: [`packs/agent-safety`](agent-safety). It groups two independent, optional per-agent extensions: `system-prompts` (checked prompt guidance rendered from pack assets) and `jev-damage-control` (a pre-bash Jev review gate for irreversible or destructive commands, with a durable offline fallback). It ships with the core bundle, installed inactive like the other bundled packs.
+
+```sh
+npm ci --prefix packs/agent-safety --ignore-scripts
+npm --prefix apps/fleet-backend run pack:agent-safety
+```
 
 ## Proactive Ops
 

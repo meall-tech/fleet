@@ -3,6 +3,32 @@
 All notable changes to MeAll Fleet are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Core pack bundle (#154): `packs/bundle.json` defines the five core packs
+  (`fleet-agent-safety`, `fleet-project-github-issues`, `fleet-kanban`,
+  `fleet-browser`, `fleet-proactive-ops`). `./fleet setup packs` builds every
+  bundle archive into `dist/`; `./fleet install all` and device provisioning
+  install them **inactive**, and `./fleet core pack bundle-install TARGET`
+  installs a rebuilt bundle on an existing core without replacing operator
+  installs. The Extend panel marks bundled packs and keeps enabling a
+  deliberate per-device/agent choice.
+- New `fleet-kanban` pack: shared Kanban board panel and optional agent
+  extension (`kanban_list/add/move/update/remove`) over a pack-private board.
+- The repo-local GitHub issues workflow pack moved from `.fleet/github-issues`
+  to `packs/github-issues` and now ships as part of the core bundle.
+
+### Changed
+
+- `fleet-agent-safety` is a real installable pack (`packs/agent-safety`, built with
+  `npm run pack:agent-safety`) instead of a compiled core special case: the hardcoded
+  `PACKS` entry, `ADDON_INFO` metadata and the `builtIn` merges/guards are gone, and
+  agent-scope packs load their backend runtime on installation with per-agent selection.
+  It is now a normal bundled archive pack, installed inactive like the other four
+  bundle members.
+
 ## [1.0.0] - 2026-12-11
 
 First source-available release: **free for noncommercial use** under the

@@ -9,7 +9,7 @@ import { JOB_RUNS_DOC, type JobRunsDoc } from "../../fleet-sdk/src/jobs.js";
 import { JobRuns, JOB_DEFS } from "../src/jobs.js";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { AgentDoc, type ConversationId } from "@earendil-works/pi-durable";
-import { faux, tempStore, until } from "./helpers.js";
+import { faux, installSafetyPack, tempStore, until } from "./helpers.js";
 import { installFaux } from "../src/faux.js";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 
@@ -192,6 +192,7 @@ test("start_session: an agent starts an independent session, once per tool call"
 test("custom extensions: jev-damage-control blocks rm -rf only while on; system-prompts renders the checked prompts", async () => {
   const t = await tempStore();
   const store = await t.open();
+  await installSafetyPack(store);
   try {
     await mkdir(join(t.work, "doomed"));
     const session = await store.create({ name: "Ext", cwd: t.work, model: faux });
@@ -362,6 +363,7 @@ test("change-watch fails a missing scan path instead of publishing an empty repo
 test("legacy disabled Workspace sessions upgrade before recovery without losing selections, filters or history", async () => {
   const t = await tempStore();
   let store = await t.open();
+    await installSafetyPack(store);
   try {
     const session = await store.create({ name: "Legacy", cwd: t.work, model: faux });
     let main = await store.resolveAgent(session.id, "main");
@@ -433,6 +435,7 @@ test("legacy disabled Workspace sessions upgrade before recovery without losing 
 test("owned subagents retain core after Safety is disabled and survive recovery", async () => {
   const t = await tempStore();
   let store = await t.open();
+    await installSafetyPack(store);
   try {
     const session = await store.create({ name: "Core child", cwd: t.work, model: faux });
     let main = await store.resolveAgent(session.id, "main");
@@ -606,6 +609,7 @@ test("background run_durable_job defaults to one queued completion follow-up tur
 test("archiving an agent aborts its running work first (abort-then-archive)", async () => {
   const t = await tempStore();
   const store = await t.open();
+  await installSafetyPack(store);
   try {
     const session = await store.create({ name: "Abort archive", cwd: t.work, model: faux });
     const main = await store.resolveAgent(session.id, "main");

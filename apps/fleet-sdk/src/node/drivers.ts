@@ -107,6 +107,11 @@ async function deploy(device: NetDevice, ctx: DriverContext) {
     `mkdir -p "${shPath(device.codeDir)}/apps" "${shPath(device.codeDir)}/apps/proactive-dpi-demo" "${shPath(device.codeDir)}/e2e" "${shPath(device.homeDir)}" && chmod 700 "${shPath(device.homeDir)}"`,
   );
   await rsync(device, ["apps/fleet-backend", "apps/fleet-sdk"], `${code}/apps/`, ctx.config.root);
+  // Core pack bundle: sources plus prebuilt inactive-install archives (#154).
+  if (existsSync(join(ctx.config.root, "packs", "bundle.json"))) {
+    await rsync(device, ["packs"], `${code}/packs/`, ctx.config.root);
+    if (existsSync(join(ctx.config.root, "dist"))) await rsync(device, ["dist"], `${code}/dist/`, ctx.config.root);
+  }
   await rsync(device, ["apps/proactive-dpi-demo/mock-repo-template"], `${code}/apps/proactive-dpi-demo/`, ctx.config.root);
   const hasUi = await exec(device, `if [ -f "${shPath(device.codeDir)}/apps/fleet-web/package.json" ]; then echo yes; fi`);
   if (hasUi.stdout.trim() === "yes") {
@@ -131,18 +136,22 @@ async function writeEnv(device: NetDevice, ctx: DriverContext, rotate = false) {
   const missing = device.envKeys.filter((k) => !(local[k] ?? process.env[k]));
   if (missing.length) ctx.log(`warning: ${missing.join(", ")} not found in ${join(ctx.config.root, ".env")} or the environment`);
   const home = shPath(device.homeDir);
+  const bundleEntries = device.kind === "local"
+    ? (existsSync(join(ctx.config.root, "packs", "bundle.json")) ? [`FLEET_PACK_BUNDLE_DIR=${ctx.config.root}`] : [])
+    : [`FLEET_PACK_BUNDLE_DIR=${device.codeDir}`];
   const body = [
     `FLEET_DEVICE_NAME=${device.id}`,
     `FLEET_PORT=${device.port}`,
     `FLEET_HOST=${device.host}`,
     `FLEET_START_DIRS=${device.startDirs.join(":")}`,
+    ...bundleEntries,
     ...device.envKeys.flatMap((k) => {
       const v = local[k] ?? process.env[k];
       return v && !/[\n\r]/.test(v) ? [`${k}=${v}`] : [];
     }),
     ...Object.entries(device.env).map(([k, v]) => `${k}=${v}`),
   ].join("\n");
-  const replaceKeys = ["FLEET_TOKEN", "FLEET_DEVICE_NAME", "FLEET_PORT", "FLEET_HOST", "FLEET_START_DIRS", ...device.envKeys, ...Object.keys(device.env)];
+  const replaceKeys = ["FLEET_TOKEN", "FLEET_DEVICE_NAME", "FLEET_PORT", "FLEET_HOST", "FLEET_START_DIRS", "FLEET_PACK_BUNDLE_DIR", ...device.envKeys, ...Object.keys(device.env)];
   const preserveEnv = `EXTRA=$(grep -Ev '^(${replaceKeys.join("|")})=' "$F" 2>/dev/null || true)`;
   const mkStartDirs = device.startDirs.map((r) => `mkdir -p "${shPath(r)}"`).join("\n");
   await exec(

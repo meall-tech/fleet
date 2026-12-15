@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Disposable local Fleet core for end-to-end pack tests (no Docker needed).
 //
-//   node scripts/e2e-local-core.mjs --pack .fleet/github-issues/dist/fleet-project-github-issues-1.1.1.zip
+//   node scripts/e2e-local-core.mjs --pack packs/github-issues/dist/fleet-project-github-issues-1.1.1.zip
 //   node scripts/e2e-local-core.mjs --pack <zip> --job github-issue-create --theme "..." --fixture receipt
 //
 // Runs a real core in a temp FLEET_HOME on a free port, installs the exact ZIP

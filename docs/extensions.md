@@ -24,13 +24,27 @@ The device's `capabilities` and job catalog advertise core support. **Tasks** an
 | Core pack activation | All clients and sessions on one core | Web UI **Extend** panel; CLI `core pack activate/deactivate`; TUI `/packs` |
 | Agent bundle or extension | Selected agent | Web UI **Extend** panel; TUI `/packs` or `/extend`; agent API |
 
-ZIP-installed packs are core-scoped. Agent bundles are currently built into Fleet, not installable ZIPs.
+ZIP-installed packs can be core-scoped or agent-scoped; the bundle ships both kinds (see the table below).
+
+## The core pack bundle
+
+Every new Fleet install ships a default bundle of five core capability packs, **installed inactive** on a fresh core. Nothing runs and no agent sees bundle tools or extensions until an operator enables them in the Extend panel; activation is always a deliberate decision.
+
+| Pack | Scope | What it adds |
+|---|---|---|
+| `fleet-agent-safety` | Agent | Prompt guidance and Jev review (agent-scope archive pack, per-agent) |
+| `fleet-project-github-issues` | Core | GitHub issue create/implement durable jobs |
+| `fleet-kanban` | Core | Shared Kanban board panel and optional agent extension |
+| `fleet-browser` | Core | Real Chromium navigation, inspection and captures |
+| `fleet-proactive-ops` | Core | Watcher, managed agents and rollout dashboard |
+
+Provisioning (`fleet install all`, device provisioning) builds the bundle with `fleet setup packs`, installs every archive inactive and leaves the choice to the operator. Re-run `./fleet core pack bundle-install TARGET` to install a rebuilt bundle on an existing core; provisioning never replaces archives an operator already has.
 
 In Fleet Web, select an agent, open the Inspector, then **Extend** (**Packs & extensions**). Installed core packs and per-agent packs have separate groups. Optional extensions appear inside their owning pack, with individual switches below its group switch. Core capabilities are not presented as optional extensions.
 
 ## Fleet Agent Safety
 
-`fleet-agent-safety` is opt-in. It groups:
+`fleet-agent-safety` is an installable, agent-scope pack built from `packs/agent-safety` like every other pack. Install it once on the device (Fleet Web **Extend** or the pack workflow); it has no core activation switch — per-agent selection is all that gates availability. It groups:
 
 - `system-prompts`: a selectable prompt checklist;
 - `jev-damage-control`: Jev review before shell commands run.

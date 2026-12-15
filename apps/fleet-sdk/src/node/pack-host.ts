@@ -37,7 +37,14 @@ export interface PackSession {
   configureAgent(key: string, change: AgentChange, context: Context): Promise<void>;
   renameAgent(key: string, name: string): Promise<void>;
 }
-export interface PackExtension { extension: Extension; selection: "optional" | "managed"; title: string; description: string }
+export interface PackExtension {
+  extension: Extension;
+  selection: "optional" | "managed";
+  title: string;
+  description: string;
+  /** For a checklist extension like system-prompts: the prompts it renders and their current default state. */
+  prompts?: readonly { id: string; title: string; description: string; text: string }[];
+}
 export interface PackDocument { token: SessionDocToken<JsonObject> | ConversationDocToken<JsonObject>; expose: "none" | "agent" }
 export interface PackJob {
   definition: JobDef;
@@ -65,6 +72,8 @@ export interface PackHost {
   readonly sdkVersion: 1;
   readonly manifest: FleetPackManifest;
   readonly packDir: string;
+  /** The configured core model provider ("faux" during tests and offline demos); packs gate network calls on it. */
+  readonly provider: string;
   readonly dataDir: string;
   readonly legacyDataDir: string;
   readonly router: Router;

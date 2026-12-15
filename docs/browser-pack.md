@@ -2,6 +2,8 @@
 
 **Fleet Browser** is an optional pack. It adds real Chromium tools, a durable capture job and a connection panel through the public Pack SDK. Fleet Core and the Web UI do not need browser-specific implementation branches.
 
+The Browser pack is part of the [core pack bundle](extensions.md#the-core-pack-bundle): provisioning installs it **inactive**, and enabling it — activating the pack and selecting the `fleet.browser` extension per agent — stays a deliberate choice.
+
 You choose which agents receive the `fleet.browser` extension. Activating the device-wide pack alone does not give every agent browser tools.
 
 ## Build and install
