@@ -2,7 +2,6 @@
 
 Packs are versioned ZIPs containing their backend implementation, runtime Web UI and assets. A core installs the archive inactive. Review it before activation; Fleet Web loads its panels without a rebuild.
 
-<<<<<<< HEAD
 ## Core pack bundle
 
 Fleet ships a default bundle of five core capability packs, defined in [`packs/bundle.json`](packs/bundle.json): `fleet-agent-safety` ([source](agent-safety)), `fleet-project-github-issues` ([source](github-issues)), `fleet-kanban` ([source](kanban)), `fleet-browser` ([source](browser)) and `fleet-proactive-ops` ([source](proactive-ops)) — all real archive packs built from source.
