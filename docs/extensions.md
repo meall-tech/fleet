@@ -24,7 +24,7 @@ The device's `capabilities` and job catalog advertise core support. **Tasks** an
 | Core pack activation | All clients and sessions on one core | Web UI **Extend** panel; CLI `core pack activate/deactivate`; TUI `/packs` |
 | Agent bundle or extension | Selected agent | Web UI **Extend** panel; TUI `/packs` or `/extend`; agent API |
 
-ZIP-installed packs are core-scoped. Agent bundles are currently built into Fleet, not installable ZIPs.
+ZIP-installed packs can be core-scoped or agent-scoped; the bundle ships both kinds (see the table below).
 
 ## The core pack bundle
 
@@ -32,7 +32,7 @@ Every new Fleet install ships a default bundle of five core capability packs, **
 
 | Pack | Scope | What it adds |
 |---|---|---|
-| `fleet-agent-safety` | Built in | Prompt guidance and Jev review (compiled core, per-agent) |
+| `fleet-agent-safety` | Agent | Prompt guidance and Jev review (agent-scope archive pack, per-agent) |
 | `fleet-project-github-issues` | Core | GitHub issue create/implement durable jobs |
 | `fleet-kanban` | Core | Shared Kanban board panel and optional agent extension |
 | `fleet-browser` | Core | Real Chromium navigation, inspection and captures |

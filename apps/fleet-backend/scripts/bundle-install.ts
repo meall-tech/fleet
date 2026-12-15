@@ -36,7 +36,7 @@ export async function bundleInstallCommand(argv: string[]) {
   console.log(`Core pack bundle on ${target} (${dir}):`);
   if (result.installed.length) console.log(`  Installed inactive: ${result.installed.join(", ")}`);
   if (result.present.length) console.log(`  Already installed (left untouched): ${result.present.join(", ")}`);
-  if (result.skipped.length) console.log(`  Compiled core built-ins: ${result.skipped.join(", ")}`);
+  if (result.skipped.length) console.log(`  Skipped (missing archives): ${result.skipped.join(", ")}`);
   if (activated.length) console.log(`  Note: previously activated on this core (left active): ${activated.join(", ")}`);
   console.log("  Enable packs per device/agent in the Extend panel.");
 }

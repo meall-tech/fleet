@@ -72,7 +72,7 @@ export type BundleInstallResult = { installed: string[]; present: string[]; skip
 /**
  * Install every bundle archive that is not yet installed, always inactive.
  * Existing installs are never replaced: provisioning must not silently overwrite
- * operator-reviewed bytes. Built-in bundle members (no archive) are skipped.
+ * operator-reviewed bytes.
  */
 export async function installBundlePacks(
   dir: string,
