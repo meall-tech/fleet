@@ -166,6 +166,7 @@ async function setCorePack(id: string, active: boolean) {
       <div v-if="packError" class="ext-notice" role="alert"><p>{{ packError }}</p><FleetButton variant="secondary" class="" @click="device && loadDevicePacks(device.id)">Retry packs</FleetButton></div>
       <p v-else-if="!packsLoaded" class="task-empty" role="status">Loading installed packs…</p>
       <p v-else-if="!packs.length" class="task-empty">No optional packs installed. Fleet core is ready without them.</p>
+      <p class="hint">Fleet ships a default bundle of core capability packs — GitHub issues, Kanban, Browser and Proactive Ops — installed inactive on every new core. Enabling any of them stays a deliberate choice in this panel.</p>
       <div class="ext-pack-grid">
         <article v-for="pack in packs" :key="pack.id" class="ext-card ext-pack" :class="{ on: packActive(pack), partial: packPartial(pack) }" :data-pack="pack.id" :aria-busy="!!pending[`pack:${pack.id}`] || !!pending[`device:${pack.id}`]">
           <header class="ext-head">
@@ -175,10 +176,12 @@ async function setCorePack(id: string, active: boolean) {
           </header>
           <div class="ext-badges">
             <Badge tone="accent">{{ pack.activation === 'core' ? 'Device-wide' : 'Per agent' }}</Badge>
+            <Badge v-if="pack.bundled && !pack.builtIn">Bundled</Badge>
             <span class="ext-status" :class="{ partial: packPartial(pack) }">{{ packStatus(pack) }}</span>
             <span v-if="pack.builtIn" class="hint">Built in</span>
           </div>
           <p class="ext-description">{{ pack.description }}</p>
+          <p v-if="pack.bundled && !pack.builtIn" class="hint">Included with Fleet and installed inactive by default; enable it here when you need it.</p>
           <p v-if="pack.activation === 'core'" class="hint">Activation applies to every agent on this device.</p>
           <p v-if="pack.requires?.length" class="hint">Requires: {{ pack.requires.join(', ') }}</p>
           <p v-if="pack.lifecycle === 'draining'" class="hint" role="status">Draining: new work is disabled while existing work and decisions finish. The runtime remains available for recovery.</p>

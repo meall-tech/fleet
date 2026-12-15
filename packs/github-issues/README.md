@@ -7,11 +7,11 @@ from the repository root:
 
 ```sh
 npm --prefix apps/fleet-backend ci
-node --test .fleet/github-issues/backend/*.test.mjs
+node --test packs/github-issues/backend/*.test.mjs
 (
   cd apps/fleet-backend
-  node --import tsx scripts/build-pack.ts ../../.fleet/github-issues
-  node --import tsx scripts/validate-pack.ts ../../.fleet/github-issues/dist/fleet-project-github-issues-1.4.4.zip --runtime --json
+  node --import tsx scripts/build-pack.ts ../../packs/github-issues
+  node --import tsx scripts/validate-pack.ts ../../packs/github-issues/dist/fleet-project-github-issues-1.4.4.zip --runtime --json
 )
 ```
 

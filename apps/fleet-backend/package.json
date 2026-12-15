@@ -18,7 +18,9 @@
     "pack:browser": "tsx scripts/build-browser-pack.ts",
     "pack:build": "tsx scripts/build-pack.ts",
     "pack:validate": "tsx scripts/validate-pack.ts",
-    "pack:validator": "tsx scripts/build-pack-validator.ts"
+    "pack:validator": "tsx scripts/build-pack-validator.ts",
+    "pack:bundle": "tsx scripts/build-pack-bundle.ts",
+    "pack:bundle-install": "tsx scripts/bundle-install.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "1.9.1",

@@ -62,6 +62,8 @@ export interface InstalledPack extends FleetPackManifest {
   lifecycle?: "active" | "draining" | "inactive";
   compatibilityDiagnostics?: string[];
   archiveSha256?: string;
+  /** Shipped with the core pack bundle (#154); installed inactive until enabled. */
+  bundled?: boolean;
 }
 
 export interface AgentPackState {

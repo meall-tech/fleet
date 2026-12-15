@@ -21,17 +21,21 @@ jobs:
           # The backend tsconfig compiles pack sources; their dependencies must exist.
           npm --prefix packs/proactive-ops ci --ignore-scripts
           npm --prefix packs/browser ci --ignore-scripts
+          npm --prefix packs/kanban ci --ignore-scripts
 
       - name: SDK check and tests
         run: |
           npm --prefix apps/fleet-sdk run check
           npm --prefix apps/fleet-sdk test
 
+      - name: Kanban pack tests
+        run: npm --prefix packs/kanban test
+
       - name: Backend check and tests
         run: |
           npm --prefix apps/fleet-backend run check
-          # pack-review-api tests install dist/fleet-browser.zip; build it from source.
-          ./fleet pack build packs/browser --out dist/fleet-browser.zip
+          # Build the full core pack bundle from source (all five packs).
+          npm --prefix apps/fleet-backend run pack:bundle
           npm --prefix apps/fleet-backend test
 
       - name: TUI dependencies, check and tests

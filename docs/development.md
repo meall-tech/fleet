@@ -77,7 +77,7 @@ The underlying storage migration is one-way. Use the [upgrade backup procedure](
 
 ## GitHub issue and PR workflow pack
 
-The repo-local [GitHub workflow pack README](https://github.com/meall-tech/fleet/blob/main/.fleet/github-issues/README.md)
+The repo-local [GitHub workflow pack README](https://github.com/meall-tech/fleet/blob/main/packs/github-issues/README.md)
 covers both jobs, credential-free build and validation checks, and manual review
 before installation and explicit activation.
 
@@ -99,7 +99,7 @@ An installed core may already occupy port 4780 or own the same data directory. U
 `scripts/e2e-local-core.mjs` runs a throwaway core on a free port with its own temporary `FLEET_HOME`, data directory and workspace, then deletes that state. It needs no Docker, no provider credentials and no GitHub access:
 
 ```sh
-node scripts/e2e-local-core.mjs --pack .fleet/github-issues/dist/fleet-project-github-issues-1.1.1.zip
+node scripts/e2e-local-core.mjs --pack packs/github-issues/dist/fleet-project-github-issues-1.1.1.zip
 node scripts/e2e-local-core.mjs --pack <zip> --job github-issue-create --fixture receipt
 node scripts/e2e-local-core.mjs --pack <zip> --job github-issue-implement --git-fixture --issue 5
 ```
