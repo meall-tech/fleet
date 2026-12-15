@@ -27,6 +27,27 @@ export async function tempStore() {
   };
 }
 
+import { readFile } from "node:fs/promises";
+
+/** The agent-safety pack archive, built once per process from packs/agent-safety. */
+let safetyArchive: Promise<Buffer> | undefined;
+export function agentSafetyArchive(): Promise<Buffer> {
+  safetyArchive ??= (async () => {
+    try { return await readFile(resolve(import.meta.dirname, "../../../dist/fleet-agent-safety.zip")); }
+    catch {
+      const { buildPack } = await import("../scripts/build-pack.js");
+      const built = await buildPack(resolve(import.meta.dirname, "../../../packs/agent-safety"));
+      return readFile(built.path);
+    }
+  })();
+  return safetyArchive;
+}
+
+/** Install the agent-safety pack (agent-scope: available as soon as it is installed). */
+export async function installSafetyPack(store: Store) {
+  return store.packs.install(await agentSafetyArchive());
+}
+
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";

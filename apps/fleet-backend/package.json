@@ -15,6 +15,7 @@
     "codex:logout": "tsx scripts/codex-logout.ts",
     "migrate-web": "tsx scripts/migrate-fleet-web.ts",
     "pack:proactive": "tsx scripts/build-proactive-pack.ts",
+    "pack:agent-safety": "tsx scripts/build-pack.ts ../../packs/agent-safety --out ../../dist/fleet-agent-safety.zip",
     "pack:browser": "tsx scripts/build-browser-pack.ts",
     "pack:build": "tsx scripts/build-pack.ts",
     "pack:validate": "tsx scripts/validate-pack.ts",

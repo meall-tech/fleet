@@ -62,30 +62,25 @@ const archiveManifest = (id: string) => JSON.stringify({
   components: { extensions: [], tools: [], jobs: [], ui: [], triggers: [] },
 });
 
-/** Fixture bundle directory: packs/bundle.json + dist/<id>.zip for four archive packs. */
+/** Fixture bundle directory: packs/bundle.json + dist/<id>.zip for five archive packs. */
 async function bundleFixture(packs: string[]) {
   const dir = join(await tmpdir(), `fleet-bundle-${createHash("sha256").update(String(Math.random())).digest("hex").slice(0, 12)}`);
   await mkdir(join(dir, "packs"), { recursive: true });
   await mkdir(join(dir, "dist"), { recursive: true });
-  const manifest = {
-    version: 1,
-    packs: [
-      { id: "fleet-agent-safety", builtIn: true },
-      ...packs.map((id) => ({ id, source: `packs/${id}`, archive: `dist/${id}.zip` })),
-    ],
-  };
+  const all = [...new Set(["fleet-agent-safety", ...packs])];
+  const manifest = { version: 1, packs: all.map((id) => ({ id, source: `packs/${id}`, archive: `dist/${id}.zip` })) };
   await writeFile(join(dir, "packs", "bundle.json"), JSON.stringify(manifest, null, 2));
-  for (const id of packs) await writeFile(join(dir, "dist", `${id}.zip`), zip({ "fleet-pack.json": archiveManifest(id) }));
+  for (const id of all) await writeFile(join(dir, "dist", `${id}.zip`), zip({ "fleet-pack.json": archiveManifest(id) }));
   return dir;
 }
 
 test("parseBundleManifest validates entries and rejects malformed manifests", () => {
-  assert.equal(parseBundleManifest({ version: 1, packs: [{ id: "a", builtIn: true }, { id: "b", archive: "dist/b.zip" }] }).packs.length, 2);
+  assert.equal(parseBundleManifest({ version: 1, packs: [{ id: "a", archive: "dist/a.zip" }, { id: "b", archive: "dist/b.zip" }] }).packs.length, 2);
   assert.throws(() => parseBundleManifest(null), /Invalid pack bundle manifest/);
-  assert.throws(() => parseBundleManifest({ version: 2, packs: [{ id: "a", builtIn: true }] }), /expected \{ version: 1/);
+  assert.throws(() => parseBundleManifest({ version: 2, packs: [{ id: "a", archive: "dist/a.zip" }] }), /expected \{ version: 1/);
   assert.throws(() => parseBundleManifest({ version: 1, packs: [] }), /expected \{ version: 1/);
-  assert.throws(() => parseBundleManifest({ version: 1, packs: [{ id: "Bad Id", builtIn: true }] }), /Invalid pack bundle id/);
-  assert.throws(() => parseBundleManifest({ version: 1, packs: [{ id: "a", builtIn: true }, { id: "a", builtIn: true }] }), /Duplicate pack bundle entry/);
+  assert.throws(() => parseBundleManifest({ version: 1, packs: [{ id: "Bad Id", archive: "dist/a.zip" }] }), /Invalid pack bundle id/);
+  assert.throws(() => parseBundleManifest({ version: 1, packs: [{ id: "a", archive: "dist/a.zip" }, { id: "a", archive: "dist/a.zip" }] }), /Duplicate pack bundle entry/);
   assert.throws(() => parseBundleManifest({ version: 1, packs: [{ id: "a", archive: "dist/../a.zip" }] }), /needs an archive file name/);
   assert.throws(() => parseBundleManifest({ version: 1, packs: [{ id: "a", source: "/abs" }] }), /needs an archive file name/);
 });
@@ -96,7 +91,7 @@ test("the shipped bundle manifest lists exactly the five core packs", async () =
     "fleet-agent-safety", "fleet-browser", "fleet-kanban", "fleet-proactive-ops", "fleet-project-github-issues",
   ]);
   for (const pack of manifest.packs) {
-    if (pack.builtIn) { assert.equal(pack.id, "fleet-agent-safety"); continue; }
+    assert.ok(pack.archive && pack.source, `every bundle pack is an archive pack: ${pack.id}`);
     assert.ok(existsSync(join(process.cwd(), "..", "..", pack.archive!)), `bundle archive missing: ${pack.archive} (run: npm --prefix apps/fleet-backend run pack:bundle)`);
   }
 });
@@ -109,10 +104,8 @@ test("bundle install on a fresh data dir installs every archive pack inactive; r
     const first = await Store.open(options);
     const listed = () => first.packs.list().map((pack) => ({ id: pack.id, lifecycle: pack.lifecycle }));
     const states = listed();
-    assert.deepEqual(states.map((pack) => pack.id).sort(), ["fleet-browser", "fleet-kanban"]);
+    assert.deepEqual(states.map((pack) => pack.id).sort(), ["fleet-agent-safety", "fleet-browser", "fleet-kanban"]);
     assert.ok(states.every((pack) => pack.lifecycle === "inactive"), "bundle packs must install inactive");
-    // Built-in bundle member is not an archive: it is never installed by the bundle.
-    assert.ok(!first.packs.list().some((pack) => pack.id === "fleet-agent-safety"));
     await first.close();
     // Reopen the same data dir with the bundle configured: nothing auto-activates.
     const second = await Store.open(options);
@@ -128,7 +121,7 @@ test("bundle install on a fresh data dir installs every archive pack inactive; r
     // Re-running the bundle install is a no-op for present packs.
     const again = await installBundlePacks(dir, (await loadBundle(dir)).manifest, (archive) => second.packs.install(archive),
       (id) => second.packs.list().some((pack) => pack.id === id));
-    assert.deepEqual(again, { installed: [], present: ["fleet-kanban", "fleet-browser"], skipped: ["fleet-agent-safety"] });
+    assert.deepEqual(again, { installed: [], present: ["fleet-agent-safety", "fleet-kanban", "fleet-browser"], skipped: [] });
     await second.close();
   } finally {
     await fixture.cleanup();
@@ -142,7 +135,7 @@ test("missing bundle archives are skipped with a warning; corrupt bytes fail the
     const dir = await bundleFixture(["fleet-kanban", "fleet-browser"]);
     await rm(join(dir, "dist", "fleet-browser.zip"));
     const partial = await Store.open({ ...fixture.options, packBundleDir: dir });
-    assert.deepEqual(partial.packs.list().map((pack) => pack.id), ["fleet-kanban"], "missing archives skip instead of failing the core");
+    assert.deepEqual(partial.packs.list().map((pack) => pack.id).sort(), ["fleet-agent-safety", "fleet-kanban"], "missing archives skip instead of failing the core");
     await partial.close();
   } finally {
     await fixture.cleanup();
@@ -162,11 +155,11 @@ test("bundle install never replaces existing archive bytes", async () => {
   const dir = await bundleFixture(["fleet-kanban"]);
   try {
     const { manifest } = await loadBundle(dir);
-    const existing = new Set(["fleet-kanban"]);
+    const existing = new Set(["fleet-agent-safety", "fleet-kanban"]);
     const result = await installBundlePacks(dir, manifest, () => { throw new Error("must not install over existing bytes"); },
       (id) => existing.has(id));
     assert.deepEqual(result.installed, []);
-    assert.deepEqual(result.present, ["fleet-kanban"]);
+    assert.deepEqual(result.present.sort(), ["fleet-agent-safety", "fleet-kanban"]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -180,7 +173,7 @@ test("provisioned core: bundle packs listed with bundled flag, inactive across r
   try {
     const base = server.base;
     const headers = { authorization: `Bearer ${token}` };
-    const list = async (): Promise<Array<{ id: string; active?: boolean; bundled?: boolean; lifecycle?: string; builtIn?: boolean; archiveSha256?: string }>> =>
+    const list = async (): Promise<Array<{ id: string; active?: boolean; bundled?: boolean; lifecycle?: string; archiveSha256?: string }>> =>
       (await fetch(`${base}/v1/packs`, { headers })).json();
     let packs = await list();
     for (const id of ["fleet-kanban", "fleet-project-github-issues"]) {
@@ -190,7 +183,8 @@ test("provisioned core: bundle packs listed with bundled flag, inactive across r
       assert.equal(pack.bundled, true, `${id} must be marked bundled`);
       assert.equal(pack.lifecycle, "inactive");
     }
-    assert.equal(packs.find((item) => item.id === "fleet-agent-safety")?.builtIn, true);
+    assert.equal(packs.find((item) => item.id === "fleet-agent-safety")?.bundled, true);
+    assert.equal(packs.find((item) => item.id === "fleet-agent-safety")?.lifecycle, "inactive", "agent-safety installs inactive like every bundle pack");
     // Activate and deactivate over the normal API, exactly as for manual installs.
     const activate = await (await fetch(`${base}/v1/packs/fleet-kanban/activate`, { method: "POST", headers, body: "{}" })).json();
     assert.equal(activate.active, true);

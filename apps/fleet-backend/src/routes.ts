@@ -4,7 +4,6 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { agentStream, deviceStream, sessionStream } from "./streams.js";
-import { PACKS } from "./packs.js";
 import { bundledPackIds } from "./pack-bundle.js";
 import { idempotent } from "./idempotency.js";
 import { invalid } from "./errors.js";
@@ -62,10 +61,7 @@ export function v1(store: Store) {
   r.get("/packs", route(async (_req, res) => {
     let bundled: Set<string>;
     try { bundled = await bundledPackIds(); } catch { bundled = new Set(); }
-    res.json([
-      ...PACKS.map((pack) => ({ ...pack, ...(pack.activation === "core" ? { active: true } : {}), builtIn: true })),
-      ...store.packs.list().map((pack) => ({ ...pack, ...(bundled.has(pack.id) ? { bundled: true } : {}) })),
-    ]);
+    res.json(store.packs.list().map((pack) => ({ ...pack, ...(bundled.has(pack.id) ? { bundled: true } : {}) })));
   }));
   r.post("/packs/:id/activate", route(async (req, res) => {
     const id = param(req, "id");

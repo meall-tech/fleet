@@ -93,7 +93,7 @@ Default model selection is `anthropic/claude-sonnet-5.5` for OpenRouter, `gpt-5.
 
 ## Pack boundary
 
-State, durable jobs, history, orchestration, authenticated file publication and reviewed pack authoring are core capabilities. Built-in **agent packs** group optional extensions: `fleet-agent-safety` offers prompt guidance and Jev shell review. Forks inherit optional selections but detach managed role identity; individual switches can leave a group partial.
+State, durable jobs, history, orchestration, authenticated file publication and reviewed pack authoring are core capabilities. Installable packs ship optional extensions: the agent-scope `fleet-agent-safety` pack offers prompt guidance and Jev shell review, selected per agent once installed. Forks inherit optional selections but detach managed role identity; individual switches can leave a group partial.
 
 Installed **core packs** use the public versioned SDK and run trusted backend code in the Fleet process. They can add tools, documents, durable tasks/jobs, managed agents, routes and runtime Web Components. Install is inactive. Activation loads definitions; draining stops new work while retaining admitted work and decision UI. Agents can propose immutable revisions, but a human must authorize the exact hash. See [Packs](packs.md), [Pack SDK](pack-development.md) and [Security](security.md).
 

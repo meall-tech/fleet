@@ -19,7 +19,6 @@ const recipes: Record<string, (out: string) => void> = {
 
 const { manifest } = await loadBundle(repoRoot);
 for (const pack of manifest.packs) {
-  if (pack.builtIn) { console.log(`Bundle ${pack.id}: compiled Fleet core built-in (no archive)`); continue; }
   const out = resolve(repoRoot, pack.archive!);
   if (recipes[pack.id]) recipes[pack.id](out);
   else await buildPack(resolve(repoRoot, pack.source!), out);

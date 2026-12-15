@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "fleet-agent-safety",
+  "version": "1.0.0",
+  "title": "Fleet Agent Safety",
+  "description": "Optional prompt guidance and Jev review before shell commands run.",
+  "activation": "agent",
+  "installed": true,
+  "compatibility": { "sdk": 1, "fleetApi": { "min": 1, "max": 1 }, "piDurable": ">=1.9.0 <1.10.0" },
+  "access": [
+    { "kind": "credentials", "description": "Use Typesafe or OpenRouter credentials for the pre-bash Jev decision.", "targets": ["typesafe", "openrouter"] },
+    { "kind": "network", "description": "Send the bounded bash-command question set to the selected Jev decision API.", "targets": ["https://api.typesafe.ai/v1/systemone", "https://openrouter.ai/api/alpha/decisions"] }
+  ],
+  "runtime": { "backendEntry": "backend/index.mjs" },
+  "components": {
+    "extensions": [
+      { "id": "system-prompts", "title": "System prompts", "description": "Adds the checked prompts to this agent's system prompt. A change applies from the next request." },
+      { "id": "jev-damage-control", "title": "Jev damage control", "description": "Before every bash call, Jev judges the command in about 300 ms and blocks irreversible or destructive ones. The decision is a durable memo, so a restart never re-asks. If Jev is down, commands run." }
+    ],
+    "tools": [],
+    "jobs": [],
+    "ui": [],
+    "triggers": []
+  }
+}

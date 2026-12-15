@@ -24,7 +24,6 @@ export type BundlePack = {
   id: string;
   source?: string;
   archive?: string;
-  builtIn?: boolean;
 };
 
 export type BundleManifest = { version: number; description?: string; packs: BundlePack[] };
@@ -45,12 +44,10 @@ export function parseBundleManifest(value: unknown): BundleManifest {
     if (typeof pack.id !== "string" || !idPattern.test(pack.id)) throw new Error(`Invalid pack bundle id: ${String(pack.id)}`);
     if (ids.has(pack.id)) throw new Error(`Duplicate pack bundle entry: ${pack.id}`);
     ids.add(pack.id);
-    if (!pack.builtIn) {
-      if (typeof pack.archive !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*\.zip$/.test(pack.archive))
-        throw new Error(`Pack bundle entry ${pack.id} needs an archive file name`);
-      if (pack.source !== undefined && (typeof pack.source !== "string" || pack.source.startsWith("/") || pack.source.includes("..")))
-        throw new Error(`Invalid pack bundle source for ${pack.id}`);
-    }
+    if (typeof pack.archive !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*\.zip$/.test(pack.archive))
+      throw new Error(`Pack bundle entry ${pack.id} needs an archive file name`);
+    if (pack.source !== undefined && (typeof pack.source !== "string" || pack.source.startsWith("/") || pack.source.includes("..")))
+      throw new Error(`Invalid pack bundle source for ${pack.id}`);
   }
   return manifest;
 }
@@ -75,7 +72,7 @@ export type BundleInstallResult = { installed: string[]; present: string[]; skip
 /**
  * Install every bundle archive that is not yet installed, always inactive.
  * Existing installs are never replaced: provisioning must not silently overwrite
- * operator-reviewed bytes. Built-in bundle members (no archive) are skipped.
+ * operator-reviewed bytes.
  */
 export async function installBundlePacks(
   dir: string,
@@ -86,7 +83,6 @@ export async function installBundlePacks(
 ): Promise<BundleInstallResult> {
   const result: BundleInstallResult = { installed: [], present: [], skipped: [] };
   for (const pack of manifest.packs) {
-    if (pack.builtIn) { result.skipped.push(pack.id); continue; }
     const archive = join(dir, pack.archive!);
     if (!existsSync(archive)) {
       const message = `Bundle pack archive is missing: ${archive}. Run: npm --prefix apps/fleet-backend run pack:bundle`;

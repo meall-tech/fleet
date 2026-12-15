@@ -29,7 +29,7 @@ Do not put credentials in a pack. Both backend and browser code execute with Fle
 | Per-agent bundle switch | Enable or disable its optional member extensions together |
 | Managed role | Maintain a pack-owned canonical agent with required role extensions/policy |
 
-ZIPs install device-wide runtimes. They can contribute optional extensions shown inside their pack card. The built-in **Fleet Agent Safety** bundle is per-agent and opt-in; its prompt guidance and Jev review remain independent.
+ZIPs install device-wide runtimes. They can contribute optional extensions shown inside their pack card. The **Fleet Agent Safety** pack is agent-scope and opt-in: installed once, then selected per agent; its prompt guidance and Jev review remain independent.
 
 A selected agent can have some optional members enabled and others disabled. Whole-bundle controls and individual controls share the same ownership catalog and show partial state. Core capabilities stay available regardless of optional choices.
 
@@ -91,7 +91,7 @@ To update a compatible installed pack, build a new archive preserving its stable
 | `schemaVersion` | Manifest schema; new executable packs use `1` |
 | `id`, `version` | Stable pack identity and release version |
 | `title`, `description` | Review and discovery text |
-| `activation` | `core` for installable runtimes; `agent` for built-in bundles |
+| `activation` | `core` for installable device-wide runtimes; `agent` for packs whose optional extensions are selected per agent |
 | `compatibility.sdk` | Supported public Pack SDK version |
 | `compatibility.fleetApi` | Minimum and maximum Fleet API version |
 | `compatibility.piDurable` | Supported engine version/range |

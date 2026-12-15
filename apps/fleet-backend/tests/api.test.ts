@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { JobRunsDoc } from "../../fleet-sdk/src/jobs.js";
 import { DpiClient } from "../../fleet-sdk/src/client.js";
 import { DpiError } from "../../fleet-sdk/src/errors.js";
-import { bootServer, faux, newToken, tempStore, until } from "./helpers.js";
+import { agentSafetyArchive, bootServer, faux, newToken, tempStore, until } from "./helpers.js";
 
 test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", async () => {
   const t = await tempStore();
@@ -23,7 +23,11 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     const info = await client.device();
     assert.equal(info.name, "api-box");
     assert.equal(info.apiVersion, 1);
-    const safetyPack = info.packs?.find((pack) => pack.id === "fleet-agent-safety");
+    // The agent-safety pack ships like every other pack: install it, then it is available per agent.
+    assert.equal(info.packs?.some((pack) => pack.id === "fleet-agent-safety"), false, "nothing is installed before installation");
+    const installedSafety = await client.installPack(new Uint8Array(await agentSafetyArchive()));
+    assert.equal(installedSafety.activation, "agent");
+    const safetyPack = (await client.device()).packs?.find((pack) => pack.id === "fleet-agent-safety");
     assert.equal(safetyPack?.activation, "agent");
     assert.equal(safetyPack?.active, undefined, "agent packs have per-agent state, not global core state");
     assert.deepEqual(info.startDirs, [t.work]);

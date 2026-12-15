@@ -2,7 +2,7 @@
   "version": 1,
   "description": "Core Fleet pack bundle: shipped with every install, installed inactive until enabled in Extend.",
   "packs": [
-    { "id": "fleet-agent-safety", "builtIn": true, "note": "Compiled Fleet core extension group; included, enabled per agent." },
+    { "id": "fleet-agent-safety", "source": "packs/agent-safety", "archive": "dist/fleet-agent-safety.zip", "note": "Prompt guidance and Jev-review extensions; enabled per agent." },
     { "id": "fleet-project-github-issues", "source": "packs/github-issues", "archive": "dist/fleet-project-github-issues.zip" },
     { "id": "fleet-kanban", "source": "packs/kanban", "archive": "dist/fleet-kanban.zip" },
     { "id": "fleet-browser", "source": "packs/browser", "archive": "dist/fleet-browser.zip" },
