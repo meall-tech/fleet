@@ -62,7 +62,7 @@ test('dependency deletion requires an ignored untracked real directory', async (
 });
 test('generated ignored logs, pack archives and browser results are removed, unknown files retained',async()=>{
  const {removeGeneratedArtifacts}=await import('./cleanup.mjs');
- const {lstat}=await import('node:fs/promises');
+ const {lstat,readFile}=await import('node:fs/promises');
  const root=await mkdtemp(join(tmpdir(),'generated-cleanup-'));
  try {
  await git(root,undefined,'init');
@@ -99,5 +99,59 @@ test('owned build outputs are reset before final validation, source and unknown 
   await symlink(join(root,'source.ts'),join(dist,'unsafe'));
   await assert.rejects(removeKnownBuildOutputs(root),/symlink/);
   assert.equal(await readFile(join(root,'source.ts'),'utf8'),'uncommitted source');
+ } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test('entirely ignored build outputs are removed, unknown untracked sources survive', async()=>{
+ const {removeKnownBuildOutputs}=await import('./cleanup.mjs');
+ const {lstat,readFile}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'build-cleanup-'));
+ try {
+  await git(root,undefined,'init');
+  await writeFile(join(root,'.gitignore'),'/apps/fleet-web/apps/fleet-web-fe/dist/\n');
+  await writeFile(join(root,'source.ts'),'original');
+  await git(root,undefined,'add','.gitignore','source.ts');
+  await git(root,undefined,'-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','base');
+  const dist=join(root,'apps/fleet-web/apps/fleet-web-fe/dist');
+  await mkdir(join(dist,'assets'),{recursive:true});
+  await writeFile(join(dist,'index.html'),'generated');
+  await writeFile(join(dist,'assets/app.js'),'generated');
+  await writeFile(join(root,'unknown.txt'),'keep');
+  await removeKnownBuildOutputs(root);
+  await assert.rejects(lstat(dist),{code:'ENOENT'});
+  assert.equal(await readFile(join(root,'unknown.txt'),'utf8'),'keep');
+  // A non-ignored untracked path is never authorized.
+  await mkdir(join(root,'other/dist'),{recursive:true});
+  await writeFile(join(root,'other/dist/index.html'),'generated');
+  await removeKnownBuildOutputs(root);
+  assert.ok(await lstat(join(root,'other/dist/index.html')));
+ } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test('pack-owned progress notes are removed before the ignored check', async()=>{
+ const {cleanupPreservedWorktree,removeProgressNotes}=await import('./cleanup.mjs');
+ const {lstat,symlink,readFile}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'progress-note-'));
+ try {
+  await git(root,undefined,'init');
+  await writeFile(join(root,'.gitignore'),'.impl-progress.md\n');
+  await writeFile(join(root,'source.ts'),'original');
+  await git(root,undefined,'add','.gitignore','source.ts');
+  await git(root,undefined,'-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','base');
+  await mkdir(join(root,'apps/fleet-web/apps/fleet-web-fe'),{recursive:true});
+  await writeFile(join(root,'.impl-progress.md'),'note');
+  await writeFile(join(root,'apps/fleet-web/apps/fleet-web-fe/.impl-progress.md'),'note');
+  await writeFile(join(root,'other.md'),'keep');
+  await removeProgressNotes(root);
+  await assert.rejects(lstat(join(root,'.impl-progress.md')),{code:'ENOENT'});
+  await assert.rejects(lstat(join(root,'apps/fleet-web/apps/fleet-web-fe/.impl-progress.md')),{code:'ENOENT'});
+  assert.equal(await readFile(join(root,'other.md'),'utf8'),'keep');
+  // Tracked progress-note names are never deleted.
+  await mkdir(join(root,'tracked'),{recursive:true});
+  await writeFile(join(root,'tracked/.impl-progress.md'),'x');
+  await git(root,undefined,'add','-f','tracked/.impl-progress.md');
+  await git(root,undefined,'-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','tracked');
+  await removeProgressNotes(root);
+  assert.equal(await readFile(join(root,'tracked/.impl-progress.md'),'utf8'),'x');
  } finally {await rm(root,{recursive:true,force:true});}
 });

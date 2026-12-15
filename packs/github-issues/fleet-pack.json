@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "fleet-project-github-issues",
-  "version": "1.4.22",
+  "version": "1.7.0",
   "title": "Fleet project GitHub issues",
   "description": "Check for overlap, investigate the workspace, and file a GitHub issue.",
   "activation": "core",
@@ -14,6 +14,14 @@
     "piDurable": "^1.6.0"
   },
   "access": [
+    {
+      "kind": "network",
+      "description": "Reads the latest release, closed pull requests and default-branch metadata; creates the release tag and GitHub release on the selected repository."
+    },
+    {
+      "kind": "filesystem",
+      "description": "Runs git fetch/log against the selected checkout to collect commits merged since the last release."
+    },
     {
       "kind": "filesystem",
       "description": "Investigating agent reads the selected workspace with inherited Fleet tools."
@@ -97,6 +105,56 @@
             "type": "string",
             "description": "GitHub owner/repo",
             "default": "meall-tech/fleet"
+          }
+        ]
+      },
+      {
+        "id": "github-release",
+        "version": 1,
+        "title": "Create GitHub release",
+        "description": "Collect work merged to the default branch since the last release, draft release notes and publish a new GitHub release from origin/main.",
+        "approval": false,
+        "phases": [
+          {
+            "id": "prepare",
+            "label": "Prepare",
+            "summary": "Fetch, find the previous release and collect merged commits and PRs"
+          },
+          {
+            "id": "draft",
+            "label": "Draft",
+            "summary": "Draft the release notes from merged work"
+          },
+          {
+            "id": "publish",
+            "label": "Publish",
+            "summary": "Create the tag and the GitHub release"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "repository",
+            "type": "string",
+            "description": "GitHub owner/repo",
+            "default": "meall-tech/fleet"
+          },
+          {
+            "name": "version",
+            "type": "string",
+            "description": "Explicit release version (e.g. v1.0.1); leave empty to derive it",
+            "default": ""
+          },
+          {
+            "name": "bump",
+            "type": "string",
+            "description": "Version bump when version is empty: auto (from commit messages), patch, minor or major",
+            "default": "auto"
+          },
+          {
+            "name": "instructions",
+            "type": "string",
+            "description": "Extra release-notes guidance",
+            "default": ""
           }
         ]
       },

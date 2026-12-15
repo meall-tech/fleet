@@ -1,6 +1,7 @@
 import { realpath, rm, readFile, writeFile, rename, lstat }  from 'node:fs/promises';
 import { dirname, basename, join } from 'node:path';
 import { discoverPackages, dependencyCache } from './setup.mjs';
+import { PROGRESS_NOTE } from './recovery.mjs';
 import { git } from './implement.mjs';
 
 // Force removal is permitted only for an owned, clean, remotely preserved worktree.
@@ -28,6 +29,7 @@ export async function cleanupPreservedWorktree(cwd, worktree, branch, signal, ta
   if (await git(worktree, signal, 'status', '--porcelain', '--untracked-files=all')) throw Error('Cleanup refused: uncommitted files remain');
   await removePrivateDependencies(worktree, signal);
   await removeGeneratedArtifacts(worktree, signal);
+  await removeProgressNotes(worktree, signal);
   if (await git(worktree, signal, 'status', '--porcelain', '--untracked-files=all', '--ignored=matching')) throw Error('Cleanup refused: uncommitted or ignored files remain');
   await writeFile(receipt + '.tmp', JSON.stringify({worktree:expected, branch, taskId, issue, head}), {mode:0o600});
   await rename(receipt + '.tmp', receipt);
@@ -74,6 +76,22 @@ export async function removeGeneratedArtifacts(worktree, signal) {
   }
 }
 
+// The worktree-local progress checkpoint is pack-owned by design: workers are
+// instructed to write it, it is gitignored, and it is never committed. Ignore
+// it wherever it appears inside the owned worktree; never follow symlinks.
+export async function removeProgressNotes(worktree, signal) {
+  const files = await git(worktree, signal, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z');
+  for (const relative of files.split('\0').filter(Boolean)) {
+    if (relative.split('/').some(p => !p || p === '.' || p === '..')) continue;
+    if (basename(relative) !== PROGRESS_NOTE) continue;
+    if (await git(worktree, signal, 'ls-files', '--', relative)) throw Error(`Progress note cleanup refused: tracked file: ${relative}`);
+    const stat = await lstat(join(worktree, relative));
+    if (stat.isSymbolicLink()) throw Error(`Progress note cleanup refused: symlink: ${relative}`);
+    if (!stat.isFile()) throw Error(`Progress note cleanup refused: not a regular file: ${relative}`);
+    await rm(join(worktree, relative));
+  }
+}
+
 // Explicit repository-owned build output, not arbitrary dist directories.
 // Refuse symlinks before restoring/removing anything inside the owned worktree.
 export async function removeKnownBuildOutputs(worktree, signal) {
@@ -86,7 +104,13 @@ export async function removeKnownBuildOutputs(worktree, signal) {
     } catch (error) { if (error.code === 'ENOENT') break; throw error; }
   }
   const tracked = await git(worktree, signal, 'ls-files', '--', relative);
-  if (!tracked) return; // Do not authorize deletion in unrelated repositories.
+  if (!tracked) {
+    // The output directory may be entirely ignored/untracked (repo moved dist to
+    // .gitignore). It is still repo-owned generated output: authorize deletion
+    // only when the repository itself ignores that exact path.
+    try { if (await git(worktree, signal, 'check-ignore', '--', `${relative}/`) !== `${relative}/`) return; }
+    catch { return; } // check-ignore exits 1 when the path is not ignored.
+  }
   const { readdir } = await import('node:fs/promises');
   async function check(path) {
     for (const entry of await readdir(path, {withFileTypes:true})) {
@@ -97,5 +121,5 @@ export async function removeKnownBuildOutputs(worktree, signal) {
   }
   try { await check(join(worktree, relative)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await rm(join(worktree, relative), {recursive:true, force:true});
-  await git(worktree, signal, 'restore', '--source=HEAD', '--worktree', '--', relative);
+  if (tracked) await git(worktree, signal, 'restore', '--source=HEAD', '--worktree', '--', relative);
 }

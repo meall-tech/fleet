@@ -109,3 +109,18 @@ in Prepare with a precise package/cwd error instead of surfacing at the first te
 run. The runs that observed mid-implementation `ERR_MODULE_NOT_FOUND` failures
 predate the per-package discovery introduced with 1.4.2; discovery covers every
 nested package root and the smoke import closes the remaining gap.
+
+### Release from main (1.5.0)
+Run `github-release` with optional `repository`, `version`, `bump` and `instructions`.
+The selected workspace must be a checkout of the target repository; the job fetches
+tags and the default branch (typically main), finds the previous release via
+`releases/latest` (falling back to the newest local tag), and collects commits and
+merged PRs on the default branch since it. No new commits means nothing to release.
+The version comes from `version` if given, otherwise `bump` (`auto` derives patch,
+or minor from `feat:` subjects, or major from breaking changes). An existing tag,
+local or remote, stops the job before any write; the tag and default-branch head SHA
+are the publication receipt. A read-only worker drafts the release notes as Markdown
+sections from the collected commits and PR titles, never inventing content; the job
+publishes with `gh release create --target <main-head-sha>` and confirms via the API,
+including the target SHA. Publication ambiguity is never blind-retried; check GitHub
+first. Do not run concurrent release jobs for the same repository.
