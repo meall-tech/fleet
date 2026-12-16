@@ -204,7 +204,7 @@ test('full cleanup succeeds when only declared files remain, refuses undeclared 
     await mkdir(root);
     const g = (...args) => git(root, undefined, ...args);
     await g('init', '-b', 'main');
-    await writeFile(join(root, '.gitignore'), 'scratch/\n');
+    await writeFile(join(root, '.gitignore'), 'scratch/\n.impl-keep.json\n');
     await g('add', '.');
     await g('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'base');
     await g('init', '--bare', join(area, 'remote.git'));
@@ -213,6 +213,8 @@ test('full cleanup succeeds when only declared files remain, refuses undeclared 
     const branch = 'fleet/issue-6';
     const worktree = await prepareWorktree(root, undefined, {number:6, branch, base:'main', pr:null}, 2);
     await git(worktree, undefined, 'push', 'origin', branch);
+    // The declaration file is gitignored, like .impl-progress.md: a fresh worktree must not list it as a change.
+    await git(worktree, undefined, 'check-ignore', '.impl-keep.json');
     // Undeclared leftover must still refuse, listing the path.
     await mkdir(join(worktree, 'undeclared'));
     await writeFile(join(worktree, 'undeclared', 'leftover.bin'), 'x');

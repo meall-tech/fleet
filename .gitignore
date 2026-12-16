@@ -52,5 +52,6 @@ node_modules
 /artifacts/
 /.fleet-pack-build/
 
-# Worktree-local implementation progress checkpoint (github-issues pack)
+# Worktree-local implementation progress checkpoint and leftover declaration (github-issues pack)
 .impl-progress.md
+.impl-keep.json
