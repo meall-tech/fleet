@@ -19,7 +19,7 @@ import { setupDependencies } from './setup.mjs';
 import { completionDecision, completionInstructions, extractJson } from './completion.mjs';
 import { workerTitle } from './titles.mjs';
 import { chooseTarget, prepareWorktree, git, linkIssue } from './implement.mjs';
-import { commitBump, nextVersion, parseCommits, parseTag, referencedPulls, relevantPulls, releaseFrom, validateBump, ghText } from './release.mjs';
+import { commitBump, nextVersion, parseCommits, parseTag, referencedPulls, relevantPulls, releaseFrom, validateBump, ghText, publishRelease } from './release.mjs';
 
 type Json = null | boolean | number | string | Json[] | {[key:string]: Json};
 const ImplementerSlots = defineDoc({
@@ -234,24 +234,15 @@ export async function register(host) {
               return releaseFrom(answer);
             });
             await progress(2);
-            const published = (async () => {
-              const view = async () => { try { return await call(['api','--hostname','github.com',`repos/${repo}/releases/tags/${tag}`]); } catch { return null; } };
-              let release = await view();
-              if (!release) {
-                if (await runtime.memo('release-attempted', context)) throw new Error('A previous release attempt could not be confirmed; check GitHub before retrying. No automatic retry was made.');
-                await runtime.memo('release-attempted', true, context);
-                try {
-                  const url = await ghText(['release','create',tag,'--target',sha,'--title',draft.title,'--notes',draft.body], cwd, runtime.signal);
-                  if (runtime.signal.aborted) throw new Error('Release publication interrupted.');
-                  if (!/^https:\/\//.test(url)) throw new Error('gh release create returned no URL.');
-                } catch { /* ambiguous: confirm via the API below, never blind-retry. */ }
-                release = await view();
-                if (!release) throw new Error('Publication could not be confirmed; check GitHub before retrying. No automatic retry was made.');
-              }
-              if (release.target_commitish && release.target_commitish !== sha) throw new Error(`Existing release ${tag} targets ${release.target_commitish}, not the prepared ${base} head ${sha}.`);
-              return release.html_url;
-            })();
-            return await finish(`Release ${tag} created: ${published}\nPrevious release: ${state.previous ?? 'none'}\nCommits included: ${state.commits.length}; merged PRs referenced: ${state.pulls.length}\n\n${draft.title}\n\n${draft.body}`);
+            const releaseUrl = await publishRelease({
+              tag, sha, base,
+              view: async () => { try { return await call(['api','--hostname','github.com',`repos/${repo}/releases/tags/${tag}`]); } catch { return null; } },
+              create: () => ghText(['release','create',tag,'--target',sha,'--title',draft.title,'--notes',draft.body], cwd, runtime.signal),
+              isAttempted: () => runtime.memo('release-attempted', context),
+              markAttempted: value => runtime.memo('release-attempted', value, context),
+              signal: runtime.signal
+            });
+            return await finish(`Release ${tag} (tag refs/tags/${tag}) created: ${releaseUrl}\nPrevious release: ${state.previous ?? 'none'}\nCommits included: ${state.commits.length}; merged PRs referenced: ${state.pulls.length}\n\n${draft.title}\n\n${draft.body}`);
           }
           if (implementing) {
             const {issue, repository, instructions} = task.input.input;
