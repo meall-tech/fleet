@@ -155,3 +155,82 @@ test('pack-owned progress notes are removed before the ignored check', async()=>
   assert.equal(await readFile(join(root,'tracked/.impl-progress.md'),'utf8'),'x');
  } finally {await rm(root,{recursive:true,force:true});}
 });
+
+test('declared leftover files are removed by cleanup, undeclared leftovers still refuse', async () => {
+  const { removeDeclaredKeepFiles } = await import('./cleanup.mjs');
+  const { lstat, symlink, readFile } = await import('node:fs/promises');
+  const root = await mkdtemp(join(tmpdir(), 'keep-declaration-'));
+  try {
+    await git(root, undefined, 'init');
+    await writeFile(join(root, '.gitignore'), 'dist/\n*.log\n');
+    await writeFile(join(root, 'source.ts'), 'original');
+    await writeFile(join(root, 'tracked.txt'), 'tracked');
+    await git(root, undefined, 'add', '.gitignore', 'source.ts', 'tracked.txt');
+    await git(root, undefined, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'base');
+    // Declared: an untracked build directory and an ignored log; a never-created path is skipped.
+    await mkdir(join(root, 'dist'));
+    await writeFile(join(root, 'dist', 'bundle.js'), 'generated');
+    await writeFile(join(root, 'debug.log'), 'log');
+    await writeFile(join(root, '.impl-keep.json'), JSON.stringify({paths: ['dist', 'debug.log', 'missing-scratch.txt']}));
+    await removeDeclaredKeepFiles(root);
+    for (const name of ['dist', 'dist/bundle.js', 'debug.log', '.impl-keep.json', 'missing-scratch.txt']) {
+      try { await assert.rejects(lstat(join(root, name)), {code:'ENOENT'}); } catch (e) { if (name === 'missing-scratch.txt') continue; throw e; }
+    }
+    assert.equal(await readFile(join(root, 'source.ts'), 'utf8'), 'original');
+    // Symlinks and tracked files are never deleted, even when declared.
+    await mkdir(join(root, 'sub'));
+    await writeFile(join(root, 'sub/inner.txt'), 'x');
+    await symlink(join(root, 'tracked.txt'), join(root, 'sub/link.txt'));
+    await writeFile(join(root, '.impl-keep.json'), JSON.stringify(['sub/link.txt']));
+    await assert.rejects(removeDeclaredKeepFiles(root), /symlink/);
+    assert.equal(await readFile(join(root, 'tracked.txt'), 'utf8'), 'tracked');
+    await rm(join(root, 'sub/link.txt'));
+    await writeFile(join(root, '.impl-keep.json'), JSON.stringify(['tracked.txt']));
+    await assert.rejects(removeDeclaredKeepFiles(root), /tracked file: tracked\.txt/);
+    assert.equal(await readFile(join(root, 'tracked.txt'), 'utf8'), 'tracked');
+    // Unsafe path entries are refused.
+    await rm(join(root, '.impl-keep.json'));
+    await writeFile(join(root, '.impl-keep.json'), JSON.stringify(['../outside']));
+    await assert.rejects(removeDeclaredKeepFiles(root), /unsafe path/);
+    await writeFile(join(root, '.impl-keep.json'), 'not json');
+    await assert.rejects(removeDeclaredKeepFiles(root), /invalid .*impl-keep\.json/);
+  } finally { await rm(root, {recursive:true, force:true}); }
+});
+
+test('full cleanup succeeds when only declared files remain, refuses undeclared leftovers', async () => {
+  const area = await mkdtemp(join(tmpdir(), 'cleanup-keep-test-'));
+  try {
+    const root = join(area, 'checkout');
+    await mkdir(root);
+    const g = (...args) => git(root, undefined, ...args);
+    await g('init', '-b', 'main');
+    await writeFile(join(root, '.gitignore'), 'scratch/\n');
+    await g('add', '.');
+    await g('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'base');
+    await g('init', '--bare', join(area, 'remote.git'));
+    await g('remote', 'add', 'origin', join(area, 'remote.git'));
+    await g('push', 'origin', 'main');
+    const branch = 'fleet/issue-6';
+    const worktree = await prepareWorktree(root, undefined, {number:6, branch, base:'main', pr:null}, 2);
+    await git(worktree, undefined, 'push', 'origin', branch);
+    // Undeclared leftover must still refuse, listing the path.
+    await mkdir(join(worktree, 'undeclared'));
+    await writeFile(join(worktree, 'undeclared', 'leftover.bin'), 'x');
+    await assert.rejects(cleanupPreservedWorktree(root, worktree, branch, undefined, 2, 6), /uncommitted files remain.*undeclared/s);
+    // Declaring it makes cleanup pass.
+    await writeFile(join(worktree, '.impl-keep.json'), JSON.stringify(['undeclared']));
+    await cleanupPreservedWorktree(root, worktree, branch, undefined, 2, 6);
+    // Replay after removal reconciles preservation, not failure.
+    await cleanupPreservedWorktree(root, worktree, branch, undefined, 2, 6);
+  } finally { await rm(area, {recursive:true, force:true}); }
+});
+
+test('the implementation worker prompt instructs worktree cleanup and .impl-keep.json', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('./index.ts', import.meta.url), 'utf8');
+  for (const snippet of [
+    'delete any temporary or untracked files you created that are not meant to be committed',
+    '.impl-keep.json',
+  ]) assert.ok(source.includes(snippet), `worker prompt missing: ${snippet}`);
+  assert.match(source, /never commit \.impl-keep\.json/i);
+});
