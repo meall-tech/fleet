@@ -284,11 +284,11 @@ export async function register(host: any, _context?: any) {
 
                   // Phase workspace: mint a short-lived write token and report the remote.
                   await mark.set(1);
-                  const tokenPlan = repoTools.tokenIssue({ account_id: accountId, namespace: ns, repo: forkName, scope: "write", ttl: Number(input.token_ttl || 3600) });
-                  const tokenResult: any = await connector.request({ ...tokenPlan, write: true }, undefined, true);
+                  const tokenPlan = repoTools.tokenIssue({ account_id: accountId, namespace: ns, repo: forkName, scope: "write", ttl: Number(input.token_ttl || 3600), nonce: `workspace-${task.id}` });
+                  const tokenResult: any = await connector.request({ ...tokenPlan, write: true }, undefined, true, { rawToken: true });
                   if (!tokenResult.ok) throw new Error(`Token issue failed (HTTP ${tokenResult.status}): ${tokenResult.provider_error ?? "provider error"}`);
                   const tokenData = (tokenResult.data as any)?.result ?? {};
-                  const token = String(tokenData.token ?? "");
+                  const token = String(tokenResult.token ?? tokenData.token ?? "");
                   await recordToken(host.dataDir, { id: String(tokenData.id ?? "unknown"), repo: forkName, scope: "write", expires_at: tokenData.expires_at, at: new Date().toISOString() });
                   result = [
                     `Forked ${ns}/${input.baseline_repo} to repo ${forkName}.`,
@@ -306,10 +306,13 @@ export async function register(host: any, _context?: any) {
                   const baselineRepo = String(input.baseline_repo);
                   if (!forkRepo || !baselineRepo) throw new Error("cf-artifacts-diff requires fork_repo and baseline_repo inputs");
                   const mint = async (repo: string) => {
-                    const plan = repoTools.tokenIssue({ account_id: accountId, namespace: ns, repo, scope: "read", ttl: 600 });
-                    const minted: any = await connector.request({ ...plan, write: true }, undefined, true);
+                    // Mint-fresh per run: the nonce scopes the request_id to this task so a
+                    // completed (now stale) receipt from a previous diff run can never replay
+                    // its expired short-lived read token back into this run.
+                    const plan = repoTools.tokenIssue({ account_id: accountId, namespace: ns, repo, scope: "read", ttl: 600, nonce: `diff-${task.id}-${repo}` });
+                    const minted: any = await connector.request({ ...plan, write: true }, undefined, true, { rawToken: true });
                     if (!minted.ok) throw new Error(`Read-token mint for ${repo} failed (HTTP ${minted.status}): ${minted.provider_error ?? "provider error"}`);
-                    return String(((minted.data as any)?.result ?? {}).token ?? "");
+                    return String(minted.token ?? "");
                   };
                   const forkToken = await mint(forkRepo);
                   const baselineToken = await mint(baselineRepo);

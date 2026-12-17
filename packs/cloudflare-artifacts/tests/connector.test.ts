@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { createConnector, boundedResponse, redact, validateCredential, safeId, prepare, envelopeErrors, DEFAULT_NAMESPACE } from "../backend/connector.js";
+import { tokenIssue } from "../backend/tools.js";
 
 function tempDir() {
   return mkdtemp(path.join(tmpdir(), "cfart-connector-"));
@@ -165,4 +166,43 @@ test("readdir sanity: receipts live in pack-private storage only", async () => {
   await connector.request({ path: `/client/v4/accounts/${"3".repeat(32)}/artifacts/namespaces/default/repos`, method: "POST", body: '{"name":"r"}', request_id: "op-5" }, undefined, true);
   const receipts = await readdir(path.join(dataDir, "connector/receipts"));
   assert.deepEqual(receipts, ["op-5.json"]);
+});
+
+test("second diff run with a stale completed receipt obtains a fresh token via a mint-fresh nonce", async () => {
+  const dataDir = await tempDir();
+  let calls = 0;
+  const transport: typeof fetch = async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String((init as any).body));
+    return new Response(JSON.stringify({ result: { id: `tok_${calls}`, token: `art_v2_fresh_${calls}` }, success: true, errors: [], messages: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const connector = createConnector({ dataDir, ask: mockAsk("j".repeat(40)), transport });
+  await connector.connect({ account_id: "c".repeat(32) });
+  const account = "c".repeat(32);
+
+  // Simulate two runs of the cf-artifacts-diff mint path for the same repo.
+  const mint = async (nonce: string) => {
+    const plan = tokenIssue({ account_id: account, namespace: "default", repo: "fork", scope: "read", ttl: 600, nonce });
+    const minted: any = await connector.request({ ...plan, write: true }, undefined, true, { rawToken: true });
+    if (!minted.ok) throw new Error(`Read-token mint failed (HTTP ${minted.status})`);
+    return String(minted.token);
+  };
+
+  const run1Token = await mint("diff-task-1-fork");
+  assert.equal(run1Token, "art_v2_fresh_1");
+  assert.equal(calls, 1);
+
+  // A stale completed receipt for the first request exists; the second run's
+  // mint-fresh request_id must NOT replay it and must hit the provider again.
+  const run2Token = await mint("diff-task-2-fork");
+  assert.equal(run2Token, "art_v2_fresh_2");
+  assert.equal(calls, 2);
+  assert.notEqual(run1Token, run2Token);
+
+  // Receipts stay redacted: neither request nor stored receipt leaks the raw token.
+  const files = await readdir(path.join(dataDir, "connector/receipts"));
+  for (const f of files) {
+    const receipt = await readFile(path.join(dataDir, "connector/receipts", f), "utf8");
+    assert.ok(!receipt.includes("art_v2_fresh"), "raw token leaked into receipt");
+  }
 });

@@ -300,8 +300,11 @@ export function createConnector({ dataDir, ask, transport = fetch }: ConnectorDe
       });
       return { provider: "cloudflare-artifacts", account_id: accountId, namespace: ns, configured: true, authentication: "Not checked; verify with a read request" };
     },
-    /** One control-plane request. Writes carry stable request_id receipts and operator confirmation. */
-    async request(args: any, scope?: any, write = false): Promise<Record<string, unknown>> {
+    /** One control-plane request. Writes carry stable request_id receipts and operator confirmation.
+     *  opts.rawToken additionally returns the unredacted provider result.token directly to the
+     *  caller (as `token`) for mint flows like git read/write tokens; the durable receipt and the
+     *  redacted `data` field stay redacted either way. */
+    async request(args: any, scope?: any, write = false, opts?: { rawToken?: boolean }): Promise<Record<string, unknown>> {
       scope?.signal?.throwIfAborted();
       const stored = await credential();
       const secret = stored.secret;
@@ -361,6 +364,12 @@ export function createConnector({ dataDir, ask, transport = fetch }: ConnectorDe
         if (!response.ok) result.provider_error = envelopeErrors(data);
         if (write) result.receipt = spec.requestId;
         if (write) await save(file!, { state: "completed", fingerprint, result, completedAt: new Date().toISOString() });
+        // Attach the raw token only after the redacted receipt is persisted, so mint flows get a
+        // usable secret while receipts and the redacted data field never contain it.
+        if (opts?.rawToken && response.ok) {
+          const rawToken = (data as any)?.result?.token;
+          if (rawToken !== undefined) result.token = rawToken;
+        }
         return result;
       } catch {
         if (write) await save(file!, { state: "uncertain", fingerprint, message: "Network, cancellation, response-size or receipt failure; reconcile provider state before a new request." });

@@ -59,6 +59,16 @@ test("identical arguments produce a stable request_id; changed arguments produce
   assert.notEqual(a.request_id, c.request_id);
 });
 
+test("token_issue nonce is mint-fresh: new request_id per run, HTTP body unchanged", () => {
+  const run1 = tokenIssue({ account_id: account, repo: "fork", scope: "read", ttl: 600, nonce: "diff-task-1-fork" });
+  const run2 = tokenIssue({ account_id: account, repo: "fork", scope: "read", ttl: 600, nonce: "diff-task-2-fork" });
+  const plain = tokenIssue({ account_id: account, repo: "fork", scope: "read", ttl: 600 });
+  assert.notEqual(run1.request_id, run2.request_id);
+  assert.notEqual(run1.request_id, plain.request_id);
+  assert.deepEqual(JSON.parse(run1.body!), JSON.parse(run2.body!));
+  assert.deepEqual(JSON.parse(run1.body!), { repo: "fork", scope: "read", ttl: 600 });
+});
+
 test("request_id stays within the receipt charset", () => {
   for (const plan of [
     repoList({ account_id: account }),

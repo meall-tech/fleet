@@ -22,13 +22,16 @@ export interface RepoToolPlan {
 
 const NS_BASE = (accountId: string, ns?: string) => `/client/v4/accounts/${accountId}/artifacts/namespaces/${namespace(ns ?? DEFAULT_NAMESPACE)}`;
 
-/** Stable request_id derived from the exact request payload (method+path+body). */
-function planRequestId(plan: Omit<RepoToolPlan, "request_id">): string {
-  return `cfart-${hash(JSON.stringify(plan)).slice(0, 24)}`;
+/** Stable request_id derived from the exact request payload (method+path+body).
+ *  An optional nonce scopes the id further (it never changes the request body),
+ *  so mint-fresh callers (e.g. per-run token issuance) get a new request even
+ *  when the payload bytes are identical to a previous run's. */
+function planRequestId(plan: Omit<RepoToolPlan, "request_id">, nonce?: string): string {
+  return `cfart-${hash(JSON.stringify(plan) + (nonce ? `\u0000${nonce}` : "")).slice(0, 24)}`;
 }
 
-function finish(plan: Omit<RepoToolPlan, "request_id">): RepoToolPlan {
-  return { ...plan, request_id: planRequestId(plan) };
+function finish(plan: Omit<RepoToolPlan, "request_id">, nonce?: string): RepoToolPlan {
+  return { ...plan, request_id: planRequestId(plan, nonce) };
 }
 
 export function repoList(args: { account_id: string; namespace?: string; limit?: number; search?: string }): RepoToolPlan {
@@ -102,6 +105,8 @@ export function repoFork(args: {
 
 export function tokenIssue(args: {
   account_id: string; namespace?: string; repo: string; scope?: "read" | "write"; ttl?: number;
+  /** Mint-fresh scoping only: changes the request_id, never the HTTP body. */
+  nonce?: string;
 }): RepoToolPlan {
   repoName(args.repo);
   const scope = args.scope ?? "write";
@@ -113,7 +118,7 @@ export function tokenIssue(args: {
     path: `${NS_BASE(args.account_id, args.namespace)}/tokens`,
     method: "POST",
     body: JSON.stringify({ repo: args.repo, scope, ...(args.ttl !== undefined ? { ttl: args.ttl } : {}) }),
-  });
+  }, args.nonce);
 }
 
 export function repoDelete(args: { account_id: string; namespace?: string; name: string }): RepoToolPlan {
