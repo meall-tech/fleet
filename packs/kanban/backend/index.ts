@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, writeFile, randomUUID } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { defineTool, defineExtension, section } from "@earendil-works/pi-durable";
