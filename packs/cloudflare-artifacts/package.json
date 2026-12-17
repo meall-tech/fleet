@@ -1,0 +1,24 @@
+{
+  "name": "fleet-cloudflare-artifacts-pack-source",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Source and tests for the Cloudflare Artifacts connectivity pack",
+  "scripts": {
+    "test": "tsx --test tests/*.test.ts",
+    "check": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.9.1",
+    "@earendil-works/pi-durable": "1.9.1",
+    "@earendil-works/pi-schema": "1.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

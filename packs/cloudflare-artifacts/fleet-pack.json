@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "id": "fleet-cloudflare-artifacts",
+  "version": "1.0.0",
+  "title": "Cloudflare Artifacts connectivity",
+  "description": "Cloudflare Artifacts git-compatible versioned storage: repo lifecycle (create, list, delete, import, fork), scoped short-lived repo tokens, confirmed control-plane requests with durable receipts, workspace/diff durable jobs and a status panel.",
+  "activation": "core",
+  "compatibility": {
+    "sdk": 1,
+    "fleetApi": { "min": 1, "max": 1 },
+    "piDurable": "^1.9.1"
+  },
+  "access": [
+    {
+      "kind": "network",
+      "description": "Cloudflare Artifacts control-plane REST API at https://api.cloudflare.com (repo, namespace, token and content routes) and git-over-HTTPS to https://<account>.artifacts.cloudflare.net remotes. No automatic API retries.",
+      "targets": ["https://api.cloudflare.com", "https://<account_id>.artifacts.cloudflare.net"]
+    },
+    {
+      "kind": "credentials",
+      "description": "Receive the Cloudflare API token through Fleet secret operator input. Store plaintext credentials owner-only in pack-private storage outside the repository. Repo tokens returned by create/fork/import/token routes are stored only in receipts and status snapshots with their plaintext redacted."
+    },
+    {
+      "kind": "filesystem",
+      "description": "Maintain owner-only credential files, request reviews and operation receipts under host.dataDir/connector, plus clone/scratch directories for the workspace and diff durable jobs under host.dataDir. No arbitrary filesystem or shell access is offered by the tools."
+    },
+    {
+      "kind": "process",
+      "description": "Runs the git CLI (clone, fetch, diff) for the workspace and diff durable jobs against Artifacts remotes only, under bounded timeouts."
+    }
+  ],
+  "runtime": {
+    "backendEntry": "backend/index.mjs",
+    "uiEntry": "ui/index.js"
+  },
+  "components": {
+    "extensions": [
+      {
+        "id": "fleet.cloudflare-artifacts",
+        "title": "Cloudflare Artifacts tools",
+        "description": "Repo lifecycle, scoped token issuance, confirmed REST requests and paired safety/usage instructions."
+      }
+    ],
+    "tools": [
+      {
+        "id": "cfart_status",
+        "title": "Artifacts status",
+        "description": "Inspect credential configuration without revealing credentials."
+      },
+      {
+        "id": "cfart_connect",
+        "title": "Artifacts connect",
+        "description": "Enter and replace the Cloudflare API token through secret operator input."
+      },
+      {
+        "id": "cfart_disconnect",
+        "title": "Disconnect local credential",
+        "description": "Remove the locally saved Cloudflare API token after operator confirmation; does not revoke it at Cloudflare."
+      },
+      {
+        "id": "cfart_request",
+        "title": "Artifacts request",
+        "description": "Run an operator-confirmed control-plane REST request with a durable local receipt."
+      },
+      {
+        "id": "cfart_receipt",
+        "title": "Artifacts receipt",
+        "description": "Inspect operation outcome and uncertain-state receipts."
+      },
+      {
+        "id": "cfart_repo_list",
+        "title": "List Artifacts repos",
+        "description": "List repos in the connected namespace with bounded pagination."
+      },
+      {
+        "id": "cfart_repo_create",
+        "title": "Create Artifacts repo",
+        "description": "Create a repo after operator confirmation; returns the real remote URL and short-lived token."
+      },
+      {
+        "id": "cfart_repo_import",
+        "title": "Import into Artifacts",
+        "description": "Import a public HTTPS git remote into a new Artifacts repo after operator confirmation."
+      },
+      {
+        "id": "cfart_repo_fork",
+        "title": "Fork Artifacts repo",
+        "description": "Fork an Artifacts repo (optionally read-only) after operator confirmation."
+      },
+      {
+        "id": "cfart_token_issue",
+        "title": "Issue repo token",
+        "description": "Mint a short-lived scoped repo token after operator confirmation."
+      },
+      {
+        "id": "cfart_repo_delete",
+        "title": "Delete Artifacts repo",
+        "description": "Delete a repo after operator confirmation; destructive and not undoable."
+      }
+    ],
+    "jobs": [
+      {
+        "id": "cf-artifacts-workspace",
+        "version": 1,
+        "title": "Artifacts workspace",
+        "description": "Fork a baseline Artifacts repo, mint a short-lived write token and return the git remote URL plus usage notes for an isolated agent workspace.",
+        "approval": false,
+        "phases": [
+          { "id": "fork", "label": "Fork baseline", "summary": "Fork the baseline repo into an isolated workspace copy" },
+          { "id": "workspace", "label": "Prepare workspace", "summary": "Mint a short-lived write token, snapshot status and report the remote URL" }
+        ],
+        "inputs": [
+          { "name": "baseline_namespace", "type": "string", "description": "Namespace of the baseline repo", "default": "default" },
+          { "name": "baseline_repo", "type": "string", "description": "Baseline repo name", "default": "" },
+          { "name": "fork_name", "type": "string", "description": "Fork repo name; empty derives a unique workspace-<slug> name", "default": "" },
+          { "name": "read_only", "type": "boolean", "description": "Fork as a read-only copy", "default": false },
+          { "name": "token_ttl", "type": "integer", "description": "Write token TTL in seconds (60..31536000, default 3600)", "default": 3600, "min": 60 }
+        ]
+      },
+      {
+        "id": "cf-artifacts-diff",
+        "version": 1,
+        "title": "Artifacts diff",
+        "description": "Clone the workspace fork and the upstream baseline, diff them with git and report changed files as artifact text.",
+        "approval": false,
+        "phases": [
+          { "id": "clone", "label": "Clone fork and baseline", "summary": "Clone the fork and fetch the baseline with short-lived read tokens" },
+          { "id": "diff", "label": "Diff", "summary": "Diff baseline against fork and publish changed paths as artifact text" }
+        ],
+        "inputs": [
+          { "name": "namespace", "type": "string", "description": "Namespace holding both repos", "default": "default" },
+          { "name": "baseline_repo", "type": "string", "description": "Baseline repo name", "default": "" },
+          { "name": "fork_repo", "type": "string", "description": "Fork repo name", "default": "" },
+          { "name": "baseline_ref", "type": "string", "description": "Baseline ref to diff against; defaults to the fork default branch merge-base", "default": "" }
+        ]
+      }
+    ],
+    "ui": [
+      {
+        "id": "artifacts-status",
+        "title": "Cloudflare Artifacts",
+        "description": "Read-only status panel: connection, recent repos and tokens, last job snapshot.",
+        "element": "fleet-cloudflare-artifacts-status",
+        "icon": "cloud"
+      }
+    ],
+    "triggers": []
+  }
+}
