@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commitBump, nextVersion, parseCommits, parseTag, referencedPulls, relevantPulls, releaseFrom, validateBump } from './release.mjs';
+import { commitBump, nextVersion, parseCommits, parseTag, publishRelease, referencedPulls, relevantPulls, releaseFrom, validateBump } from './release.mjs';
 
 test('parseTag accepts v-prefixed semver and rejects the rest', () => {
   assert.deepEqual(parseTag('v1.0.0'), [1, 0, 0]);
@@ -70,4 +70,101 @@ test('validateBump normalizes and rejects unknown values', () => {
   assert.equal(validateBump(' Auto '), 'auto');
   assert.equal(validateBump(undefined), 'auto');
   assert.throws(() => validateBump('huge'), /bump must be/);
+});
+
+test('publishRelease returns the awaited release URL string after a first successful attempt', async () => {
+  let created = 0;
+  const seen = [];
+  const view = async () => (created ? {html_url: 'https://github.com/owner/repo/releases/tag/v1.0.1', target_commitish: 'abc'} : null);
+  const url = await publishRelease({
+    tag: 'v1.0.1', sha: 'abc', base: 'main',
+    view,
+    create: async () => { created++; seen.push('create'); return 'https://github.com/owner/repo/releases/tag/v1.0.1'; },
+    isAttempted: async () => false,
+    markAttempted: async () => {}
+  });
+  assert.equal(typeof url, 'string');
+  assert.match(url, /^https:\/\//);
+  assert.equal(url, 'https://github.com/owner/repo/releases/tag/v1.0.1');
+  assert.deepEqual(seen, ['create']);
+  assert.match(JSON.stringify({result: url}), /^((?!\[object Promise\]).)*$/);
+});
+
+test('publishRelease confirms via the API when create throws but the release landed', async () => {
+  let attempted = false;
+  const url = await publishRelease({
+    tag: 'v1.0.1', sha: 'abc', base: 'main',
+    view: async () => (attempted ? {html_url: 'https://github.com/owner/repo/releases/tag/v1.0.1', target_commitish: 'abc'} : null),
+    create: async () => { attempted = true; throw new Error('gh failed'); },
+    isAttempted: async () => attempted,
+    markAttempted: async () => {}
+  });
+
+  assert.equal(url, 'https://github.com/owner/repo/releases/tag/v1.0.1');
+});
+
+test('publishRelease throws the confirmation error when create fails and nothing landed', async () => {
+  await assert.rejects(publishRelease({
+    tag: 'v1.0.1', sha: 'abc', base: 'main',
+    view: async () => null,
+    create: async () => { throw new Error('gh failed'); },
+    isAttempted: async () => false,
+    markAttempted: async () => {}
+  }), /Publication could not be confirmed/);
+});
+
+test('publishRelease rejects an existing release targeting a different commit', async () => {
+  await assert.rejects(publishRelease({
+    tag: 'v1.0.1', sha: 'abc', base: 'main',
+    view: async () => ({html_url: 'https://github.com/owner/repo/releases/tag/v1.0.1', target_commitish: 'def'}),
+    create: async () => { throw new Error('must not create'); },
+    isAttempted: async () => false,
+    markAttempted: async () => {}
+  }), /targets def.*head abc/);
+});
+
+test('publishRelease fires the no-blind-retry guard on a repeated ambiguous attempt', async () => {
+  await assert.rejects(publishRelease({
+    tag: 'v1.0.1', sha: 'abc', base: 'main',
+    view: async () => null,
+    create: async () => { throw new Error('must not create'); },
+    isAttempted: async () => true,
+    markAttempted: async () => {}
+  }), /No automatic retry was made/);
+});
+
+test('publishRelease treats a non-URL create output as ambiguous and requires API confirmation', async () => {
+  const views = [null, {html_url: 'https://github.com/owner/repo/releases/tag/v1.0.1', target_commitish: 'abc'}];
+  const url = await publishRelease({
+    tag: 'v1.0.1', sha: 'abc', base: 'main',
+    view: async () => views.shift(),
+    create: async () => '',
+    isAttempted: async () => false,
+    markAttempted: async () => {}
+  });
+  assert.equal(url, 'https://github.com/owner/repo/releases/tag/v1.0.1');
+});
+
+test('publishRelease requires a real https URL even on the pre-existing release path', async () => {
+  await assert.rejects(publishRelease({
+    tag: 'v1.0.1', sha: 'abc', base: 'main',
+    view: async () => ({target_commitish: 'abc'}),
+    create: async () => { throw new Error('must not create'); },
+    isAttempted: async () => false,
+    markAttempted: async () => {}
+  }), /Publication could not be confirmed/);
+});
+
+test('publishRelease reports the tag alongside the URL in a resolved result string', async () => {
+  const url = await publishRelease({
+    tag: 'v1.0.1', sha: 'abc', base: 'main',
+    view: async () => ({html_url: 'https://github.com/owner/repo/releases/tag/v1.0.1', target_commitish: 'abc'}),
+    create: async () => { throw new Error('must not create'); },
+    isAttempted: async () => false,
+    markAttempted: async () => {}
+  });
+  const text = `Release v1.0.1 (tag refs/tags/v1.0.1) created: ${url}`;
+  assert.match(text, /https:\/\/github\.com\/owner\/repo\/releases\/tag\/v1\.0\.1/);
+  assert.match(text, /refs\/tags\/v1\.0\.1/);
+  assert.doesNotMatch(text, /\[object Promise\]/);
 });
