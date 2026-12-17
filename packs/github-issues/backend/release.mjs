@@ -75,6 +75,31 @@ export function validateBump(bump) {
   return value;
 }
 
+// Publish or confirm a GitHub release for `tag` and return the real, awaited
+// release URL string. `view` looks the release up by tag (null when absent),
+// `create` runs `gh release create`, and `isAttempted`/`markAttempted` expose the
+// durable release-attempted memo that forbids blind retries after an ambiguous
+// attempt. Throws on every path where publication cannot be confirmed.
+export async function publishRelease({tag, sha, base, view, create, isAttempted, markAttempted, signal} = {}) {
+  if (typeof view !== 'function' || typeof create !== 'function') throw new Error('publishRelease requires view and create adapters.');
+  let release = await view();
+  if (!release) {
+    if (typeof isAttempted === 'function' && await isAttempted()) throw new Error('A previous release attempt could not be confirmed; check GitHub before retrying. No automatic retry was made.');
+    if (typeof markAttempted === 'function') await markAttempted(true);
+    try {
+      const url = await create();
+      if (signal?.aborted) throw new Error('Release publication interrupted.');
+      if (!/^https:\/\//.test(String(url ?? ''))) throw new Error('gh release create returned no URL.');
+    } catch { /* ambiguous: confirm via the API below, never blind-retry. */ }
+    release = await view();
+    if (!release) throw new Error('Publication could not be confirmed; check GitHub before retrying. No automatic retry was made.');
+  }
+  if (release.target_commitish && release.target_commitish !== sha) throw new Error(`Existing release ${tag} targets ${release.target_commitish}, not the prepared ${base ?? 'base'} head ${sha}.`);
+  const url = String(release.html_url ?? '');
+  if (!/^https:\/\//.test(url)) throw new Error(`Publication could not be confirmed; check GitHub before retrying. No automatic retry was made.`);
+  return url;
+}
+
 // gh release create prints a plain-text URL, not JSON; keep arguments out of errors
 // because they can contain the drafted release notes.
 export async function ghText(args, cwd, signal) {
