@@ -75,13 +75,15 @@ export async function bootServer(opts: { home: string; startDirs: string; token:
     child = spawn(process.execPath, ["--import", "tsx", resolve(import.meta.dirname, "../src/main.ts"), "--port", String(port), "--host", "127.0.0.1"], {
       env: {
         ...process.env,
+        // Tests are hermetic: the operator device's bundle env must not install packs into fixture servers.
+        FLEET_PACK_BUNDLE_DIR: opts.bundleDir ? resolve(opts.bundleDir) : "",
+        FLEET_PACK_BUNDLE_REFRESH: "",
         FLEET_HOME: opts.home,
         FLEET_ENV_FILE: resolve(opts.home, "none.env"),
         FLEET_TOKEN: opts.token,
         FLEET_PROVIDER: "faux",
         FLEET_START_DIRS: opts.startDirs,
         FLEET_DEVICE_NAME: opts.name ?? "test-device",
-        ...(opts.bundleDir ? { FLEET_PACK_BUNDLE_DIR: opts.bundleDir } : {}),
       },
       stdio: ["ignore", "pipe", "pipe"],
       cwd: opts.cwd ?? resolve(import.meta.dirname, ".."),

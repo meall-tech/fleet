@@ -278,10 +278,13 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         for (const pack of packs) {
           const agent = state?.packs.find((item) => item.id === pack.id);
           const members = state?.extensions.filter((extension) => extensionOwner(extension, packs)?.id === pack.id) ?? [];
-          const status = pack.activation === "core"
+          const status = pack.error
+            ? c.warn("✕ inactive due to error")
+            : pack.activation === "core"
             ? pack.active ? c.secondary("● core active") : c.muted("○ core inactive")
             : !state ? c.muted("○ choose agent") : agent?.active ? c.secondary("● agent active") : agent?.partial ? c.warn("◐ partial") : c.muted("○ agent inactive");
           lines.push(`${status} ${c.bold(pack.title)} v${pack.version} (${pack.id})${pack.builtIn ? " · built in" : ""}`);
+          if (pack.error) lines.push(`  ${c.warn(`Error: ${pack.error}`)}`);
           if (pack.lifecycle) lines.push(`  Lifecycle: ${pack.lifecycle}`);
           if (pack.compatibilityDiagnostics?.length)
             lines.push(`  Compatibility: ${pack.compatibilityDiagnostics.join("; ")}`);

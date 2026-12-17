@@ -67,12 +67,13 @@ export function bundledPackIds(): Promise<Set<string>> {
   return shippedBundle;
 }
 
-export type BundleInstallResult = { installed: string[]; present: string[]; skipped: string[] };
+export type BundleInstallResult = { installed: string[]; present: string[]; skipped: string[]; upgraded: string[] };
 
 /**
  * Install every bundle archive that is not yet installed, always inactive.
- * Existing installs are never replaced: provisioning must not silently overwrite
- * operator-reviewed bytes.
+ * Existing installs are never replaced unless an explicit `upgrade` hook is supplied
+ * (operator-initiated bundle refresh): provisioning must not silently overwrite
+ * operator-reviewed bytes (#166).
  */
 export async function installBundlePacks(
   dir: string,
@@ -80,8 +81,10 @@ export async function installBundlePacks(
   install: (archive: Buffer) => Promise<unknown>,
   isInstalled: (id: string) => boolean,
   onMissing: "skip" | "throw" = "throw",
+  upgrade?: (archive: Buffer) => Promise<unknown>,
+  installedSha256?: (id: string) => string | null | undefined,
 ): Promise<BundleInstallResult> {
-  const result: BundleInstallResult = { installed: [], present: [], skipped: [] };
+  const result: BundleInstallResult = { installed: [], present: [], skipped: [], upgraded: [] };
   for (const pack of manifest.packs) {
     const archive = join(dir, pack.archive!);
     if (!existsSync(archive)) {
@@ -91,21 +94,38 @@ export async function installBundlePacks(
       result.skipped.push(pack.id);
       continue;
     }
-    if (isInstalled(pack.id)) { result.present.push(pack.id); continue; }
+    if (isInstalled(pack.id)) {
+      // Explicit refresh replaces differing bytes through the drain-and-rollback upgrade path.
+      if (upgrade && installedSha256) {
+        const { createHash } = await import("node:crypto");
+        const sha256 = createHash("sha256").update(await readFile(archive)).digest("hex");
+        if (installedSha256(pack.id) !== sha256) {
+          await upgrade(await readFile(archive));
+          result.upgraded.push(pack.id);
+          continue;
+        }
+      }
+      result.present.push(pack.id);
+      continue;
+    }
     await install(await readFile(archive));
     result.installed.push(pack.id);
   }
   return result;
 }
 
-/** Boot-time bundle installation for a store; used by Store.open when the bundle directory is configured. */
-export async function installStoreBundle(store: Store): Promise<BundleInstallResult | undefined> {
+/** Boot-time bundle installation for a store; used by Store.open when the bundle directory is configured.
+ *  `refresh` (operator-explicit) also replaces differing installed bytes through the upgrade path (#166). */
+export async function installStoreBundle(store: Store, refresh = false): Promise<BundleInstallResult | undefined> {
   if (!store.options.packBundleDir) return undefined;
   const { dir, manifest } = await loadBundle(store.options.packBundleDir);
   // A provisioning machine may not have built every archive; missing archives are
   // skipped with a warning, while invalid bytes still fail the boot precisely.
   const result = await installBundlePacks(dir, manifest, (archive) => store.packs.install(archive),
-    (id) => store.packs.list().some((pack) => pack.id === id), "skip");
+    (id) => store.packs.list().some((pack) => pack.id === id), "skip",
+    refresh ? (archive) => store.packs.upgrade(archive) : undefined,
+    refresh ? (id) => store.packs.list().find((pack) => pack.id === id)?.archiveSha256 : undefined);
   if (result.installed.length) console.log(`Installed core pack bundle (inactive): ${result.installed.join(", ")}`);
+  if (result.upgraded.length) console.log(`Upgraded core pack bundle (explicit refresh): ${result.upgraded.join(", ")}`);
   return result;
 }

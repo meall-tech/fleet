@@ -153,6 +153,7 @@ Provider tools load backend configuration too, so they need an existing valid Fl
 | `FLEET_START_DIRS` | Colon-separated paths; `~/fleet-work` |
 | `FLEET_PROVIDER` | `openrouter` for a manual backend; provisioning normally writes `faux` |
 | `FLEET_PACK_VALIDATOR_IMAGE` | Operator-selected trusted runtime validator image; `fleet-pack-validator:local` |
+| `FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS` | Bounded window for live work to settle before a pack upgrade replaces installed bytes; default 600000 (see docs/packs.md, "Upgrading an installed pack") |
 
 Backend flags `--env-file`, `--data-dir`, `--name`, `--host`, `--port`, and `--start-dirs` override their corresponding settings. Existing process environment takes precedence over values loaded from the env file. Changing `FLEET_HOME` on the client does not override a managed device's YAML `home_dir`.
 

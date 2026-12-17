@@ -15,6 +15,7 @@ const store = await Store.open({
   name: config.name,
   provider: config.provider,
   packBundleDir: config.packBundleDir,
+  packBundleRefresh: config.packBundleRefresh,
 });
 
 const app = express();

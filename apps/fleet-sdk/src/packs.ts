@@ -1,4 +1,12 @@
 import type { JobInputSpec, JobPhaseSpec } from "./jobs.js";
+
+/** Bounded default for draining live work before an upgrade replaces an installed pack (#166). */
+export const DEFAULT_PACK_UPGRADE_DRAIN_TIMEOUT_MS = 600_000;
+/** Operator-overridable drain window (see docs/packs.md, "Upgrading an installed pack"). */
+export const readPackUpgradeDrainTimeoutMs = (): number => {
+  const raw = Number(process.env.FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_PACK_UPGRADE_DRAIN_TIMEOUT_MS;
+};
 export interface PackComponent {
   id: string;
   title: string;
@@ -64,6 +72,10 @@ export interface InstalledPack extends FleetPackManifest {
   archiveSha256?: string;
   /** Shipped with the core pack bundle (#154); installed inactive until enabled. */
   bundled?: boolean;
+  /** Isolated activation failure (#166): the pack is inactive due to this error; recovery continues for everyone else. */
+  error?: string;
+  /** Set together with `error`: the pack did not activate and stays inactive. */
+  activationState?: "inactive due to error";
 }
 
 export interface AgentPackState {

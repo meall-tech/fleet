@@ -56,7 +56,9 @@ export function v1(store: Store) {
   r.get("/device", (_req, res) => res.json(store.deviceInfo()));
   r.post("/packs/install", route(async (req, res) => {
     if (!Buffer.isBuffer(req.body)) throw invalid("Pack archive body must be application/zip");
-    res.status(201).json(await store.packs.install(req.body));
+    // `?refresh=1` is the operator-explicit bundle refresh: replaces differing installed bytes (#166).
+    const refresh = ["1", "true"].includes(String(req.query.refresh ?? "").toLowerCase());
+    res.status(201).json(await refresh ? await store.packs.upgrade(req.body) : await store.packs.install(req.body));
   }));
   r.get("/packs", route(async (_req, res) => {
     let bundled: Set<string>;

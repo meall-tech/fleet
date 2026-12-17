@@ -78,6 +78,15 @@ For an incompatible, inactive and unloaded legacy archive, an operator can insta
 
 Explicit activation supplies compatible definitions before held work resumes. Do not erase the data directory or create a new core identity to work around the warning.
 
+### Upgrading an installed pack
+
+A plain `install` of a different archive over an installed pack is refused ("already installed with different or unknown archive bytes") so that no reviewed code is replaced behind an operator's back. Two explicit paths replace installed bytes:
+
+- **Reviewed upgrade** (any pack, including one with durable work or managed agents): build the new archive with the same stable pack ID and a greater semantic version, submit it through the proposal workflow, and approve the exact SHA-256. When the operator applies the approved proposal, Fleet drains live work first: new submissions stop, in-flight jobs get a bounded window to settle (10 minutes by default, overridable on the core via `FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS`), and the pack's data directory and managed identities are preserved. The candidate archive is fully validated — manifest, diagnostics and an activation-level import of the backend entry — *before* the old version is torn down. If the drain does not settle, the upgrade is refused with a conflict error and the pack is restored active with its work untouched; if validation or the swap fails, Fleet rolls back byte-identically to the previous archive. Either way a failed upgrade never leaves the device worse.
+- **Bundle refresh** (bundled pack shipped with the core): `fleet core pack bundle-install TARGET --refresh` allows bundle provisioning to replace the installed archive with the bundled bytes (the API equivalent is `POST /v1/packs/install?refresh=1`). The same drain-then-validate-then-swap semantics apply; without `--refresh`, bundle provisioning stays non-replacing.
+
+Reload open Web UI pages after an upgrade, since browser custom-element definitions cannot be redefined in place.
+
 ### Reviewed upgrades
 
 To update a compatible installed pack, build a new archive preserving its stable pack ID and job IDs, and increase its semantic pack version. Submit it through `request_pack_install` like any new pack; an operator must review and approve the exact archive SHA256. Approval is not reused if the installed baseline changes before application: Fleet refuses the stale proposal and requires fresh review. An upgrade does not kill pending live jobs or grant permission to delete user state. Keep durable job definition versions unchanged unless checkpoint migration is required.
