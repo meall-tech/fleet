@@ -1050,6 +1050,12 @@ export class Store {
     }, ctx);
   }
 
+  /** Live harnesses of opened sessions, for registry-side drain bookkeeping. */
+  openedHarnesses(): Harness[] { return [...this.opened.values()].map(({ harness }) => harness); }
+
+  /** Drop a captured drain boundary so the pack admits sessions again after a refused upgrade. */
+  async clearPackDrainBoundary(id: string, harness: Harness) { await this.clearPackDrain(id, harness); }
+
   private async clearPackDrain(id: string, harness: Harness) {
     const boundaries = this.drainingWork.get(id);
     boundaries?.delete(harness);
@@ -1134,6 +1140,10 @@ export class Store {
     for (const sessionId of this.errors.keys()) {
       if (this.sessionErrorPacks.get(sessionId)?.has(id)) return true;
       if (this.sessionPackRefs.get(sessionId)?.has(id)) return true;
+    }
+    for (const { harness } of this.services.get(id)?.values() ?? []) {
+      const inspection = await harness.inspect(ctx);
+      if (inspection.tasks.length || inspection.submissions.length) return true;
     }
     return false;
   }

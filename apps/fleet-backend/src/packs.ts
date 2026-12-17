@@ -513,20 +513,32 @@ export class PackRegistry {
   private async drainForReplacement(id: string) {
     const item = this.installed.get(id);
     if (!item || !(await this.store.packHasLiveWork(id))) return;
-    if (item.manifest.activation === "core" && item.lifecycle === "active") {
-      await this.deactivateNow(id);
-    } else if (item.runtime) {
-      // Agent-scope runtimes have no core draining lifecycle: quiesce in-flight work without unloading.
-      this.stoppedRouters.add(id);
-      try { await item.runtime.quiesce(context); }
-      finally { this.stoppedRouters.delete(id); }
-    }
-    const deadline = Date.now() + this.drainTimeoutMs;
-    while (await this.store.packHasLiveWork(id)) {
-      if (Date.now() >= deadline) {
-        throw new ApiFault("conflict", `Cannot update ${id}; live work did not settle within ${this.drainTimeoutMs}ms; the pack remains draining and nothing was replaced`);
+    const wasActive = item.lifecycle === "active" || this.activeIds.has(id);
+    try {
+      if (item.manifest.activation === "core" && item.lifecycle === "active") {
+        await this.beginCoreDrain(id);
+      } else if (item.runtime) {
+        // Agent-scope runtimes have no core draining lifecycle: quiesce in-flight work without unloading.
+        this.stoppedRouters.add(id);
+        try { await item.runtime.quiesce(context); }
+        finally { this.stoppedRouters.delete(id); }
       }
-      await delay(100);
+      const deadline = Date.now() + this.drainTimeoutMs;
+      while (await this.store.packHasLiveWork(id)) {
+        if (Date.now() >= deadline) {
+          throw new ApiFault("conflict", `Cannot update ${id}; live work did not settle within ${this.drainTimeoutMs}ms; nothing was replaced`);
+        }
+        await delay(100);
+      }
+    } catch (error) {
+      // A refused upgrade must leave the device as it was: an active pack keeps running its live work.
+      if (wasActive) {
+        try { await this.restoreDrainedPack(id); }
+        catch (restoreError) {
+          console.error(`[pack upgrade] ${id}: failed to restore the active pack after refusing an upgrade: ${String(restoreError)}`);
+        }
+      }
+      throw error;
     }
     if (item.manifest.activation === "core") await this.finishDrainingNow();
     else await this.unloadAgentRuntime(item);
@@ -609,6 +621,13 @@ export class PackRegistry {
       this.changed();
       return;
     }
+    await this.beginCoreDrain(id);
+    await this.finishDrainingNow();
+    this.changed();
+  }
+
+  /** Quiesce live work and close admission without unloading the runtime (#166). */
+  private async beginCoreDrain(id: string) {
     const roots = new Set(this.activeIds); roots.delete(id);
     const needed = new Set(this.activationOrder(roots).map((item) => item.manifest.id));
     if (needed.has(id)) {
@@ -629,7 +648,18 @@ export class PackRegistry {
         item.active = false; item.lifecycle = "draining";
       } finally { this.stoppedRouters.delete(item.manifest.id); }
     }
-    await this.finishDrainingNow();
+  }
+
+  /** A refused upgrade restores the drained pack's active state; its runtime was never unloaded. */
+  private async restoreDrainedPack(id: string) {
+    const item = this.installed.get(id);
+    if (!item || !this.drainingIds.has(id)) return;
+    const next = new Set(this.activeIds); next.add(id);
+    await this.persist("active", next); this.activeIds = next;
+    const draining = new Set(this.drainingIds); draining.delete(id);
+    await this.persist("draining", draining); this.drainingIds = draining;
+    item.active = true; item.lifecycle = "active";
+    for (const harness of this.store.openedHarnesses()) await this.store.clearPackDrainBoundary(id, harness);
     this.changed();
   }
   finishDraining() { return this.serialize(() => this.finishDrainingNow()); }

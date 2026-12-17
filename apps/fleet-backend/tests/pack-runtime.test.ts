@@ -339,7 +339,7 @@ test("legacy active Proactive archive is quarantined, replaced inactive and expl
     assert.equal((await store.agents(store.row(session.id))).length, 2);
     assert.equal(await readFile(join(t.options.dataDir, "proactive-ops.sqlite"), "utf8"), "retained legacy data");
     await assert.rejects(readFile(importMarker), { code: "ENOENT" });
-    await assert.rejects(() => store.packs.install(runtimeFixture("fleet-proactive-ops", { version: "1.2.0" }).archive), /only unloaded incompatible archives/);
+    await assert.rejects(() => store.packs.install(runtimeFixture("fleet-proactive-ops", { version: "1.2.0" }).archive), /different or unknown archive bytes; use a reviewed upgrade or an explicit bundle refresh/);
     assert.equal(store.catalog.prepare("SELECT agentId FROM proactive_agents WHERE sessionId=?").get(session.id), undefined);
     assert.deepEqual(JSON.parse(await readFile(join(t.options.dataDir, "packs", "quarantined.json"), "utf8")), []);
   } finally { await store.close(); await t.cleanup(); }
@@ -349,6 +349,8 @@ test("an agent discovers its job's pack and reviews a same-ID update without los
   const t = await tempStore();
   let store = await t.open();
   const original = runtimeFixture("editable-report");
+  // The refused upgrade waits out the live-work drain window; keep the fixture fast without weakening the drain.
+  process.env.FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS = "15000";
   try {
     const session = await store.create({ name: "Existing pack author", cwd: t.work, model: faux });
     await store.packs.install(original.archive);
@@ -409,5 +411,5 @@ test("an agent discovers its job's pack and reviews a same-ID update without los
     await writeFile(join(t.options.dataDir, "pack-data", "editable-report", "release"), "continue");
     const finished = await target.h.waitForTask(taskId as TaskId, ctx);
     assert.equal(finished.state.outcome.status, "completed");
-  } finally { await store.close(); await t.cleanup(); }
+  } finally { delete process.env.FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS; await store.close(); await t.cleanup(); }
 });
