@@ -474,6 +474,9 @@ export interface WireSnapshotEvent {
   };
   tools: readonly WireToolSlot[];
   nestedTools?: readonly WireNestedToolSlot[];
+  /** #162: set when the snapshot kept only the most recent entries within its frame budget; the dropped older
+   *  history stays retrievable via `GET /v1/sessions/:s/agents/:a/entries` cursor paging. */
+  historyTruncated?: { oldestDropped: number; dropped: number };
   compactions: readonly WireCompaction[];
   inbox: readonly WireQueued[];
   agent: WireAgentState;
@@ -583,7 +586,9 @@ export type Frame =
   | { type: "doc"; kind: string; value: unknown; revision?: number }
   // hub mux only
   | { type: "network"; devices: NetworkDevice[] }
-  | { type: "disconnected"; reason: string };
+  | { type: "disconnected"; reason: string }
+  // hub mux only: a frame was skipped (hub output buffer over its cap); the tab must re-subscribe to resync.
+  | { type: "resync"; reason: string };
 
 /** One frame of the hub's multiplexed browser stream. */
 export interface MuxFrame {
