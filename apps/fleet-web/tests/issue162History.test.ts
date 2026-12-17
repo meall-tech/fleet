@@ -176,13 +176,15 @@ test("#162 FE: the pager walks pages by the server cursor until the start is rea
   assert.equal(seen.cursors.length, 3);
 });
 
-test("#162 FE: a failed page surfaces one error and stops; the loader stays retryable via reset", async () => {
+test("#162 FE: a failed page surfaces one error and stays retryable — Retry re-invokes the fetcher", async () => {
   const model = new AgentModel();
   const version = ref(0);
   model.subscribe(() => version.value++);
   const key = ref("agent-1:1");
+  const seen = { cursors: [] as string[] };
   const failing: HistoryEntryFetcher = {
-    entries: async () => {
+    entries: async ({ cursor }) => {
+      seen.cursors.push(cursor ?? "");
       throw new Error("device offline");
     },
   };
@@ -195,17 +197,67 @@ test("#162 FE: a failed page surfaces one error and stops; the loader stays retr
   const pager = createHistoryPaging(deps);
   model.apply({
     type: "snapshot", inbox: [],
-    snapshot: snap([entry(3), entry(4)], { oldestDropped: 1, dropped: 2 }),
+    snapshot: snap([entry(3), entry(4)]), // no truncation marker: only explicit loads drive this test
   } as never);
   await pager.loadOlder();
   assert.equal(pager.error.value, "device offline");
-  assert.equal(pager.done.value, true, "a failed page never spins the loader forever");
+  assert.equal(pager.done.value, false, "a failed page must NOT mark exhaustion — the start was never reached");
   assert.deepEqual(model.state.entries.map((e) => e.id), [3, 4], "nothing was prepended");
-  // A fresh snapshot (new epoch) re-arms the pager: reset clears error and done.
+
+  // The retry affordance is observable and re-invokes the fetcher on the same (first) cursor.
+  assert.equal(pager.error.value, "device offline", "the error/retry state stays rendered after failure");
+  const succeeding: HistoryEntryFetcher = {
+    entries: async ({ cursor }) => {
+      seen.cursors.push(cursor ?? "");
+      return { items: [entry(1), entry(2)], next: undefined };
+    },
+  };
+  deps.handle = () => succeeding;
+  await pager.loadOlder();
+  assert.deepEqual(seen.cursors, [encodeHistoryCursor(3), encodeHistoryCursor(3)], "a retry re-invokes the fetcher with the same cursor");
+  assert.deepEqual(model.state.entries.map((e) => e.id), [1, 2, 3, 4], "the retried page prepends");
+  assert.equal(pager.error.value, "", "a successful retry clears the error");
+
+  // Exhaustion still terminates paging, and a fresh snapshot (new epoch) re-arms it.
+  await pager.loadOlder();
+  assert.deepEqual(seen.cursors.length, 2, "done: further loads are no-ops");
+  assert.equal(pager.done.value, true, "next===undefined → the start of the conversation is reached");
   key.value = "agent-1:2";
   await flush();
   assert.equal(pager.error.value, "");
   assert.equal(pager.done.value, false, "re-armed after a snapshot reset");
+});
+
+test("#162 FE: a failed page never shows the start-reached marker, and history-start renders only on true exhaustion", async () => {
+  const model = new AgentModel();
+  const version = ref(0);
+  model.subscribe(() => version.value++);
+  const key = ref("agent-1:1");
+  const seen = { cursors: [] as string[] };
+  let failing = true;
+  const deps: HistoryDeps = {
+    handle: () => ({
+      entries: async ({ cursor }) => {
+        seen.cursors.push(cursor ?? "");
+        if (failing) throw new Error("device offline");
+        return { items: [entry(1), entry(2)], next: undefined };
+      },
+    }),
+    state: () => (version.value, model.state),
+    prepend: (entries) => model.prependHistory(entries),
+    resetKey: () => key.value,
+  };
+  const pager = createHistoryPaging(deps);
+  model.apply({
+    type: "snapshot", inbox: [],
+    snapshot: snap([entry(3), entry(4)], { oldestDropped: 1, dropped: 2 }),
+  } as never);
+  await pager.loadOlder();
+  assert.equal(pager.error.value, "device offline");
+  assert.equal(pager.done.value, false, "failure: history-start must NOT be shown for an unreached start");
+  failing = false;
+  await pager.loadOlder();
+  assert.equal(pager.done.value, true, "retry succeeds and reaches the true start");
 });
 
 test("#162 FE: the pager is idle without a truncating snapshot, a selection or rendered entries", async () => {
@@ -234,6 +286,11 @@ test("#162 FE: the chat wires scroll-up history loading and preserves the reader
   assert.match(view, /el\.scrollTop > 0\) return/, "the loader triggers at the very top of the transcript");
   assert.match(view, /historyPaging\.done\.value \|\| historyPaging\.loading\.value\) return/, "exhausted or in-flight loads are no-ops");
   assert.match(view, /void loadOlderHistory\(\)/);
+  // Retryability: the error/retry block is rendered independently of the exhaustion condition, and
+  // history-start is shown only on true exhaustion (next===undefined), never after a failure.
+  assert.match(view, /items\.length && historyPaging\.error\.value[^\n]*data-testid="history-loader"/);
+  assert.match(view, /data-testid="history-error"/);
+  assert.match(view, /v-else-if="items\.length && !historyPaging\.done\.value"/);
   // The top-of-transcript affordance: loader / retry / start-reached, all observable by testid.
   assert.match(view, /data-testid="history-loader"/);
   assert.match(view, /data-testid="history-load-older"/);

@@ -57,7 +57,8 @@ export interface HistoryDeps {
 
 export interface HistoryPaging {
   loading: Ref<boolean>;
-  /** True once the oldest fetched page reported no continuation: the start of the conversation. */
+  /** True only when the oldest fetched page reported no continuation (true exhaustion). A failed
+   *  page never sets this: the pager stays retryable until the start is actually reached. */
   done: Ref<boolean>;
   /** True once at least one older page was applied (the loader indicator showed itself once). */
   started: Ref<boolean>;
@@ -93,7 +94,10 @@ export function createHistoryPaging(deps: HistoryDeps): HistoryPaging {
     if (!fetcher || !st.ready) return;
     const held = new Set(st.entries.map((e) => e.id));
     if (!held.size) return;
-    const oldest = Math.min(...held);
+    // Minimum by loop, not spread: very long conversations accumulate thousands of held ids and a
+    // spread argument list would eventually exceed the engine limit.
+    let oldest = Number.POSITIVE_INFINITY;
+    for (const id of held) if (id < oldest) oldest = id;
     if (!Number.isSafeInteger(oldest)) return;
     // First page: cursor from the oldest rendered entry; later pages: the server's continuation.
     const cursor = next ?? encodeHistoryCursor(oldest);
@@ -101,15 +105,16 @@ export function createHistoryPaging(deps: HistoryDeps): HistoryPaging {
     error.value = "";
     try {
       const page = await fetcher.entries({ cursor, limit: HISTORY_PAGE_LIMIT });
-      const added = deps.prepend(pickOlder(page.items, Math.min(...held), held));
+      const added = deps.prepend(pickOlder(page.items, oldest, held));
       started.value = true;
       if (page.next === undefined) {
         done.value = true;
         next = undefined;
       } else next = page.next;
     } catch (e) {
+      // A failed page must stay retryable: surface the error but never mark exhaustion. The Retry
+      // affordance re-invokes the fetcher; only a page with no continuation sets `done`.
       error.value = e instanceof Error ? e.message : String(e);
-      done.value = true; // a failed page must not spin the loader forever; a snapshot reset re-arms
     } finally {
       loading.value = false;
     }

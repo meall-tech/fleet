@@ -460,16 +460,20 @@ watch(
 
         <!-- #162: scroll-up history loading. Older entries are prepended above this while the
              reader scrolls; when the oldest page reports no continuation the start is reached. -->
-        <div
-          v-if="items.length && !historyPaging.done.value"
-          class="history-loader"
-          data-testid="history-loader"
-        >
-          <p v-if="historyPaging.error.value" class="message-error" role="alert">
+        <!-- A failed page stays retryable: the error block is rendered independently of `done`
+             (exhaustion), so a transient fetch failure never masquerades as the conversation start. -->
+        <div v-if="items.length && historyPaging.error.value" class="history-loader" data-testid="history-loader">
+          <p class="message-error" role="alert" data-testid="history-error">
             Could not load older history: {{ historyPaging.error.value }}
             <FleetButton variant="secondary" size="sm" aria-label="Retry loading older history" @click="loadOlderHistory">Retry</FleetButton>
           </p>
-          <p v-else-if="historyPaging.loading.value" class="hint" role="status" data-testid="history-loading">Loading older history…</p>
+        </div>
+        <div
+          v-else-if="items.length && !historyPaging.done.value"
+          class="history-loader"
+          data-testid="history-loader"
+        >
+          <p v-if="historyPaging.loading.value" class="hint" role="status" data-testid="history-loading">Loading older history…</p>
           <FleetButton v-else variant="ghost"
             data-testid="history-load-older"
             aria-label="Load older history"
