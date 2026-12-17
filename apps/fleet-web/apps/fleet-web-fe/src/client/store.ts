@@ -15,6 +15,7 @@ import {
   resolvePushCredential,
 } from "../pwa/notifications";
 import { useAgent, useDevice, useNetwork, useSession, type AgentTarget } from "./composables";
+import { createHistoryPaging, loadOlderPreservingScroll } from "./history";
 
 export const stream = new HubStream();
 export const streamState = ref(stream.state);
@@ -345,6 +346,25 @@ export function reconnectAgent() {
   if (!selected.value) return;
   agent.reconnect();
   void refreshDetail();
+}
+
+// #162: scroll-up history paging. The initial snapshot is bounded; older entries load from the
+// device's cursor-paged /entries endpoint while the reader scrolls to the top of the transcript.
+export const historyPaging = createHistoryPaging({
+  handle: () => agentHandle.value,
+  state: () => agentState.value,
+  prepend: (entries) => agent.model.prependHistory(entries),
+  // Selection changes and fresh snapshots (reconnect/resync re-window the transcript) re-arm paging.
+  resetKey: () =>
+    selected.value
+      ? `${selected.value.deviceId}/${selected.value.sessionId}/${selected.value.agentId}:${agentState.value.snapshotEpoch}`
+      : "",
+});
+/** Load one older page, prepending it without jumping the reader's scroll position. */
+export function loadOlderHistory(): Promise<void> {
+  return loadOlderPreservingScroll(historyPaging, () =>
+    document.querySelector<HTMLElement>(".chat-scroll") ?? undefined,
+  );
 }
 
 // ------------------------------------------------------------------ UI chrome

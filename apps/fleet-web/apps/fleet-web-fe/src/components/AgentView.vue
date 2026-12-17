@@ -30,6 +30,8 @@ import { appIconUrl as brandIcon } from "../design/appIcon";
 import {
   detail,
   detailError,
+  historyPaging,
+  loadOlderHistory,
   inspectorExpanded, showInspector,
   currentModel,
   usage,
@@ -198,6 +200,21 @@ function updatePinned() {
   const el = chat.value;
   if (!el) return;
   pinned.value = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+}
+
+// #162: at the very top of the rendered transcript, older history is fetched from the device
+// (/entries cursor paging) and prepended; scroll position is preserved and the reader keeps
+// scrolling to walk back to the start of the conversation.
+function maybeLoadOlder() {
+  const el = chat.value;
+  if (!el || el.scrollTop > 0) return;
+  if (!agentState.value.ready || !items.value.length) return;
+  if (historyPaging.done.value || historyPaging.loading.value) return;
+  void loadOlderHistory();
+}
+function onChatScroll() {
+  updatePinned();
+  maybeLoadOlder();
 }
 
 /** Scroll to the bottom now, and again whenever late layout (images, pack renderers) grows it. */
@@ -421,7 +438,7 @@ watch(
     </div>
     <div class="chat-workspace">
     <div class="chat-viewport">
-    <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="updatePinned">
+    <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="onChatScroll">
       <div v-if="!agentState.ready" class="chat-empty chat-waiting" role="status">
         <!-- issue-121 operator follow-up: the ellipsis renders BELOW the
              connecting text — icon first, then the heading/copy, then the dots
@@ -440,6 +457,40 @@ watch(
         </div>
       </div>
       <template v-else>
+
+        <!-- #162: scroll-up history loading. Older entries are prepended above this while the
+             reader scrolls; when the oldest page reports no continuation the start is reached. -->
+        <!-- A failed page stays retryable: the error block is rendered independently of `done`
+             (exhaustion), so a transient fetch failure never masquerades as the conversation start. -->
+        <div v-if="items.length && historyPaging.error.value" class="history-loader" data-testid="history-loader">
+          <p class="message-error" role="alert" data-testid="history-error">
+            Could not load older history: {{ historyPaging.error.value }}
+            <FleetButton variant="secondary" size="sm" aria-label="Retry loading older history" @click="loadOlderHistory">Retry</FleetButton>
+          </p>
+        </div>
+        <div
+          v-else-if="items.length && !historyPaging.done.value"
+          class="history-loader"
+          data-testid="history-loader"
+        >
+          <p v-if="historyPaging.loading.value" class="hint" role="status" data-testid="history-loading">Loading older history…</p>
+          <FleetButton v-else variant="ghost"
+            data-testid="history-load-older"
+            aria-label="Load older history"
+            title="Load older history"
+            @click="loadOlderHistory"
+          >
+            <ChevronDown :size="16" aria-hidden="true" /><span>Load older history</span>
+          </FleetButton>
+        </div>
+        <div
+          v-else-if="items.length"
+          class="history-start"
+          data-testid="history-start"
+          role="status"
+        >
+          <span>Start of conversation</span>
+        </div>
 
         <div v-if="!items.length" class="chat-empty">
           <div class="agent-orb"><img :src="brandIcon" alt="MeAll Fleet" /><i /></div>

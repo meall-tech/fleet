@@ -242,6 +242,13 @@ export class HubStream {
       for (const fn of this.networkFns) fn(frame.devices);
       return;
     }
+    // #162: the hub skipped one oversized frame and asks this tab to resync: reopen the affected subscription for a
+    // fresh (snapshot-bounded) replay. Unknown to older clients it would just be ignored by the model's apply().
+    if (frame.type === "resync") {
+      const slot = [...this.slots.entries()].find(([, k]) => k === m.sub)?.[0];
+      if (slot) this.resubscribe(slot);
+      return;
+    }
     for (const [slot, key] of this.slots)
       if (key === m.sub) for (const fn of this.routes.get(slot) ?? []) fn(frame);
   }

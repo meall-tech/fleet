@@ -89,6 +89,36 @@ export function readPresence(body: unknown): TabPresence {
   return { focused, viewing: p.viewing, ...withInstallId(installId) };
 }
 
+/**
+ * #162(b): the browser stream must not die over one oversized frame. When the buffered output exceeds this cap the
+ * offending frame is skipped and a small `resync` marker is sent for its subscription key; the tab re-subscribes and
+ * converges from a fresh snapshot while the stream and mux stay alive. `res.end()` is reserved for unrecoverable
+ * transport failure, not a big frame. (Backend snapshot bounding, #162(a), keeps frames far below this in practice.)
+ */
+export const HUB_WRITE_CAP = 4_000_000;
+
+/** The outgoing-frame path of one browser stream, extracted from `StreamMux.open` for unit testing. */
+export function createFrameSink(res: { readonly writableLength: number; write: (chunk: string) => unknown }) {
+  let resyncing = false;
+  return {
+    get resyncing() {
+      return resyncing;
+    },
+    send(frame: MuxFrame) {
+      if (res.writableLength > HUB_WRITE_CAP) {
+        if (!resyncing) {
+          resyncing = true;
+          // The marker is the whole point of skipping: write it even while over the cap (it is tiny).
+          res.write(`data: ${JSON.stringify({ sub: frame.sub, frame: { type: "resync", reason: "frame skipped: hub output buffer over its cap; re-subscribing to resync" } })}\n\n`);
+        }
+        return;
+      }
+      resyncing = false;
+      res.write(`data: ${JSON.stringify(frame)}\n\n`);
+    },
+  };
+}
+
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal.aborted) return resolve();
@@ -119,14 +149,14 @@ export class StreamMux {
     });
     res.flushHeaders();
     let closed = false;
+    const sink = createFrameSink(res);
     const stream: BrowserStream = {
       upstreams: new Map(),
       presence: { focused: false },
       lastSeen: now,
       send: (frame) => {
         if (closed) return;
-        if (res.writableLength > 4_000_000) return void res.end();
-        res.write(`data: ${JSON.stringify(frame)}\n\n`);
+        sink.send(frame);
       },
     };
     this.streams.set(streamId, stream);

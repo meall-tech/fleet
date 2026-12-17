@@ -2,7 +2,8 @@
 // device (tree + activity), session (agents, tasks, usage) and agent (initial transcript + incremental revisions).
 // Streams are viewers only: closing one never aborts work or closes a harness.
 import type { Request, Response } from "express";
-import { type Conversation, type ConversationView, type Harness, type InboxState, type LiveState } from "@earendil-works/pi-durable";
+import { type Conversation, type ConversationView, type Harness, type InboxState, type LiveState, type ConversationWatch } from "@earendil-works/pi-durable";
+import type { WatchCall } from "@earendil-works/chord/watch";
 import type { WatchEnd } from "@earendil-works/chord/watch";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type {
@@ -260,19 +261,82 @@ export async function sessionStream(store: Store, row: SessionRow, res: Response
 
 // ---------------------------------------------------------------- agent scope
 
+type ConversationWatchCall = WatchCall<ConversationView>;
+
+/**
+ * #162(c): start a conversation watch knowing the handle may have been stopped before or while the (possibly slow)
+ * initial snapshot was assembled — after headers are already sent, a throwing `start()` used to escape
+ * `agentStream` as an unhandled error and flood the log ("Watch is stopped", 150k+ occurrences live). Attempt one
+ * re-acquisition like the #114 pre-start path; a handle that cannot be started at all reports one real fault frame
+ * and returns undefined (the caller ends the response). Never throws.
+ */
+export async function startAgentWatch(
+  watch: ConversationWatch,
+  acquire: () => Promise<ConversationWatch>,
+  onCall: (call: ConversationWatchCall) => void | Promise<void>,
+  fault: (message: string) => void,
+  log: (message: string) => void = console.error,
+): Promise<ConversationWatch | undefined> {
+  const listen = (call: ConversationWatchCall) => Promise.resolve(onCall(call));
+  try {
+    watch.start(listen);
+    return watch;
+  } catch (error) {
+    log(`[Fleet backend] agent stream watch ended before start (${error instanceof Error ? error.message : String(error)}); re-acquiring`);
+  }
+  const reAcquired = await acquire();
+  try {
+    reAcquired.start(listen);
+    return reAcquired;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    log(`[Fleet backend] agent stream re-acquired watch is already ended (${reason}); faulting the stream`);
+    fault(`agent stream watch ended: ${reason}`);
+    return undefined;
+  }
+}
+
 export type AgentSnapshot = WireSnapshotEvent;
+
+/** #162(a): one initial snapshot frame must stay far under the hub's 4 MB writable cap (the SSE line itself is what
+ *  the hub measures), so a huge conversation can load at all. Older history stays retrievable via the existing
+ *  `GET /v1/sessions/:s/agents/:a/entries` cursor paging; the snapshot reports what was dropped. */
+export const SNAPSHOT_ENTRY_BUDGET = 512_000;
+
+/** Keep the most recent entries whose serialized size fits `budget` (always at least the newest entry, even if it
+ *  alone exceeds it, so the head of the transcript is never lost). Pure and unit-testable. */
+export function boundSnapshotEntries(
+  entries: readonly WireEntry[],
+  budget: number = SNAPSHOT_ENTRY_BUDGET,
+): { entries: readonly WireEntry[]; dropped: number; oldestDropped?: number } {
+  if (entries.length <= 1) return { entries, dropped: 0 };
+  const sizes = entries.map((entry) => JSON.stringify(entry).length);
+  let total = 0;
+  let start = entries.length - 1;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (i < entries.length - 1 && total + sizes[i] > budget) break;
+    total += sizes[i];
+    start = i;
+  }
+  const kept = entries.slice(start);
+  const dropped = start;
+  return dropped
+    ? { entries: kept, dropped, oldestDropped: entries[0].id }
+    : { entries: kept, dropped: 0 };
+}
 
 /** Borrow immutable view values; only an initial/resync frame reads the full active transcript. */
 export async function agentSnapshot(c: Conversation, view: ConversationView, agent: WireAgentState, includeHistory = true): Promise<AgentSnapshot> {
   const live = view.docs["pi.live"] as LiveState | undefined;
   const inbox = view.docs["pi.inbox"] as InboxState | undefined;
   const lastEntry = view.entries.at(-1)?.id;
-  const entries: readonly WireEntry[] = includeHistory
-    ? (await c.context(ctx, lastEntry === undefined ? undefined : { at: lastEntry })).entries
-    : view.entries;
+  const bounded = includeHistory
+    ? boundSnapshotEntries((await c.context(ctx, lastEntry === undefined ? undefined : { at: lastEntry })).entries)
+    : { entries: view.entries as readonly WireEntry[], dropped: 0, oldestDropped: undefined as number | undefined };
   return {
     type: "snapshot",
-    entries,
+    entries: bounded.entries,
+    ...(bounded.dropped ? { historyTruncated: { oldestDropped: bounded.oldestDropped as number, dropped: bounded.dropped } } : {}),
     run: live?.run ? { inputs: live.run.inputs } : undefined,
     generation: live?.generation,
     runFailure: live?.runFailure ? {
@@ -340,7 +404,7 @@ export async function agentStream(
   // Per-doc delivery: one hanging agentDoc read must not block the other requested docs of this connection.
   const pushDocs = coalesce(docDelivery(sse, docs, (kind) => store.agentDoc(h, c, kind)), 150);
   await pushDocs.now();
-  watch.start(async (call) => {
+  const handleWatchCall = async (call: ConversationWatchCall) => {
     if (sse.closed) return;
     if (call.kind === "failed") {
       sse.send({ type: "fault", error: { code: "unavailable", message: call.error instanceof Error ? call.error.message : String(call.error) } });
@@ -370,14 +434,25 @@ export async function agentStream(
       sse.send({ type: "fault", error: { code: "unavailable", message: error instanceof Error ? error.message : String(error) } });
       res.end();
     }
+  };
+  // #162(c): `start()` after headers were sent must never throw out of this handler; the helper reports one fault
+  // frame instead (also re-acquiring a watch that was stopped while the large snapshot was being assembled).
+  const started = await startAgentWatch(watch, () => c.watch(ctx), handleWatchCall, (message) => {
+    sse.send({ type: "fault", error: { code: "unavailable", message } });
+    res.end();
   });
+  if (!started) return;
+  watch = started;
   const observation = docs.length ? h.observeCommits({ advance: () => pushDocs(), end() {} }) : undefined;
   sse.onClose(() => {
     observation?.detach();
     pushDocs.cancel();
   });
-  void watch.closed.then(end => {
-    if (sse.closed) return;
+  // Report a terminal watch end on the handle actually serving the stream: a re-acquired watch replaces the old
+  // handler, so an already-stopped predecessor cannot fault a healthy stream.
+  const observed = watch;
+  void observed.closed.then(end => {
+    if (observed !== watch || sse.closed) return;
     if (end.kind === "failed" || end.kind === "listener_error")
       sse.send({ type: "fault", error: { code: "unavailable", message: end.error instanceof Error ? end.error.message : String(end.error) } });
     res.end();

@@ -972,6 +972,23 @@ svg {
 .jump-latest:hover {
   background: var(--elevated-3);
 }
+/* Issue 162: scroll-up history loading affordances at the top of the transcript. */
+.history-loader,
+.history-start {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 14px;
+  color: var(--foreground-soft);
+}
+.history-loader .message-error {
+  margin: 0;
+}
+.history-start {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
 .chat-empty {
   display: flex;
   flex-direction: column;
