@@ -44,6 +44,7 @@ const packActive = (pack: InstalledPack) => pack.activation === "core" ? pack.ac
 const packPartial = (pack: InstalledPack) => pack.activation === "agent" && packState(pack.id)?.partial === true;
 const packSelected = (pack: InstalledPack) => packActive(pack) || packPartial(pack);
 const packStatus = (pack: InstalledPack) => {
+  if (pack.error) return "Inactive due to error";
   if (pack.compatibilityDiagnostics?.length) return "Incompatible";
   if (pack.lifecycle === "draining") return "Draining";
   if (pack.activation === "agent" && !packState(pack.id)) return loading.value ? "Loading…" : "Unavailable";
@@ -185,6 +186,7 @@ async function setCorePack(id: string, active: boolean) {
           <p v-if="pack.activation === 'core'" class="hint">Activation applies to every agent on this device.</p>
           <p v-if="pack.requires?.length" class="hint">Requires: {{ pack.requires.join(', ') }}</p>
           <p v-if="pack.lifecycle === 'draining'" class="hint" role="status">Draining: new work is disabled while existing work and decisions finish. The runtime remains available for recovery.</p>
+          <p v-if="pack.error" class="message-error" role="alert">Inactive due to error: {{ pack.error }}</p>
           <ul v-if="pack.compatibilityDiagnostics?.length" class="message-error" aria-label="Compatibility diagnostics"><li v-for="diagnostic in pack.compatibilityDiagnostics" :key="diagnostic">{{ diagnostic }}</li></ul>
           <details v-if="pack.compatibility"><summary>Compatibility requirements</summary><pre class="review-report">{{ JSON.stringify(pack.compatibility, null, 2) }}</pre></details>
           <div v-if="members(pack.id).length" class="ext-member-heading"><span>{{ memberCount(pack.id) }} · per agent</span><FleetButton variant="secondary" v-if="packPartial(pack)" class="ext-enable-all" :disabled="unavailable(`pack:${pack.id}`)" :aria-label="`Enable all ${pack.title} extensions`" @click="setPack(pack.id, true)">Enable all</FleetButton></div>

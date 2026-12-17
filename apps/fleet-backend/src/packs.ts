@@ -9,7 +9,7 @@ import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { PackHost, PackRuntime, FleetPackModule } from "../../fleet-sdk/src/node/pack-host.js";
 import type { Store } from "./store.js";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { gt, satisfies, valid, validRange } from "semver";
+import { gt, lt, satisfies, valid, validRange } from "semver";
 import { manifestDiagnostics, readPackArchive, validatePackFiles } from "./pack-validation.js";
 
 /** The installed pi-durable version, so pack compatibility checks read the real dependency (#123). */
@@ -47,6 +47,14 @@ function validManifest(value: unknown): value is FleetPackManifest {
         (!runtime.uiEntry || runtime.uiEntry === "ui/index.js")));
 }
 
+/** Bounded default for draining live work before an upgrade replaces an installed pack (#166). */
+const DEFAULT_DRAIN_TIMEOUT_MS = 600_000;
+const readDrainTimeout = () => {
+  const raw = Number(process.env.FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_DRAIN_TIMEOUT_MS;
+};
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export class PackRegistry {
   private installed = new Map<string, Installed>();
   private activeIds = new Set<string>();
@@ -58,7 +66,9 @@ export class PackRegistry {
   private operation = Promise.resolve();
   revision = 0;
   private changed() { ++this.revision; this.store.notify(); }
-  constructor(private readonly root: string, private readonly dataDir: string, private readonly store: Store) {}
+  constructor(private readonly root: string, private readonly dataDir: string, private readonly store: Store,
+    /** Test hook and operator override for the upgrade drain window. */
+    private readonly drainTimeoutMs = readDrainTimeout()) {}
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     const result = this.operation.then(work, work);
     this.operation = result.then(() => undefined, () => undefined);
@@ -122,10 +132,10 @@ export class PackRegistry {
     }
     const active = new Set(this.activationOrder(this.activeIds).map((item) => item.manifest.id));
     for (const item of ordered.values()) {
+      // One failing pack degrades only itself: later packs in the order still recover (#166).
       try { await this.start(item, !active.has(item.manifest.id)); }
       catch (error) {
         this.recoveryFailures.set(item.manifest.id, error instanceof Error ? error.message : String(error));
-        break;
       }
     }
     // Agent-scope packs load outside core recovery: they are always available once installed.
@@ -135,12 +145,25 @@ export class PackRegistry {
       catch (error) { this.recoveryFailures.set(item.manifest.id, error instanceof Error ? error.message : String(error)); }
     }
   }
+  /** Record an isolated pack failure for surfacing in the pack list; never holds recovery (#166). */
+  noteFailure(id: string, message: string) {
+    this.recoveryFailures.set(id, message);
+    this.changed();
+  }
+  /** A failing pack holds global recovery only when an activated core pack's saved definitions require it (#166);
+   *  otherwise its failure stays isolated to the pack itself. */
+  private holdsRecovery(id: string): boolean {
+    return [...this.activeIds, ...this.drainingIds].some((other) =>
+      other !== id && this.installed.get(other)?.manifest.requires?.includes(id));
+  }
   recoveryProblems(): string[] {
-    const problems = new Map(this.recoveryFailures);
+    const problems = new Map<string, string>();
     for (const id of this.quarantinedIds) if (!problems.has(id)) {
       const diagnostics = this.installed.get(id)?.diagnostics ?? [];
       problems.set(id, diagnostics.length ? diagnostics.join("; ") : "Explicit activation is required after recovery quarantine or archive replacement");
     }
+    for (const [id, reason] of this.recoveryFailures)
+      if (this.holdsRecovery(id) && !problems.has(id)) problems.set(id, reason);
     return [...problems].map(([id, reason]) => `Pack ${id}: ${reason}`);
   }
   private async persist(name: string, ids: Set<string>) {
@@ -215,10 +238,17 @@ export class PackRegistry {
     }
   }
   list() {
-    return [...this.installed.values()].map(({ manifest, active, lifecycle, diagnostics, archiveSha256 }) =>
-      // Agent-scope packs have no core activation state: they report per-agent selection through AgentPackState.
-      ({ ...manifest, installed: true as const, compatibilityDiagnostics: diagnostics, archiveSha256, builtIn: false,
-        ...(manifest.activation === "core" ? { active, lifecycle } : {}) }));
+    return [...this.installed.values()].map(({ manifest, active, lifecycle, diagnostics, archiveSha256 }) => {
+      const failure = this.recoveryFailures.get(manifest.id);
+      return {
+        ...manifest,
+        installed: true as const, compatibilityDiagnostics: diagnostics, archiveSha256, builtIn: false,
+        // Agent-scope packs have no core activation state: they report per-agent selection through AgentPackState.
+        ...(manifest.activation === "core" ? { active, lifecycle } : {}),
+        // Activation failures surface per pack instead of pausing device recovery (#166).
+        ...(failure ? { error: failure, activationState: "inactive due to error" as const } : {}),
+      };
+    });
   }
   isActive(id: string) { return this.installed.get(id)?.lifecycle === "active"; }
   isLoaded(id: string) { return this.installed.get(id)?.runtime !== undefined; }
@@ -288,7 +318,9 @@ export class PackRegistry {
   replace(archive: Buffer, expectedArchiveSha256: string) {
     return this.serialize(() => this.installNow(archive, expectedArchiveSha256));
   }
-  private async installNow(archive: Buffer, expectedArchiveSha256?: string) {
+  /** Operator-explicit bundle refresh: replaces differing installed bytes even over durable work (#166). */
+  upgrade(archive: Buffer) { return this.serialize(() => this.installNow(archive, undefined, { refresh: true })); }
+  private async installNow(archive: Buffer, expectedArchiveSha256?: string, options?: { refresh?: boolean }) {
     let files: Map<string, Buffer>, manifest: FleetPackManifest;
     try {
       files = readPackArchive(archive);
@@ -298,13 +330,17 @@ export class PackRegistry {
     if (diagnostics.length) throw invalid(diagnostics.join("; "));
     const archiveSha256 = createHash("sha256").update(archive).digest("hex");
     const existing = this.installed.get(manifest.id);
+    const installedEntry = () => this.list().find((pack) => pack.id === manifest.id)!;
+    // Captured before any draining clears activation state or the runtime.
+    const wasActive = existing ? this.activeIds.has(manifest.id) : false;
+    const hadAgentRuntime = existing?.manifest.activation === "agent" && (existing.runtime !== undefined || existing.active) || false;
     let legacyReplacement = false;
-    if (expectedArchiveSha256 === undefined) {
-      if (existing?.archiveSha256 === archiveSha256) return this.list().find((pack) => pack.id === manifest.id)!;
+    if (expectedArchiveSha256 === undefined && !options?.refresh) {
+      if (existing?.archiveSha256 === archiveSha256) return installedEntry();
       if (existing && (!existing.diagnostics.length || existing.lifecycle !== "inactive" || existing.runtime))
-        throw invalid(`Pack ${manifest.id} is already installed with different or unknown archive bytes; only unloaded incompatible archives can be replaced`);
+        throw invalid(`Pack ${manifest.id} is already installed with different or unknown archive bytes; use a reviewed upgrade or an explicit bundle refresh to replace it`);
       legacyReplacement = existing !== undefined;
-    } else {
+    } else if (expectedArchiveSha256 !== undefined) {
       if (!/^[a-f0-9]{64}$/.test(expectedArchiveSha256) || !existing ||
         existing.archiveSha256 !== expectedArchiveSha256 || !valid(existing.manifest.version) ||
         !valid(manifest.version) || !gt(manifest.version, existing.manifest.version))
@@ -317,14 +353,27 @@ export class PackRegistry {
         if (range && (!validRange(range) || !satisfies(manifest.version, range)))
           throw new ApiFault("conflict", `Cannot update ${manifest.id}; pack ${item.manifest.id} requires ${range}`);
       }
-      if (await this.store.packHasLiveWork(manifest.id))
-        throw new ApiFault("conflict", `Cannot update ${manifest.id}; durable work is still live`);
-      // Delay quiescing until the complete candidate tree is staged successfully.
+      // Live work drains within a bounded window instead of hard-failing the upgrade (#166).
+      await this.drainForReplacement(manifest.id);
+    } else if (existing) {
+      // Refresh of an existing install: identical bytes are a no-op; older versions are refused.
+      if (existing.archiveSha256 === archiveSha256) return installedEntry();
+      if (!valid(existing.manifest.version) || !valid(manifest.version) || lt(manifest.version, existing.manifest.version))
+        throw invalid(`Bundle refresh for ${manifest.id} refused: ${manifest.version} is older than the installed ${existing.manifest.version}`);
+      const dependents = [...this.installed.values()].filter(item => item.manifest.requires?.includes(manifest.id));
+      if (dependents.some(item => item.lifecycle !== "inactive"))
+        throw new ApiFault("conflict", `Cannot update ${manifest.id}; an active or draining dependent pack requires it`);
+      for (const item of dependents) {
+        const range = item.manifest.compatibility?.packVersions?.[manifest.id];
+        if (range && (!validRange(range) || !satisfies(manifest.version, range)))
+          throw new ApiFault("conflict", `Cannot update ${manifest.id}; pack ${item.manifest.id} requires ${range}`);
+      }
+      await this.drainForReplacement(manifest.id);
     }
     const dir = join(this.root, manifest.id), temp = `${dir}.${randomUUID()}.tmp`;
-    const wasActive = existing ? this.activeIds.has(manifest.id) : false;
     let previous: string | undefined;
     let journalWritten = false;
+    let swapped = false;
     await mkdir(temp, { recursive: true, mode: 0o700 });
     try {
       for (const [name, data] of files) {
@@ -351,6 +400,8 @@ export class PackRegistry {
       }
       const rootDirectory = await open(this.root, "r");
       try { await rootDirectory.sync(); } finally { await rootDirectory.close(); }
+      // Activation-level validation of the candidate BEFORE the old version is torn down (#166).
+      if (existing) await this.validateStagedActivation(temp, manifest, archiveSha256);
       if (existing) {
         const archiveRoot = join(this.root, ".replaced");
         await mkdir(archiveRoot, { recursive: true, mode: 0o700 });
@@ -392,12 +443,18 @@ export class PackRegistry {
         const directory = await open(this.root, "r");
         try { await directory.sync(); } finally { await directory.close(); }
       } else await rename(temp, dir);
+      swapped = true;
       this.installed.set(manifest.id, { manifest, dir, active: false, lifecycle: "inactive", diagnostics, archiveSha256 });
       // Agent-scope packs become available immediately after installation; reviewed updates reload them too.
-      await this.loadAgentRuntime(this.installed.get(manifest.id)!);
+      try { await this.loadAgentRuntime(this.installed.get(manifest.id)!); }
+      catch (error) {
+        this.recoveryFailures.set(manifest.id, error instanceof Error ? error.message : String(error));
+        if (existing) await this.rollbackReplacement(manifest.id, dir, previous!, existing, wasActive, hadAgentRuntime);
+        throw error;
+      }
     } catch (error) {
       await rm(temp, { recursive: true, force: true });
-      if (journalWritten && existing) {
+      if (!swapped && journalWritten && existing) {
         const finalSha = await this.directoryArchiveSha256(dir, manifest.id);
         if (finalSha !== undefined && finalSha !== archiveSha256 && (existing.archiveSha256 === undefined || finalSha === existing.archiveSha256)) {
           if (wasActive && !this.quarantinedIds.has(manifest.id)) {
@@ -413,8 +470,68 @@ export class PackRegistry {
     }
     await this.store.recoverPackSessions();
     if (journalWritten) await this.clearReplacementJournal(manifest.id);
+    // A previously active pack resumes on the new version; a failing reactivation stays surfaced as
+    // "inactive due to error" without failing the completed upgrade (#166).
+    if (existing && wasActive) {
+      try { await this.activateInner(manifest.id); }
+      catch (error) { console.error(`[pack upgrade] ${manifest.id} replaced, but reactivation failed: ${String(error)}`); }
+    }
     this.changed();
-    return this.list().find((pack) => pack.id === manifest.id)!;
+    return installedEntry();
+  }
+
+  /** Import the staged backend entry at activation level before any teardown (#166). */
+  private async validateStagedActivation(dir: string, manifest: FleetPackManifest, archiveSha256: string) {
+    if (!manifest.runtime?.backendEntry) return;
+    const mod = await import(`${pathToFileURL(join(dir, manifest.runtime.backendEntry)).href}?sha256=${archiveSha256}`) as FleetPackModule;
+    if (typeof mod.register !== "function") throw invalid("Backend pack must export register(host, context)");
+  }
+
+  /** A failed post-swap activation restores the previous archive bytes byte-identically (#166). */
+  private async rollbackReplacement(id: string, dir: string, previous: string, existing: Installed, wasActive: boolean, reloadAgentRuntime = false) {
+    const discard = join(this.root, `${id}.failed-${randomUUID()}`);
+    await rename(dir, discard);
+    try { await rename(previous, dir); }
+    catch (error) { await rename(discard, dir); throw error; }
+    await rm(discard, { recursive: true, force: true });
+    this.installed.set(id, existing);
+    if (reloadAgentRuntime) {
+      try { await this.loadAgentRuntime(existing); this.recoveryFailures.delete(id); }
+      catch (error) { this.recoveryFailures.set(id, error instanceof Error ? error.message : String(error)); }
+    }
+    if (wasActive && !this.quarantinedIds.has(id)) {
+      this.activeIds.add(id);
+      this.drainingIds.delete(id);
+      await this.persist("active", this.activeIds);
+      await this.persist("draining", this.drainingIds);
+    }
+    await this.clearReplacementJournal(id);
+    this.changed();
+  }
+
+  /** Quiesce live work and wait for it to settle before replacing an installed pack (#166). */
+  private async drainForReplacement(id: string) {
+    const item = this.installed.get(id);
+    if (!item || !(await this.store.packHasLiveWork(id))) return;
+    if (item.manifest.activation === "core" && item.lifecycle === "active") {
+      await this.deactivateNow(id);
+    } else if (item.runtime) {
+      // Agent-scope runtimes have no core draining lifecycle: quiesce in-flight work without unloading.
+      this.stoppedRouters.add(id);
+      try { await item.runtime.quiesce(context); }
+      finally { this.stoppedRouters.delete(id); }
+    }
+    const deadline = Date.now() + this.drainTimeoutMs;
+    while (await this.store.packHasLiveWork(id)) {
+      if (Date.now() >= deadline) {
+        throw new ApiFault("conflict", `Cannot update ${id}; live work did not settle within ${this.drainTimeoutMs}ms; the pack remains draining and nothing was replaced`);
+      }
+      await delay(100);
+    }
+    if (item.manifest.activation === "core") await this.finishDrainingNow();
+    else await this.unloadAgentRuntime(item);
+    if (item.lifecycle !== "inactive" || item.runtime)
+      throw new ApiFault("conflict", `Cannot update ${id}; it could not be safely unloaded after draining`);
   }
   private async start(item: Installed, draining = false) {
     if (item.runtime || item.lifecycle === "active" || item.lifecycle === "draining") return;
@@ -445,7 +562,8 @@ export class PackRegistry {
       throw invalid(`Could not activate pack ${item.manifest.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  activate(id: string) { return this.serialize(async () => {
+  activate(id: string) { return this.serialize(() => this.activateInner(id)); }
+  private async activateInner(id: string) {
     const order = this.activationOrder([id]);
     for (const item of order) if (item.lifecycle === "draining") throw new ApiFault("conflict", `Pack ${item.manifest.id} is draining; finish its live work before reactivation`);
     // Persist recovery requirement before executing pack code or publishing definitions.
@@ -454,6 +572,12 @@ export class PackRegistry {
     for (const item of order) this.quarantinedIds.delete(item.manifest.id);
     await this.persist("quarantined", this.quarantinedIds);
     await this.restore();
+    // An isolated activation failure must fail this activation, not every pack's (#166).
+    if (this.recoveryFailures.has(id)) {
+      await this.store.recoverPackSessions();
+      this.changed();
+      throw new ApiFault("unavailable", `Pack ${id}: ${this.recoveryFailures.get(id)}`);
+    }
     const problems = this.recoveryProblems();
     if (problems.length) {
       await this.store.recoverPackSessions();
@@ -468,7 +592,7 @@ export class PackRegistry {
       throw error;
     }
     this.changed();
-  }); }
+  }
   deactivate(id: string) { return this.serialize(async () => {
     const item = this.installed.get(id);
     if (!item) throw notFound(`Installed pack ${id} not found`);

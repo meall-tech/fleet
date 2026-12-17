@@ -15,6 +15,8 @@ export interface BackendConfig {
   dataDir: string;
   startDirs: string[];
   packBundleDir?: string;
+  /** Operator-explicit boot-time bundle refresh (#166). */
+  packBundleRefresh: boolean;
   provider: string;
   token: string;
 }
@@ -49,6 +51,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Bac
     provider,
     token: env.FLEET_TOKEN ?? "",
     packBundleDir: env.FLEET_PACK_BUNDLE_DIR ? resolve(expand(env.FLEET_PACK_BUNDLE_DIR)) : undefined,
+    packBundleRefresh: ["1", "true", "yes"].includes((env.FLEET_PACK_BUNDLE_REFRESH ?? "").toLowerCase()),
   };
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535)
     throw Error(`Invalid port: ${config.port}`);

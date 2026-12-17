@@ -64,6 +64,10 @@ export interface InstalledPack extends FleetPackManifest {
   archiveSha256?: string;
   /** Shipped with the core pack bundle (#154); installed inactive until enabled. */
   bundled?: boolean;
+  /** Isolated activation failure (#166): the pack is inactive due to this error; recovery continues for everyone else. */
+  error?: string;
+  /** Set together with `error`: the pack did not activate and stays inactive. */
+  activationState?: "inactive due to error";
 }
 
 export interface AgentPackState {

@@ -72,9 +72,10 @@ export async function packCommand(argv: string[]) {
     if (json) return print(packs);
     console.log(`MeAll Fleet · Packs on ${target} (${packs.length})`);
     for (const pack of packs) {
-      const state = pack.activation === "agent" ? "per-agent" : pack.lifecycle ?? (pack.active ? "active" : "inactive");
+      const state = pack.error ? "error" : pack.activation === "agent" ? "per-agent" : pack.lifecycle ?? (pack.active ? "active" : "inactive");
       console.log(`  ${state.padEnd(10)} ${pack.id}  v${pack.version}  ${pack.title}${pack.builtIn ? " · built in" : ""}`);
       for (const error of pack.compatibilityDiagnostics ?? []) console.log(`    Incompatible: ${error}`);
+      if (pack.error) console.log(`    Inactive due to error: ${pack.error}`);
     }
   } else if (operation === "requests") {
     const proposals = await client.request<PackProposal[]>("GET", "/v1/packs/proposals");

@@ -169,6 +169,8 @@ export interface StoreOptions {
   provider: string;
   /** Directory containing packs/bundle.json and its archives; unset disables boot-time bundle installation. */
   packBundleDir?: string;
+  /** Operator-explicit boot-time bundle refresh: replace differing installed pack bytes (#166). */
+  packBundleRefresh?: boolean;
 }
 
 /** Agent documents a client may read or stream, by kind. */
@@ -235,6 +237,15 @@ export class Store {
   private packConstruction = new AsyncLocalStorage<string>();
   private packStartRequests = new Map<string, { spec: string; promise: Promise<PackSessionStartResult> }>();
   private packStarts = new Map<string, number>();
+  /** Last recorded pack membership per successfully opened session; error caution is scoped through it (#166). */
+  private sessionPackRefs = new Map<string, Set<string>>();
+  /** Pack ids whose session()/ready() code failed while opening a session (#166). */
+  private sessionErrorPacks = new Map<string, Set<string>>();
+  private noteSessionPackError(sessionId: string, packId: string) {
+    const packs = this.sessionErrorPacks.get(sessionId) ?? new Set<string>();
+    packs.add(packId);
+    this.sessionErrorPacks.set(sessionId, packs);
+  }
   private running = false;
   private recoveryHeld = false;
   private closing = false;
@@ -337,7 +348,7 @@ export class Store {
     await store.packs.open();
     try {
       // Core pack bundle: shipped archives install inactive, never auto-activated (#154).
-      await installStoreBundle(store);
+      await installStoreBundle(store, store.options.packBundleRefresh);
       store.unlockShared = lockFile(`${store.sharedStatePath}.lock`);
       store.shared = await SharedState.open(store.sharedStatePath);
       store.shared.harness.observeCommits({ advance: () => store.notify(), end() {} });
@@ -360,7 +371,14 @@ export class Store {
         await store.shared.initialize({ goal: "Explore durable agents", counter: 0, notes: [] });
       for (const { row } of store.opened.values()) {
         for (const [id, runtime] of store.runtimes)
-          await store.packInitialization(id, async () => { await runtime.ready?.(store.packSession(id, row), ctx); });
+          // One failing pack runtime degrades only itself; boot and other packs continue (#166).
+          await store.packInitialization(id, async () => {
+            try { await runtime.ready?.(store.packSession(id, row), ctx); }
+            catch (e) {
+              store.noteSessionPackError(row.id, id);
+              store.packs.noteFailure(id, e instanceof Error ? e.message : String(e));
+            }
+          });
       }
       await store.packWorkflow.open();
       store.running = true;
@@ -552,14 +570,21 @@ export class Store {
     }
     try {
       for (const row of this.list()) await this.openAgent(row);
-      for (const { row } of this.opened.values())
-        for (const [id, runtime] of this.runtimes)
-          await this.packInitialization(id, async () => { await runtime.ready?.(this.packSession(id, row), ctx); });
     } catch (error) {
       for (const row of this.list()) this.errors.set(row.id, `Recovery paused: ${error instanceof Error ? error.message : String(error)}`);
       this.notify();
       throw error;
     }
+    // Pack runtime ready() failures stay isolated to their pack and never hold recovery (#166).
+    for (const { row } of this.opened.values())
+      for (const [id, runtime] of this.runtimes)
+        await this.packInitialization(id, async () => {
+          try { await runtime.ready?.(this.packSession(id, row), ctx); }
+          catch (error) {
+            this.noteSessionPackError(row.id, id);
+            this.packs.noteFailure(id, error instanceof Error ? error.message : String(error));
+          }
+        });
     this.recoveryHeld = false;
     for (const { row, harness } of this.opened.values()) {
       this.errors.delete(row.id);
@@ -1103,8 +1128,14 @@ export class Store {
       const inspection = await harness.inspect(ctx);
       if (inspection.tasks.length || inspection.submissions.length) return true;
     }
-    // Unavailable sessions cannot prove that uninstalling recovery code is safe.
-    return this.errors.size > 0;
+    // Error caution is scoped to sessions that demonstrably reference the pack (#166): a bundle above,
+    // a pack-attributed open failure, or the last recorded pack membership of a session that now fails
+    // to open. Unrelated session errors no longer block every pack (previously `errors.size > 0`).
+    for (const sessionId of this.errors.keys()) {
+      if (this.sessionErrorPacks.get(sessionId)?.has(id)) return true;
+      if (this.sessionPackRefs.get(sessionId)?.has(id)) return true;
+    }
+    return false;
   }
 
   async packHasReferences(id: string) {
@@ -1423,10 +1454,16 @@ export class Store {
       // Pack extensions (installed packs, including agent-scope packs) are installed but not selected by default.
       const extensions: Record<string, Extension> = {};
       for (const [id, runtime] of this.runtimes) {
-        const bundle = packs.prepare(id, await this.packInitialization(id, () => runtime.session(this.packSession(id, row), ctx)));
-        await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat([...packs.bundles.values(), bundle]));
-        packs.publish(bundle);
-        for (const { extension } of bundle.extensions) extensions[extension.name] = extension;
+        try {
+          const bundle = packs.prepare(id, await this.packInitialization(id, () => runtime.session(this.packSession(id, row), ctx)));
+          await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat([...packs.bundles.values(), bundle]));
+          packs.publish(bundle);
+          for (const { extension } of bundle.extensions) extensions[extension.name] = extension;
+        } catch (error) {
+          // Attribute the open failure to the pack whose runtime produced it (#166).
+          this.noteSessionPackError(row.id, id);
+          throw error;
+        }
       }
       harness = await Harness.open(
         await openNodeSqliteStorage(row.dbPath),
@@ -1502,12 +1539,17 @@ export class Store {
       const unsubscribe = () => { stopJobRuns(); stopNotifications(); };
       this.opened.set(row.id, { row, harness, unlock, unsubscribe, jobs, extensions, registry, packs });
       this.errors.delete(row.id);
+      this.sessionErrorPacks.delete(row.id);
+      this.sessionPackRefs.set(row.id, new Set(packs.bundles.keys()));
       for (const id of packs.bundles.keys()) {
         if (!this.packs.isActive(id)) await this.capturePackDrain(id);
         else await this.clearPackDrain(id, harness);
       }
       if (this.running && !this.recoveryHeld) for (const [id, runtime] of this.runtimes)
-        await this.packInitialization(id, async () => { await runtime.ready?.(this.packSession(id, row), ctx); });
+        await this.packInitialization(id, async () => {
+          try { await runtime.ready?.(this.packSession(id, row), ctx); }
+          catch (error) { this.noteSessionPackError(row.id, id); throw error; }
+        });
       if (create && this.running && !this.recoveryHeld) harness.resume();
       return harness;
     } catch (e) {

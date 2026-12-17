@@ -169,13 +169,13 @@ export class DpiClient {
   packs(options?: RequestOptions) {
     return this.request<InstalledPack[]>("GET", "/v1/packs", undefined, options);
   }
-  async installPack(archive: Uint8Array, options: RequestOptions = {}) {
+  async installPack(archive: Uint8Array, options: RequestOptions & { refresh?: boolean } = {}) {
     if (archive.byteLength > 64 * 1024 * 1024) throw new DpiError("invalid", "Pack archive exceeds 64 MiB", 400);
-    const timeout = AbortSignal.timeout(options.timeoutMs ?? 60_000);
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? (options.refresh ? 660_000 : 60_000));
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}/v1/packs/install`, {
+      response = await fetch(`${this.baseUrl}/v1/packs/install${options.refresh ? "?refresh=1" : ""}`, {
         method: "POST", signal,
         headers: this.headers(false, { "content-type": "application/zip" }),
         body: archive as BodyInit,
