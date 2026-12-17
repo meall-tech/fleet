@@ -59,6 +59,9 @@ export interface AgentViewState {
   ready: boolean;
   /** Bumped on every fresh snapshot frame (initial load, reconnect, conversation switch). */
   snapshotEpoch: number;
+  /** #162: present when the server had to bound the initial snapshot — older history exists on the
+   *  device and can be fetched through `GET /v1/sessions/:s/agents/:a/entries` cursor paging. */
+  historyTruncated?: { oldestDropped: number; dropped: number };
 }
 
 const emptyAgentState = (): AgentViewState => ({
@@ -76,6 +79,7 @@ const emptyAgentState = (): AgentViewState => ({
   docs: {},
   ready: false,
   snapshotEpoch: 0,
+  historyTruncated: undefined,
 });
 
 function setPath(target: Record<string | number, unknown>, path: readonly (string | number)[], delta: string) {
@@ -211,8 +215,31 @@ export class AgentModel extends Emitter {
     this.state.runFailure = snapshot.runFailure;
     this.state.compactionFailure = snapshot.compactionFailure;
     this.state.compactions = snapshot.compactions.map((c) => c.taskId);
+    this.state.historyTruncated = snapshot.historyTruncated;
     this.state.ready = true;
     this.state.snapshotEpoch++;
+  }
+
+  /** #162: prepend older entries fetched by scroll-up history paging (`/entries` cursor pages). Only
+   *  entries strictly below the oldest currently-held id are merged (a concurrent snapshot may have
+   *  changed the window between the page fetch and the prepend). Head markers in fetched pages are
+   *  NOT re-applied: the pages are transcript history below the live head, not a new context head.
+   *  Returns the number of newly added entries and re-renders. */
+  prependHistory(entries: readonly WireEntry[]): number {
+    if (this.entries.size === 0) return 0;
+    let min = Infinity;
+    for (const id of this.entries.keys()) if (id < min) min = id;
+    let added = 0;
+    for (const entry of entries)
+      if (entry.id < min && !this.entries.has(entry.id)) {
+        this.entries.set(entry.id, entry);
+        added++;
+      }
+    if (added) {
+      this.rebuild();
+      this.emit();
+    }
+    return added;
   }
 
   /** Store a committed entry. Resets (sent as message_end) and compactions start a new context head. */
