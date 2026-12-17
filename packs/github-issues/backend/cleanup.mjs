@@ -4,6 +4,57 @@ import { discoverPackages, dependencyCache } from './setup.mjs';
 import { PROGRESS_NOTE } from './recovery.mjs';
 import { git } from './implement.mjs';
 
+// Pack-owned, worktree-local declaration of files the worker deliberately left
+// behind. It is written by workers, never committed, and removed by cleanup
+// together with everything it declares.
+export const KEEP_DECLARATION = '.impl-keep.json';
+
+// Remove files or whole safe directories the worker declared in KEEP_DECLARATION
+// at the worktree root. Every declared path must be inside the worktree, contain
+// no symlinks, and be untracked; otherwise cleanup refuses with a clear error so
+// genuinely unexpected leftovers still block it.
+export async function removeDeclaredKeepFiles(worktree, signal) {
+  let text;
+  try { text = await readFile(join(worktree, KEEP_DECLARATION), 'utf8'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return; }
+  let declared;
+  try {
+    const parsed = JSON.parse(text);
+    declared = Array.isArray(parsed) ? parsed : parsed?.paths;
+    if (!Array.isArray(declared)) throw Error('not an array of paths');
+  } catch (error) { throw Error(`Keep declaration cleanup refused: invalid ${KEEP_DECLARATION}: ${error.message}`); }
+  const { rmdir } = await import('node:fs/promises');
+  const removed = [];
+  const parents = new Set();
+  for (const entry of declared) {
+    if (typeof entry !== 'string' || !entry.trim()) throw Error('Keep declaration cleanup refused: invalid path entry');
+    const relative = entry.trim().replace(/\/+$/, '');
+    if (relative === KEEP_DECLARATION || relative === PROGRESS_NOTE) continue;
+    const parts = relative.split('/');
+    if (parts.some(p => !p || p === '.' || p === '..')) throw Error(`Keep declaration cleanup refused: unsafe path: ${relative}`);
+    if (await git(worktree, signal, 'ls-files', '--', relative)) throw Error(`Keep declaration cleanup refused: tracked file: ${relative}`);
+    let exists = false;
+    for (let i = 1; i <= parts.length; i++) {
+      let stat;
+      try { stat = await lstat(join(worktree, ...parts.slice(0, i))); }
+      catch (error) { if (error.code === 'ENOENT') break; throw error; }
+      exists = i === parts.length;
+      if (stat.isSymbolicLink()) throw Error(`Keep declaration cleanup refused: symlink: ${relative}`);
+      if (i === parts.length && !stat.isFile() && !stat.isDirectory()) throw Error(`Keep declaration cleanup refused: not a regular file or directory: ${relative}`);
+      if (i < parts.length && !stat.isDirectory()) throw Error(`Keep declaration cleanup refused: not a directory: ${relative}`);
+    }
+    if (!exists) continue; // declared but never created
+    await rm(join(worktree, relative), {recursive:true, force:false});
+    removed.push(relative);
+    for (let i = 1; i < parts.length; i++) parents.add(join(worktree, ...parts.slice(0, i)));
+  }
+  for (const path of [...parents].sort((a,b)=>b.length-a.length)) {
+    try { await rmdir(path); } catch (e) { if (!['ENOTEMPTY','EEXIST','ENOENT'].includes(e.code)) throw e; }
+  }
+  await rm(join(worktree, KEEP_DECLARATION), {force:false});
+  return removed;
+}
+
 // Force removal is permitted only for an owned, clean, remotely preserved worktree.
 export async function cleanupPreservedWorktree(cwd, worktree, branch, signal, taskId, issue) {
   const root = await realpath(await git(cwd, signal, 'rev-parse', '--show-toplevel'));
@@ -26,7 +77,12 @@ export async function cleanupPreservedWorktree(cwd, worktree, branch, signal, ta
   const remote = await git(worktree, signal, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`);
   if (remote.split(/\s+/)[0] !== head) throw Error('Cleanup refused: remote preservation is unconfirmed');
   await removeKnownBuildOutputs(worktree, signal);
-  if (await git(worktree, signal, 'status', '--porcelain', '--untracked-files=all')) throw Error('Cleanup refused: uncommitted files remain');
+  // Declared leftover files are disposable: remove them before both status
+  // checks. Anything still uncommitted afterwards is undeclared and must block
+  // cleanup with a clear listing.
+  const declared = await removeDeclaredKeepFiles(worktree, signal);
+  const dirty = await git(worktree, signal, 'status', '--porcelain', '--untracked-files=all');
+  if (dirty) throw Error(`Cleanup refused: uncommitted files remain (undeclared${declared?.length ? `, declared and removed: ${declared.join(', ')}` : ''}): ${dirty.trim()}`);
   await removePrivateDependencies(worktree, signal);
   await removeGeneratedArtifacts(worktree, signal);
   await removeProgressNotes(worktree, signal);

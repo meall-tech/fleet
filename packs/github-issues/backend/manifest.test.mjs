@@ -1,5 +1,5 @@
 // Issue #158 regression tests: packs/github-issues is the bundled copy of the
-// github-issues pack and must be the current v1.7.0 source (with the
+// github-issues pack and must be the current v1.8.0 source (with the
 // github-release job). Since the pack sources moved from .fleet/github-issues
 // into packs/ on main, packs/github-issues is the canonical copy.
 import { test } from "node:test";
@@ -24,10 +24,10 @@ function listPackFiles(dir) {
   return files.sort();
 }
 
-test("bundled pack declares the fleet-project-github-issues id at v1.7.0", () => {
+test("bundled pack declares the fleet-project-github-issues id at v1.8.0", () => {
   const manifest = JSON.parse(readFileSync(join(bundled, "fleet-pack.json"), "utf8"));
   assert.equal(manifest.id, "fleet-project-github-issues");
-  assert.equal(manifest.version, "1.7.0");
+  assert.equal(manifest.version, "1.8.0");
 });
 
 test("bundled pack declares github-issue-create, github-issue-implement and github-release jobs/access entries", () => {
