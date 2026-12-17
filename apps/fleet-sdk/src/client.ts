@@ -29,7 +29,7 @@ import type {
   WhenBusy,
   WireEntry,
 } from "./api.js";
-import type { InstalledPack } from "./packs.js";
+import { readPackUpgradeDrainTimeoutMs, type InstalledPack } from "./packs.js";
 import { DpiError } from "./errors.js";
 import { readSse } from "./sse.js";
 
@@ -171,7 +171,11 @@ export class DpiClient {
   }
   async installPack(archive: Uint8Array, options: RequestOptions & { refresh?: boolean } = {}) {
     if (archive.byteLength > 64 * 1024 * 1024) throw new DpiError("invalid", "Pack archive exceeds 64 MiB", 400);
-    const timeout = AbortSignal.timeout(options.timeoutMs ?? (options.refresh ? 660_000 : 60_000));
+    // Give the backend room to drain live work (bounded by FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS on the core)
+    // plus settle margin, so a slow drain does not abort the request client-side (#166).
+    const drainTimeoutMs = readPackUpgradeDrainTimeoutMs();
+    const timeout = AbortSignal.timeout(options.timeoutMs ??
+      (options.refresh ? Math.max(660_000, drainTimeoutMs + 120_000) : 60_000));
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     let response: Response;
     try {

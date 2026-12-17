@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { ApiFault, invalid, notFound } from "./errors.js";
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
+import { readPackUpgradeDrainTimeoutMs as readDrainTimeout } from "../../fleet-sdk/src/packs.js";
 import type { PackHost, PackRuntime, FleetPackModule } from "../../fleet-sdk/src/node/pack-host.js";
 import type { Store } from "./store.js";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
@@ -47,12 +48,6 @@ function validManifest(value: unknown): value is FleetPackManifest {
         (!runtime.uiEntry || runtime.uiEntry === "ui/index.js")));
 }
 
-/** Bounded default for draining live work before an upgrade replaces an installed pack (#166). */
-const DEFAULT_DRAIN_TIMEOUT_MS = 600_000;
-const readDrainTimeout = () => {
-  const raw = Number(process.env.FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS);
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_DRAIN_TIMEOUT_MS;
-};
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class PackRegistry {
