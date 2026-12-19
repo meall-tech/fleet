@@ -23,7 +23,7 @@
 //
 // Usage: node scripts/test-backend-deno.mjs [path-to-binary]
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFile } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -80,7 +80,7 @@ try {
     } catch { /* booting */ }
   }
   check("boot: /healthz responds", health?.ok === true);
-  const expectedDurable = JSON.parse(await readFile(join(repoRoot, "apps/fleet-backend/node_modules/@earendil-works/pi-durable/package.json"), "utf8")).version;
+  const expectedDurable = JSON.parse(readFileSync(join(repoRoot, "apps/fleet-backend/node_modules/@earendil-works/pi-durable/package.json"), "utf8")).version;
   check("createRequire pi-durable version resolves in compiled snapshot", device?.durableVersion === expectedDurable, `${device?.durableVersion} (expected ${expectedDurable})`);
   check("device: apiVersion 1", device?.apiVersion === 1);
   check("device: start dirs isolated", Array.isArray(device?.startDirs) && device.startDirs[0] === work);
@@ -89,7 +89,7 @@ try {
   const packScript = "npm run pack:agent-safety --silent";
   const buildPack = spawnSync("bash", ["-lc", packScript], { cwd: join(repoRoot, "apps/fleet-backend"), encoding: "utf8" });
   check("pack build succeeds", buildPack.status === 0, buildPack.stderr?.slice(0, 300));
-  const zip = await readFile(join(repoRoot, "dist/fleet-agent-safety.zip"));
+  const zip = readFileSync(join(repoRoot, "dist/fleet-agent-safety.zip"));
   const install = await fetch(`http://127.0.0.1:${port}/v1/packs/install`, { method: "POST", headers: { ...auth, "Content-Type": "application/zip" }, body: zip });
   const installed = await install.json();
   check("pack install accepted", [200, 201].includes(install.status) && installed?.id === "fleet-agent-safety", install.status === 200 || install.status === 201 ? "" : JSON.stringify(installed).slice(0, 300));
@@ -131,7 +131,7 @@ try {
     check("cli: service install --dry-run succeeds", cli.status === 0, cli.stderr?.slice(0, 300));
     const unitFile = join(dryDir, "meall-fleet.service");
     if (existsSync(unitFile)) {
-      const unit = await readFile(unitFile, "utf8");
+      const unit = readFileSync(unitFile, "utf8");
       check("cli: unit ExecStart runs the backend binary", unit.includes(`ExecStart=${binary}`));
       check("cli: unit carries FLEET_HOME + hub env", unit.includes(`Environment=FLEET_HOME=${home}`) && unit.includes(`Environment=FLEET_HUB_PORT=${hubPort}`));
     }
