@@ -1,0 +1,114 @@
+# Issue #175 (single-binary PoC): build the fleet-backend standalone executable with
+# `bun build --compile` and upload it as a workflow artifact. Additive to CI; the checkout
+# mode and the ./fleet launcher remain the primary distribution.
+name: Backend binary (Bun, PoC)
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/fleet-backend/**", ".github/workflows/backend-binary-bun.yml"]
+  pull_request:
+    paths: ["apps/fleet-backend/**", ".github/workflows/backend-binary-bun.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [bun-linux-x64, bun-linux-arm64, bun-darwin-x64, bun-darwin-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install backend dependencies
+        run: npm --prefix apps/fleet-backend ci
+
+      - name: Typecheck
+        run: npm --prefix apps/fleet-backend run check
+
+      - name: Build single binary
+        run: bun --cwd apps/fleet-backend scripts/build-backend-bun.mjs ${{ matrix.target }}
+
+      - name: "Smoke test (linux-x64 only): boot and check /healthz"
+        if: matrix.target == 'bun-linux-x64'
+        run: |
+          export FLEET_HOME="$PWD/.tmp-fleet-home"
+          export FLEET_START_DIRS="$PWD/.tmp-fleet-start"
+          export FLEET_TOKEN="$(node -e 'console.log(require("crypto").randomBytes(24).toString("hex"))')"
+          export FLEET_PROVIDER=faux FLEET_PORT=4781 FLEET_HOST=127.0.0.1
+          mkdir -p "$FLEET_HOME/start"
+          dist/fleet-backend-bun &
+          pid=$!
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4781/healthz; then ok=1; break; fi
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          if [ "$ok" != 1 ]; then
+            echo "::error::compiled binary never answered /healthz"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleet-backend-bun-${{ matrix.target }}
+          path: dist/fleet-backend-bun*
+          if-no-files-found: error
+
+  full-binary:
+    name: Full distribution binary (Bun)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build single full binary (provisions deps, builds frontend, embeds dist)
+        run: npm --prefix apps/fleet-backend run build:full
+
+      - name: Typecheck and unit tests
+        run: |
+          npm --prefix apps/fleet-backend run check
+          cd apps/fleet-backend && npx tsx --test tests/issue175.test.ts tests/issue175-full.test.ts
+
+      - name: "Smoke test: backend, embedded Web UI, TUI, service unit"
+        run: |
+          export FLEET_HOME="$PWD/.tmp-fleet-home"
+          export FLEET_START_DIRS="$PWD/.tmp-fleet-start"
+          export FLEET_TOKEN="$(node -e 'console.log(require("crypto").randomBytes(24).toString("hex"))')"
+          export FLEET_PROVIDER=faux FLEET_PORT=4781 FLEET_HOST=127.0.0.1
+          export FLEET_HUB_HOST=127.0.0.1 FLEET_HUB_PORT=4782
+          mkdir -p "$FLEET_HOME/start"
+          dist/fleet serve &
+          backend_pid=$!
+          dist/fleet ui &
+          hub_pid=$!
+          ok=0; hub_ok=0
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:4781/healthz >/dev/null && ok=1
+            curl -sf http://127.0.0.1:4782/ >/dev/null && hub_ok=1
+            [ "$ok" = 1 ] && [ "$hub_ok" = 1 ] && break
+            sleep 1
+          done
+          kill "$backend_pid" "$hub_pid" 2>/dev/null || true
+          [ "$ok" = 1 ] || { echo "::error::backend never answered /healthz"; exit 1; }
+          [ "$hub_ok" = 1 ] || { echo "::error::hub never answered /"; exit 1; }
+          asset=$(curl -s http://127.0.0.1:4782/ | grep -o 'assets/index[^"]*\.js' | head -1)
+          [ -n "$asset" ] || { echo "::error::no asset referenced by embedded index.html"; exit 1; }
+          curl -sf -o /dev/null "http://127.0.0.1:4782/$asset" || { echo "::error::embedded asset 404"; exit 1; }
+          dist/fleet tui --help >/dev/null || { echo "::error::tui --help failed"; exit 1; }
+          dist/fleet status --json | grep -q devices
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleet-full-bun-linux-x64
+          path: dist/fleet
+          if-no-files-found: error

@@ -5,9 +5,14 @@
     "moduleResolution": "NodeNext",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "strict": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "#fleet-bundled/hub": ["../fleet-web/apps/fleet-web-hub/src/main.ts"],
+      "#fleet-bundled/tui": ["../fleet-tui/src/main.ts"]
+    }
   },
   "include": ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
 }
