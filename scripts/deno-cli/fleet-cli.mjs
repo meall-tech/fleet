@@ -45,15 +45,21 @@ const cliBinaryPath = resolve(globalThis.Deno ? Deno.execPath() : process.execPa
  * the same directory (PATH install drops both); FLEET_BACKEND_BIN overrides.
  */
 function backendBinaryPath() {
-  const explicit = process.env.FLEET_BACKEND_BIN;
-  if (explicit) return resolve(explicit);
-  const sibling = join(dirname(cliBinaryPath), platform() === "win32" ? "fleet-backend-deno.exe" : "fleet-backend-deno");
+  const sibling = ownerBinaryPath();
   if (!existsSync(sibling))
     fail(
       `Cannot find the fleet backend binary next to the CLI (looked for ${sibling}).` +
         " Install fleet-backend-deno and fleet-cli-deno in the same directory, or set FLEET_BACKEND_BIN.",
     );
   return sibling;
+}
+
+/** Path of the backend binary this install owns (for ownership checks): FLEET_BACKEND_BIN if set,
+ *  otherwise the colocated fleet-backend-deno even when it is not present yet. */
+function ownerBinaryPath() {
+  const explicit = process.env.FLEET_BACKEND_BIN;
+  if (explicit) return resolve(explicit);
+  return join(dirname(cliBinaryPath), platform() === "win32" ? "fleet-backend-deno.exe" : "fleet-backend-deno");
 }
 
 function fail(message, code = 1) {
@@ -99,7 +105,7 @@ function readServiceFile() {
   const { file } = serviceFilePaths();
   if (!existsSync(file)) return null;
   const text = readFileSync(file, "utf8");
-  return { file, text, ours: serviceBelongsToThisInstall(text, binaryPath) };
+  return { file, text, ours: serviceBelongsToThisInstall(text, ownerBinaryPath()) };
 }
 
 /** Refuse to replace/remove a service owned by another checkout or another binary (#174 parity). */
@@ -166,12 +172,26 @@ function serviceManagerRun(args, { okCodes = [0] } = {}) {
     return 0;
   }
   if (!isLinux) fail(`Service management supports Linux (systemd) and macOS (launchd); ${platform()} is not supported.`);
+  requireServiceManager();
   const verb = args[0];
   if (verb === "start" || verb === "stop" || verb === "restart" || verb === "status") {
     const result = spawnSync("systemctl", ["--user", verb, UNIT_LABEL], { stdio: "inherit" });
     return okCodes.includes(result.status) ? result.status : result.status;
   }
   return 0;
+}
+
+/** Launcher parity: ./fleet refuses service-manager commands when systemctl/launchctl is missing. */
+function requireServiceManager() {
+  if (isDarwin) {
+    if (spawnSync("launchctl", ["help"], { stdio: "ignore" }).error) fail("launchctl not found; macOS launchd service management is unavailable.");
+    return;
+  }
+  if (isLinux) {
+    const check = spawnSync("systemctl", ["--version"], { stdio: "ignore" });
+    if (check.error || check.status !== 0)
+      fail("systemctl not found or not usable; install systemd (or use the checkout's ./fleet with a user systemd session).");
+  }
 }
 
 function serviceInstall(argv) {
@@ -204,9 +224,11 @@ function serviceInstall(argv) {
   mkdirSync(spec.fleetHome, { recursive: true });
   writeFileSync(file, rendered);
   if (isDarwin) {
+    requireServiceManager();
     spawnSync("launchctl", ["bootout", `gui/${process.getuid()}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
     console.log(`Installed LaunchAgent at ${file}. Start it with: fleet service start`);
   } else {
+    requireServiceManager();
     spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "inherit" });
     spawnSync("systemctl", ["--user", "enable", UNIT_LABEL], { stdio: "inherit" });
     console.log(`Installed user service (${file}). Start it with: fleet service start`);
@@ -216,9 +238,11 @@ function serviceInstall(argv) {
 function serviceUninstall() {
   guardOwnership(readServiceFile(), "remove");
   if (isDarwin) {
+    requireServiceManager();
     spawnSync("launchctl", ["bootout", `gui/${process.getuid()}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
     rmSync(launchdPlistPath(), { force: true });
   } else {
+    requireServiceManager();
     spawnSync("systemctl", ["--user", "disable", "--now", UNIT_LABEL], { stdio: "ignore" });
     rmSync(unitFilePath(), { force: true });
     spawnSync("systemctl", ["--user", "daemon-reload"], { stdio: "ignore" });

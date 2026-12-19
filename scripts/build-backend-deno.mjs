@@ -173,7 +173,7 @@ export async function startEmbeddedHub(options) {
     managementFileFallback: options.managementFileFallback,
     repoRoot: process.env.FLEET_HOME ?? process.cwd(),
     embeddedAssets,
-    port: Number(process.env.FLEET_HUB_PORT ?? "4781"),
+    port: Number(process.env.FLEET_HUB_PORT ?? "14781"),
     host: process.env.FLEET_HUB_HOST ?? "127.0.0.1",
   });
 }
