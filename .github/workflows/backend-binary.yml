@@ -1,0 +1,47 @@
+# Single-binary distribution of fleet-backend via `deno compile` (#174).
+#
+# Builds the linux-x64 binary, runs the non-browser smoke + pack round-trip
+# verification (scripts/test-backend-deno.mjs) and attaches the binary as a
+# workflow artifact. Cross targets (linux-arm64, darwin-x64, darwin-arm64) are
+# built too; only the host build can be smoke-run.
+name: backend-binary
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+
+      - name: Install backend dependencies
+        run: npm --prefix apps/fleet-backend ci
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+
+      - name: Build linux-x64 binary (and cross targets)
+        run: node scripts/build-backend-deno.mjs --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --target x86_64-apple-darwin --target aarch64-apple-darwin
+
+      - name: Smoke test + pack round-trip (host build only)
+        run: node scripts/test-backend-deno.mjs dist/fleet-backend-deno
+
+      - name: Attach binaries as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fleet-backend-deno-binaries
+          path: |
+            dist/fleet-backend-deno
+            dist/fleet-backend-deno-aarch64-linux
+            dist/fleet-backend-deno-x86_64-darwin
+            dist/fleet-backend-deno-aarch64-darwin
+          if-no-files-found: error

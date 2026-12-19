@@ -32,6 +32,21 @@ Newly provisioned cores default to the test provider `faux` unless configured ot
 
 Every install also builds the [core pack bundle](extensions.md#the-core-pack-bundle) and installs its packs **inactive**: nothing is enabled until you switch a pack on in the **Extend** panel. Re-run `./fleet setup packs` after pulling newer pack sources to rebuild the archives.
 
+## Experimental: single-binary backend (Deno, PoC)
+
+`scripts/build-backend-deno.mjs` compiles the fleet backend (entry `apps/fleet-backend/src/main.ts`) and its runtime dependencies (express, ws, semver, the pi-* packages) into one self-contained executable with `deno compile`. The target machine needs neither Node.js nor npm.
+
+```sh
+# requires deno >= 2.9 (installed, e.g., via https://deno.land/install.sh)
+node scripts/build-backend-deno.mjs                 # host binary -> dist/fleet-backend-deno
+node scripts/build-backend-deno.mjs --target aarch64-unknown-linux-gnu
+node scripts/test-backend-deno.mjs dist/fleet-backend-deno   # boot + /healthz + pack round-trip
+```
+
+The binary runs the HTTP backend only (Web UI, TUI and browser bridge stay in checkout mode). Configuration is unchanged: `FLEET_HOME`, `backend.env`, `FLEET_PORT`, `FLEET_TOKEN`, etc. User-installed packs are read from disk at runtime, so pack install/activate works as usual; the pack builder is not included, so build archives in a checkout (`npm run pack:build`) and install them over the API.
+
+Coexistence with checkout mode: the binary is additive. `./fleet` and checkout installs keep working unchanged; a binary-run backend just needs its own `FLEET_HOME` (or port) to avoid clashing with a checkout-installed core on the same machine. Do not point a checkout-installed Web UI at a binary-run core directory concurrently. A CI workflow (`.github/workflows/backend-binary.yml`) builds linux-x64 and cross-target binaries and attaches them as artifacts.
+
 ## Install only what you need
 
 These commands are independent component setup steps:
