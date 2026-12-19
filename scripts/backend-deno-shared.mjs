@@ -1,5 +1,7 @@
 // Shared bits for the deno-compiled fleet-backend distribution (#174), kept in
 // a pure module so unit tests can exercise them without spawning deno/esbuild.
+import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 export const BINARY_BASENAME = "fleet-backend-deno";
 
@@ -13,16 +15,65 @@ export const DENO_COMPILE_TARGETS = new Set([
 ]);
 
 /** Output file name for a binary: host build has no suffix, cross builds do. */
-export function binaryOutName(target) {
-  if (!target) return BINARY_BASENAME;
+export function targetOutName(base, target) {
+  if (!target) return base;
   const parts = target.split("-");
-  return `${BINARY_BASENAME}-${parts[0]}-${parts[2]}`;
+  return `${base}-${parts[0]}-${parts[2]}`;
+}
+
+export function binaryOutName(target) {
+  return targetOutName(BINARY_BASENAME, target);
+}
+
+/**
+ * Find the deno binary: DENO_BIN, DENO_INSTALL/bin/deno, then PATH.
+ * Shared by every deno build script so they stay consistent.
+ */
+export function resolveDenoBinary(denoFlag = process.env.DENO_BIN ?? "deno") {
+  if (denoFlag !== "deno") return denoFlag;
+  const candidate = join(process.env.DENO_INSTALL ?? "/tmp/deno-install", "bin", "deno");
+  return existsSync(candidate) ? candidate : "deno";
+}
+
+/** Compile one esbuild-produced ESM bundle (or plain module) into a deno binary. */
+export function denoCompile({ deno, cwd, entry, output, target, log = (m) => console.log(m) }) {
+  const args = ["compile", "--allow-all", "--node-modules-dir=manual", "--no-check", "--output", output];
+  if (target) args.push("--target", target);
+  args.push(entry);
+  log(`$ deno ${args.join(" ")} (cwd ${cwd})`);
+  return { status: spawnSync(deno, args, { cwd, stdio: "inherit" }).status };
 }
 
 /** The esbuild banner that supplies a createRequire-based `require` inside the
  *  bundled ESM (CJS deps like debug/express do dynamic require of node builtins). */
 export const ESBUILD_BANNER =
   'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
+
+/** MIME type for an embedded prebuilt-frontend file extension (empty string means
+ *  unknown; the embedded static middleware then lets the request 404 or fall back). */
+export function embeddedAssetContentType(ext) {
+  const types = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".ico": "image/x-icon",
+    ".txt": "text/plain; charset=utf-8",
+    ".map": "application/json",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".wasm": "application/wasm",
+  };
+  return types[ext.toLowerCase()] ?? "application/octet-stream";
+}
 
 /**
  * Dependency-install markers per app, relative to that app's root.

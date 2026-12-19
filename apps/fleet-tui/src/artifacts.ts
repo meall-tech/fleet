@@ -4,7 +4,25 @@ import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import sharp from "sharp";
+// sharp is a native addon. In the deno-compiled TUI binary (#174) it cannot
+// always load (libvips resolution from the extracted addon), so it is imported
+// lazily: checkout mode behaves exactly as before, and a binary that cannot
+// load sharp degrades to a clear error for non-PNG/oversized previews while
+// small PNGs (kept byte-for-byte) still render. Set once at first use.
+let sharpModule: import("sharp").SharpConstructor | undefined;
+async function sharpOrUndefined() {
+  if (sharpModule !== undefined) return sharpModule;
+  try {
+    sharpModule = (await import("sharp")).default;
+  } catch (error) {
+    console.error(
+      `Image conversion unavailable (sharp failed to load: ${error instanceof Error ? error.message.split("\n")[0] : error}); ` +
+        "small PNG previews still render",
+    );
+    sharpModule = null as unknown as import("sharp").SharpConstructor;
+  }
+  return sharpModule || undefined;
+}
 import { Image, getCapabilities, type Component } from "@earendil-works/pi-tui";
 import { Lexer, walkTokens } from "marked";
 import { isArtifactId, parseArtifactUri, type ArtifactMetadata } from "../../fleet-sdk/src/artifacts.ts";
@@ -70,8 +88,10 @@ async function readBytes(response: Response, limit: number, signal: AbortSignal)
 export async function rasterPreview(bytes: Buffer, mimeType: string): Promise<{ image: Component; cost: number }> {
   if (!RASTERS.has(mimeType)) throw new Error("Unsupported image type; use /artifact save");
   if (bytes.length > IMAGE_BYTES) throw new Error("Image exceeds preview byte limit; use /artifact save");
+  const sharpFactory = await sharpOrUndefined();
+  if (!sharpFactory) throw new Error("Image conversion unavailable: sharp is not installed; small PNGs render natively");
   // First frame only; decoded input and output dimensions are bounded, including animated files.
-  const pipeline = sharp(bytes, { limitInputPixels: PIXELS, animated: false, sequentialRead: true });
+  const pipeline = sharpFactory(bytes, { limitInputPixels: PIXELS, animated: false, sequentialRead: true });
   const metadata = await pipeline.metadata();
   if (metadata.format !== RASTER_FORMATS[mimeType]) throw new Error("Image bytes do not match the declared raster type");
   if (!metadata.width || !metadata.height || metadata.width * metadata.height > PIXELS)
