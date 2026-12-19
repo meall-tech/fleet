@@ -43,10 +43,6 @@ On a managed Linux core, tools run as the backend systemd system-service account
 | `catalog.sqlite` | Persistent device UID; session names, absolute cwd/DB paths and models; agent names; saved idempotency responses; spawned-session receipts; compaction settings; managed-agent mappings |
 | `app-state.sqlite` | Device-wide App State, initialization/revision metadata and mutation receipts |
 | `operator-inputs.sqlite` | Operator input request records (`id`, `requestKey`, state, `choices`); pending requests are marked `interrupted` on restart |
-| `network.sqlite` | Hub/TUI client registry of configured devices |
-| `deletions/`, `desktop-secrets/`, `device-operations/` | Client-side Docker delete intents, Docker desktop secrets and Web-UI device provisioning operation records |
-
-The client registry lives at the `FLEET_HOME` root: `network.sqlite` holds configured devices, and `deletions/`, `desktop-secrets/` and `device-operations/` hold client-side Docker delete intents, Docker desktop secrets and Web-UI provisioning operation records. When a core and its clients share one machine, `FLEET_DATA_DIR` and `FLEET_HOME` coincide; on remote devices the core store and the client registry are separate directories on separate hosts.
 | `sessions/<uuid>/agent.sqlite` | Conversation entries/configuration, task graph/checkpoints and conversation documents such as `demo.job-runs` |
 | `sessions/<uuid>/artifacts/` | Immutable file blobs and publication receipts; visibility references remain in the session database |
 | `archive/<uuid>-<timestamp>/` | Session database directory moved out of the active catalog by archive |
@@ -54,6 +50,8 @@ The client registry lives at the `FLEET_HOME` root: `network.sqlite` holds confi
 | `packs/<pack-id>/`, `active.json`, `draining.json`, `quarantined.json` | Installed bytes plus explicit admission/recovery state; replaced incompatible code is retained in `packs/.replaced/` |
 | `pack-data/<pack-id>/` | Pack-owned persistence and host-managed private service harnesses |
 | `pack-reviews/` | Exact archive snapshots, validation evidence, original targets and operator decisions |
+
+The hub/TUI client registry lives at the `FLEET_HOME` root, not under `FLEET_DATA_DIR`: `network.sqlite` plus `deletions/`, `desktop-secrets/` and `device-operations/` (Docker delete intents, desktop secrets, device provisioning records). On remote devices the core store and client registry sit on separate hosts.
 
 Catalog, shared-state and session databases have adjacent `.lock` files to prevent concurrent Fleet processes from opening the same store. The catalog uses SQLite WAL mode.
 

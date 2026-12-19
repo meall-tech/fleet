@@ -123,8 +123,8 @@ Use either `bytes` or `path`, not both. A stable receipt key makes interrupted p
 
 ## Publication boundaries
 
-Publication is explicit and workspace-confined. Fleet rejects traversal, symlinks, special files, known credential paths and private Fleet storage. Byte, storage, pixel and concurrency limits protect the core and clients from unbounded previews or transfers.
+!!! warning "Publishing is explicit, not sandboxed"
 
-On Linux, path components are opened through directory descriptors with no-follow semantics. Other platforms have weaker parent-directory race guarantees. An already privileged shell or hostile same-user process is not sandboxed by this feature, and heuristic secret checks cannot prove a file is secret-free. Review what you publish.
+    Publication is explicit and workspace-confined: Fleet rejects traversal, symlinks, special files, known credential paths and private Fleet storage. Byte, storage, pixel and concurrency limits protect the core and clients from unbounded previews or transfers. On Linux, path components are opened through directory descriptors with no-follow semantics; other platforms have weaker parent-directory race guarantees. An already privileged shell or hostile same-user process is not sandboxed by this feature, and heuristic secret checks cannot prove a file is secret-free — review what you publish.
 
 HTML/SVG source is never injected into the Fleet application DOM. Any offered document preview has a separate sandbox and restrictive content policy; it is not equivalent to activating a trusted pack's browser module.

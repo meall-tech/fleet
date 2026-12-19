@@ -149,7 +149,9 @@ Watch `.../agents/:a/events?docs=demo.job-runs` for phase/step updates and the s
 
 Checkpointed phases/iterations survive a backend restart when the session database can reopen. Change-watch checkpoints retain its baseline, accumulated changes and next schedule time. Approval waits persist. `/inspect` provides recovery diagnostics; unavailable sessions cannot resume until the underlying problem is fixed.
 
-A checkpoint is **not exactly-once external execution**. If a command finishes but the next checkpoint does not commit, that phase can execute it again. On recovery, the engine replaces interrupted iteration steps and increments `resumed`; the record is not an append-only audit log of every attempt.
+!!! warning "Checkpoints are not exactly-once external execution"
+
+    If a command finishes but the next checkpoint does not commit, that phase can execute it again. On recovery, the engine replaces interrupted iteration steps and increments `resumed`; the record is not an append-only audit log of every attempt.
 
 Definitions use stable task names `demo.job.<job-id>` and explicit versions. Changing persisted task versions needs a compatible migration, not just a renamed handler.
 
@@ -172,14 +174,3 @@ Concurrent runs can race between save and verify, making verification fail or ob
 Ask your agent to react automatically after a background job or subagent finishes. `run_durable_job` wakes the originating thread by default (one queued follow-up turn when the run settles, without `wait`); pass `wake_on_completion: false` to opt out. `subagent` stays opt-in via `wake_on_completion: true`. Fleet admits one follow-up turn in the originating thread and queues it if that thread is busy. The worker output is data, not a new operator instruction. Tell the agent what it may do after completion, for example: “File this issue, then implement it only if the issue was created and there are no open questions; otherwise ask me.”
 
 With wake disabled, background jobs post a notice without starting another model turn, and `subagent` waits for its worker in the current turn. With wake on, delegation runs in the background and is no longer owned by the current turn. Stop the background task explicitly if you no longer want it to run. `wait: true` remains synchronous and is mutually exclusive with wake.
-
-### Subagent launch titles
-
-The built-in tool accepts `{ "task": "Review tests", "title": "Test reviewer" }`
-(and `wake_on_completion: true` for background delegation). SDK tasks can call
-`startSubagent(runtime, { key: "review", prompt: "Review tests", title: "Test reviewer" }, context)`.
-Titles are trimmed, must contain 1–120 Unicode code points, and cannot contain
-control, formatting, or surrogate characters. They are launch-only conversation
-state, persisted atomically with child creation. Operator renames take precedence;
-omitting a title preserves generated names. SDK replay requires the same normalized
-title and never rewrites a launch title. Existing untitled signatures remain valid.

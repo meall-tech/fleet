@@ -69,7 +69,11 @@ Session creation, agent creation, fork **and direct job start** accept `Idempote
 
 The backend serializes concurrent uses of the same key. Once a successful response is saved, a matching method/path returns it with `Idempotent-Replay: true`. Reusing the key with another literal method/path returns `400 invalid`. The body is not compared: changing it does not change a saved response.
 
-Keys are device-wide, including aliases in literal paths. Responses older than 24 hours are pruned at startup; do not treat them as permanent receipts. The effect and saved HTTP response are not one database transaction: a process failure between them can still leave a creation whose response was not saved. Reconcile the resource before repeating uncertain creation after a crash.
+Keys are device-wide, including aliases in literal paths. Responses older than 24 hours are pruned at startup; do not treat them as permanent receipts.
+
+!!! note "Idempotency is replay of a saved response, not a transaction"
+
+    The effect and the saved HTTP response are not one database transaction: a process failure between them can leave a creation whose response was not saved. Reconcile the resource before repeating uncertain creation after a crash.
 
 ### Agent messages
 
@@ -135,7 +139,7 @@ Core streams send `hello`, initial state and then updates. They send `: ping` co
 
 Event IDs are per-connection counters, **not durable cursors**. Reconnect gets a fresh snapshot; missed deltas are not replayed. A viewer buffered beyond 2,000,000 bytes is closed. Device tree/activity updates are coalesced, so they are not an audit log of every transition.
 
-For JS transcript rendering, feed agent frames into SDK `AgentModel`; don't treat every delta as a complete message. Use stored entries or transcript queries for persisted history; long history stays on the device and is retrievable through cursor paging on `GET /v1/sessions/:s/agents/:a/entries` (see [API routes](api-reference.md)). Optional pack streams can use different framing; see their reference.
+For JS transcript rendering, feed agent frames into SDK `AgentModel`; don't treat every delta as a complete message. Use stored entries or transcript queries for persisted history. Optional pack streams can use different framing; see their reference.
 
 ## App State optimistic concurrency
 

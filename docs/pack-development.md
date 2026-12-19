@@ -158,11 +158,15 @@ Check `host.inputs` before starting a command that needs it; older cores may not
 
 The WebUI shows requests above the composer. The TUI exposes them through `/inputs`. Requests are session-wide, so you can answer a worker's prompt while viewing Main. Only authenticated operator endpoints answer or cancel; there is no model tool for doing so.
 
-The core stores metadata and status, **not replies**. The approved pack receives the value transiently and must feed it directly to the reviewed process. Never put it in command-line arguments, task inputs, checkpoints, memo, documents, logs, artifacts or model results. Approved JavaScript is trusted code, not a secret-isolation sandbox.
+The core stores metadata and status, **not replies**. Cancellation rejects the waiting call, and a restart interrupts pending requests.
 
-Cancellation rejects the waiting call. Restart interrupts pending requests; an answered, cancelled or interrupted request key cannot recover a secret. Reconcile the previous command before issuing a new request with a new key.
+Presentation belongs to Fleet, not the pack: up to three non-secret choices render as direct buttons (without a default selection), longer lists as selectors. Choice values are unchanged and cancellation is not a decline. Do not build replacement approval forms to work around host layout problems.
 
 `apps/fleet-sdk/src/node/operator-input-bridge.ts` provides `createOperatorInputBridge({ directory, ask, signal })` for headless Fleet CLI commands. Create a short private temporary directory, pass the returned `env` to the child, and always close the bridge and remove the directory. Adapt its `ask(prompt, secret, requestSignal)` callback to the host service using `withAbortSignal(requestSignal, context)` from `@earendil-works/chord/context`: a disconnected child must cancel its pending prompt. Fleet's password reader uses this socket for sudo prompts. Other interactive programs require an explicit stdin or askpass adapter; this is not a general remote terminal.
+
+!!! warning "Pack code is trusted, not a secret-isolation sandbox"
+
+    The approved pack receives input values transiently and must feed them directly to the reviewed process — never into command-line arguments, task inputs, checkpoints, documents, logs, artifacts or model results. An answered, cancelled or interrupted request key cannot recover a secret; reconcile the previous command before issuing a new request with a new key.
 
 
 ## Per-session contributions
@@ -232,9 +236,15 @@ The helper stores the child identity durably and deduplicates its first input. A
 
 Keep the parent task alive while it owns a worker. Do not treat a started submission as a finished answer. An aborted wait does not mean the underlying work succeeded; inspect its actual done/unanswered outcome. Restart recovery reuses the stored identities rather than launching replacements.
 
-An investigation brief is not a permanent agent policy. Put one-run constraints in the worker's initial `prompt`; later operator messages can request implementation in that same conversation. Avoid persistent instructions such as “never edit” for a temporary investigation. If your pack already uses a temporary persistent role, restore only its own unchanged role when the job settles, without lifting inherited tools/read-only restrictions or replacing custom operator instructions. Keep the original creation options stable for pending runs: changing them under the same helper key breaks replay validation.
+!!! warning "Worker briefs and replay"
+
+    An investigation brief is not a permanent agent policy: put one-run constraints in the worker's initial `prompt`, and avoid persistent instructions such as “never edit” for a temporary investigation. Keep the original creation options stable for pending runs — changing them under an existing helper key breaks replay validation.
 
 Store the worker's actual answer in the job result/checkpoint and set `childConversationId`. Fleet publishes one model-context completion notice, not an automatic follow-up turn. Parent agents can inspect `check_durable_job`, discover conversations with `list_agents`, and read a worker using `search_history {agent_id}`. Full entries have `next_text_offset`; published text files can be read with `read_artifact {agent_id,uri}`. These read tools stay within the current session.
+
+!!! note "Worker titles"
+
+    An optional `title` in the launch spec names the child conversation (1–120 code points; no control or formatting characters). It is launch-only state persisted with child creation; operator renames take precedence, and SDK replay requires the same normalized title.
 
 #### Persistent named agents
 
@@ -297,7 +307,7 @@ Clean up partially initialized resources inside `register()` if initialization f
 
 ## Browser entry contract
 
-Web UI panels are supported without rebuilding the client. Their registration belongs to the **manifest and browser module**, not `PackHost` or `PackContributions`. A Node-only SDK search cannot establish whether a browser feature exists. The browser-safe `PackUiModule` type lives in `apps/fleet-sdk/src/packs.ts`.
+Web UI panels are supported without rebuilding the client. Their registration belongs to the **manifest and browser module**, not `PackHost` or `PackContributions` — a Node-only SDK search cannot establish whether a browser feature exists. The browser-safe `PackUiModule` type lives in `apps/fleet-sdk/src/packs.ts`.
 
 1. Declare `runtime.uiEntry: "ui/index.js"`.
 2. Add a `components.ui` record with a stable component ID and title.
@@ -305,14 +315,14 @@ Web UI panels are supported without rebuilding the client. Their registration be
 4. Export a `panels` mapping from component ID to that element's tag, or declare the tag with the component's `element` field.
 5. Install and activate the pack, then find its new inspector tab.
 
-Declare `runtime.uiEntry: "ui/index.js"`. The module registers custom elements and exports mappings:
+The module registers custom elements and exports mappings:
 
 ```js
 export const panels = { "example-panel": "fleet-example-panel" };
 export const transcriptRenderers = { "example.event": "fleet-example-event" };
 ```
 
-A panel needs a `components.ui` record with `id`, `title`, `description` and optionally `element`. Set the record's optional `icon` field to a kebab-case lucide icon descriptor (for example `"monitor"`, `"globe"`, `"terminal"`) to customize the inspector sidebar tab glyph in both the expanded tab bar and the collapsed rail. Every name from the shared machine-icon catalog (`DEVICE_ICON_NAMES` in `apps/fleet-sdk/src/icons.ts`, issue #127) is supported, plus a set of common panel-suitable lucide names (`PANEL_ICON_COMPONENTS` in `apps/fleet-web/apps/fleet-web-fe/src/design/packIcons.ts`); the icon applies on the next pack-version bump like other manifest changes. Absent, empty or unrecognized values fall back to the default puzzle glyph. Built-in tabs are unaffected. A conversation renderer also declares `entryKinds`; set `transcriptOnly: true` if it should not add a tab.
+A panel needs a `components.ui` record with `id`, `title`, `description` and optionally `element`. Set the record's optional `icon` field to a kebab-case lucide icon descriptor (for example `"monitor"`, `"globe"`, `"terminal"`) to customize the inspector sidebar tab glyph in both the expanded tab bar and the collapsed rail. Supported names come from the shared machine-icon catalog (`DEVICE_ICON_NAMES` in `apps/fleet-sdk/src/icons.ts`) plus common panel-suitable lucide names (`PANEL_ICON_COMPONENTS` in `apps/fleet-web/apps/fleet-web-fe/src/design/packIcons.ts`); the icon applies on the next pack-version bump like other manifest changes. Absent, empty or unrecognized values fall back to the default puzzle glyph. Built-in tabs are unaffected. A conversation renderer also declares `entryKinds`; set `transcriptOnly: true` if it should not add a tab.
 
 Fleet supplies `device-id`, `session-id`, `agent-id`, `pack-id` and `pack-version` attributes. Conversation renderers additionally receive `entry` and `data` properties. Watch attributes/properties when selection changes. Use `textContent` or equivalent escaping for untrusted content.
 
@@ -370,9 +380,7 @@ Packs can still supply durable jobs, optional tools, extensions, meaningful text
 
 Candidate installation in an isolated disposable test core is allowed before review; it is not approval to change a live/user core. Use fresh test state/workspaces and fixture credentials, preferably the trusted validator or an equivalently isolated container. A temporary `FLEET_HOME` alone is not an operating-system sandbox. Never approve your own production proposal or test by replacing the user's installed live pack.
 
-Then test the behavior on a disposable core: tool results, selected scope, real UI, restart recovery, pending decisions, draining and uninstall. Include an activation-level test that imports the backend entry (for a bundled/upgradeable pack, run it in the pack's own test suite or CI): this catches bad imports — such as importing `node:fs/promises` in browser-safe code — before the archive is submitted.
-
-Runtime validator registration and job-catalog checks do **not** execute job bodies. For every contributed job, require an actual job smoke run and inspect its effective agent cwd, terminal card and phases, downloadable artifact, uncaught-failure and abort behavior, and restart recovery. Record this evidence separately from validator success; a static manifest check or runtime catalog result does not prove functionality. See [the review workflow](agent-authored-packs.md) before proposing installation on a daily-use core.
+Then test the behavior on a disposable core: tool results, selected scope, real UI, restart recovery, pending decisions, draining and uninstall. Runtime validator registration and job-catalog checks do **not** execute job bodies. For every contributed job, require an actual job smoke run and inspect its effective agent cwd, terminal card and phases, downloadable artifact, uncaught-failure and abort behavior, and restart recovery. Record this evidence separately from validator success; a static manifest check or runtime catalog result does not prove functionality. See [the review workflow](agent-authored-packs.md) before proposing installation on a daily-use core.
 
 ### Subagent launch titles
 
