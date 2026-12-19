@@ -8,13 +8,24 @@
 // Output: dist/fleet-backend-bun[-<target-suffix>]
 //
 // Checkout mode and the ./fleet launcher are unchanged; this is an additive build path.
+//
+// Monorepo note (review feedback on the PR for #175): fleet-backend has no workspace
+// config; each app dir carries its own package.json/lockfile. The backend bundles
+// fleet-sdk sources (../../fleet-sdk/src/...), which import @earendil-works/pi-durable.
+// Bun resolves that package from the importing file's node_modules chain, so
+// apps/fleet-sdk must have its dependencies installed too — a bare
+// `bun install` in apps/fleet-backend is not enough. ensureBundledDeps() below
+// installs each required app's dependencies with Bun before bundling and fails with
+// a clear message when the packages cannot be fetched (offline).
 import { execFileSync } from "node:child_process";
 import { mkdir, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureBundledDeps } from "./ensure-deps.mjs";
 
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const distDir = resolve(backendDir, "..", "..", "dist");
+const repoRoot = resolve(backendDir, "..", "..");
+const distDir = resolve(repoRoot, "dist");
 const entry = join(backendDir, "src", "main.ts");
 
 const targets = process.argv.slice(2).length
@@ -22,6 +33,10 @@ const targets = process.argv.slice(2).length
   : ["bun-linux-x64"];
 
 const defaultName = { "bun-linux-x64": "fleet-backend-bun" };
+
+for (const appDir of await ensureBundledDeps(repoRoot)) {
+  console.log(`[build-backend-bun] installed dependencies for ${appDir} (bun install)`);
+}
 
 await mkdir(distDir, { recursive: true });
 for (const target of targets) {
