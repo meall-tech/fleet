@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { BINARY_BASENAME, DENO_COMPILE_TARGETS, ESBUILD_BANNER, binaryOutName, DEP_INSTALL_MARKERS, ensureDenoBuildDeps, depInstallFailureMessage } from "../../../scripts/backend-deno-shared.mjs";
+import { BINARY_BASENAME, DENO_COMPILE_TARGETS, ESBUILD_BANNER, binaryOutName, embeddedAssetContentType, targetOutName, DEP_INSTALL_MARKERS, ensureDenoBuildDeps, depInstallFailureMessage } from "../../../scripts/backend-deno-shared.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -120,4 +120,34 @@ test("build script wires the install guard before esbuild", () => {
   assert.match(build, /ensureDenoBuildDeps/);
   assert.match(build, /npm ci/);
   assert.match(build, /depInstallFailureMessage/);
+});
+
+// Full-distribution extension (#174): the backend binary embeds the web UI.
+test("embeddedAssetContentType maps the frontend file types", () => {
+  assert.equal(embeddedAssetContentType(".html"), "text/html; charset=utf-8");
+  assert.equal(embeddedAssetContentType(".JS"), "text/javascript; charset=utf-8"); // case-insensitive
+  assert.equal(embeddedAssetContentType(".css"), "text/css; charset=utf-8");
+  assert.equal(embeddedAssetContentType(".woff2"), "font/woff2");
+  assert.equal(embeddedAssetContentType(".png"), "image/png");
+  assert.equal(embeddedAssetContentType(".webmanifest"), "application/manifest+json");
+  assert.equal(embeddedAssetContentType(".unknown"), "application/octet-stream");
+});
+
+test("backend build embeds the web UI via the #embedded-hub alias (stub in checkout)", () => {
+  const build = readFileSync(join(repoRoot, "scripts/build-backend-deno.mjs"), "utf8");
+  assert.match(build, /--alias:#embedded-hub=/, "bundle-time swap to the real hub entry");
+  assert.match(build, /embeddedAssetContentType/);
+  assert.match(build, /--external:vite/);
+  const stub = readFileSync(join(repoRoot, "apps/fleet-backend/src/embedded-hub.ts"), "utf8");
+  assert.match(stub, /EMBEDDED_UI_AVAILABLE = false/);
+  const main = readFileSync(join(repoRoot, "apps/fleet-backend/src/main.ts"), "utf8");
+  assert.match(main, /#embedded-hub/);
+  const pkg = JSON.parse(readFileSync(join(repoRoot, "apps/fleet-backend/package.json"), "utf8"));
+  assert.equal(pkg.imports?.["#embedded-hub"], "./src/embedded-hub.ts");
+});
+
+test("targetOutName covers all distribution binaries", () => {
+  assert.equal(targetOutName("fleet-tui-deno", null), "fleet-tui-deno");
+  assert.equal(targetOutName("fleet-cli-deno", "x86_64-unknown-linux-gnu"), "fleet-cli-deno-x86_64-linux");
+  assert.equal(targetOutName("fleet-tui-deno", "aarch64-apple-darwin"), "fleet-tui-deno-aarch64-darwin");
 });

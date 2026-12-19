@@ -61,7 +61,7 @@ export function embeddedStatic(assets: Record<string, EmbeddedAsset>) {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
     const url = new URL(req.url ?? "/", "http://embedded");
     let path = decodeURIComponent(url.pathname);
-    if (path.endsWith("/")) path += "index.html";
+    if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
     const asset = assets[path];
     if (!asset) {
       // SPA fallback: only for navigation-ish paths (no dot in the last segment).
@@ -75,6 +75,7 @@ export function embeddedStatic(assets: Record<string, EmbeddedAsset>) {
       return;
     }
     if (cacheable.has(`.${path.split(".").pop()}`)) res.setHeader("cache-control", "public, max-age=31536000, immutable");
+    else res.setHeader("cache-control", "no-store");
     res.setHeader("content-type", asset.type);
     res.end(Buffer.from(asset.base64, "base64"));
   };
