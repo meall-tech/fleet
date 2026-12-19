@@ -1,0 +1,56 @@
+# Full single-binary distribution of Fleet via `deno compile` (#174).
+#
+# Builds the linux-x64 set (fleet-backend-deno with the embedded web UI,
+# fleet-tui-deno, fleet-cli-deno), runs the non-browser smoke + pack round-trip
+# + embedded-UI verification (scripts/test-backend-deno.mjs) and attaches the
+# binaries as a workflow artifact. Cross targets (linux-arm64, darwin x64/arm64)
+# are built too; only the host build can be smoke-run.
+name: deno-binaries
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+
+      # No npm ci here: scripts/build-deno-distribution.mjs verifies and triggers
+      # the per-app lockfile installs (apps/fleet-backend, apps/fleet-sdk and
+      # apps/fleet-web) the way a clean checkout would.
+      - name: Build linux-x64 binaries (and cross targets)
+        run: node scripts/build-deno-distribution.mjs --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu --target x86_64-apple-darwin --target aarch64-apple-darwin
+
+      - name: Smoke test + pack round-trip + embedded UI (host build only)
+        run: node scripts/test-backend-deno.mjs dist/fleet-backend-deno
+
+      - name: Attach binaries as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fleet-deno-binaries
+          path: |
+            dist/fleet-backend-deno
+            dist/fleet-tui-deno
+            dist/fleet-cli-deno
+            dist/fleet-backend-deno-aarch64-linux
+            dist/fleet-backend-deno-x86_64-darwin
+            dist/fleet-backend-deno-aarch64-darwin
+            dist/fleet-tui-deno-aarch64-linux
+            dist/fleet-tui-deno-x86_64-darwin
+            dist/fleet-tui-deno-aarch64-darwin
+            dist/fleet-cli-deno-aarch64-linux
+            dist/fleet-cli-deno-x86_64-darwin
+            dist/fleet-cli-deno-aarch64-darwin
+          if-no-files-found: error

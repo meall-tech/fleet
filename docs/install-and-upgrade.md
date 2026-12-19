@@ -32,6 +32,38 @@ Newly provisioned cores default to the test provider `faux` unless configured ot
 
 Every install also builds the [core pack bundle](extensions.md#the-core-pack-bundle) and installs its packs **inactive**: nothing is enabled until you switch a pack on in the **Extend** panel. Re-run `./fleet setup packs` after pulling newer pack sources to rebuild the archives.
 
+## Experimental: full single-binary distribution (Deno, PoC)
+
+`scripts/build-deno-distribution.mjs` compiles three self-contained executables with `deno compile`; the target machine needs neither Node.js nor npm:
+
+- `fleet-backend-deno` — the device backend **plus the embedded Web UI hub**: the prebuilt `apps/fleet-web` frontend (`vue-tsc` + `vite` dist) is bundled into the binary and served on `FLEET_HUB_HOST`/`FLEET_HUB_PORT` (launcher-compatible defaults and environment), including the REST/SSE hub API, device proxying and push registration. Packs are read from disk at runtime, so pack install/activate works as usual; the pack builder is not included, so build archives in a checkout (`npm run pack:build`) and install them over the API.
+- `fleet-tui-deno` — the terminal UI (`apps/fleet-tui/src/main.ts`), same device selection behavior. `sharp` (image conversion for non-PNG artifacts) is a native addon: on host-platform builds it works; if it cannot load (possible in cross-compiled binaries) the TUI logs a notice and only small PNG previews render — image conversion for other formats is unavailable.
+- `fleet-cli-deno` — the launcher-level commands a machine without a checkout needs: `service install|uninstall|start|stop|restart|status` (a systemd user unit on Linux, a LaunchAgent plist on macOS, rendered by pure code in `scripts/deno-cli/service-spec.mjs` with the same semantics as `./fleet service`), `install [--name ID]` (seeds `FLEET_HOME` with `backend.env` — generated token — and a starter `fleet-network.yaml`, then installs and starts the service), `uninstall` (keeps data), `status [--json]` (the same device summary `./fleet status` prints, from the hub `/api/network`), `setup` (no-op: dependencies are embedded), and `update` guidance. The unit's `ExecStart` runs `fleet-backend-deno`, so install the backend and CLI binaries in the same directory (or set `FLEET_BACKEND_BIN`). `service install --dry-run DIR` renders the unit/plist without touching the service manager.
+
+```sh
+# requires deno >= 2.9 (installed, e.g., via https://deno.land/install.sh)
+node scripts/build-deno-distribution.mjs                 # host binaries -> dist/
+node scripts/build-deno-distribution.mjs --target aarch64-unknown-linux-gnu
+node scripts/test-backend-deno.mjs dist/fleet-backend-deno   # boot + /healthz + UI + pack round-trip
+```
+
+`scripts/build-backend-deno.mjs --no-web` still builds the API-only backend binary (`--rebuild-web` forces a frontend rebuild). Install to PATH: copy the binaries to e.g. `~/.local/bin` and run `fleet-cli-deno install`; nothing is extracted — the binary runs directly from its installed location with `FLEET_HOME` data dirs (`~/fleet-work` start dir, device config in `$FLEET_HOME/fleet-network.yaml`).
+
+> **Building from source (monorepo prerequisite):** this repo has no npm workspace
+> config — each app has its own `package.json`/lockfile. The bundle step resolves
+> `@earendil-works/pi-durable` and other dependencies of `apps/fleet-sdk` from
+> `apps/fleet-sdk/node_modules`, so **both** `apps/fleet-backend` and
+> `apps/fleet-sdk` must be installed before building. `scripts/build-backend-deno.mjs`
+> checks both and runs `npm ci` in each app dir if their `node_modules` is missing
+> or incomplete; when offline it fails with a clear message instead of an opaque
+> esbuild resolution error. A machine without Node/npm can still use the
+> prebuilt CI binary — the install prerequisite applies only to building the
+> binary from a source checkout.
+
+The binaries are additive to checkout mode. `./fleet` and checkout installs keep working unchanged: the compiled backend only starts the embedded hub when it runs as a Deno binary — under Node/tsx (`./fleet`-driven `npm start`) the backend never serves the UI and `./fleet ui` keeps running the hub from the checkout dist. A binary-run install just needs its own `FLEET_HOME` (or port) to avoid clashing with a checkout-installed core on the same machine, and `fleet-cli-deno` refuses to replace a service unit installed from a checkout (same guard as `./fleet service`). Do not point a checkout-installed Web UI at a binary-run core directory concurrently. A CI workflow (`.github/workflows/backend-binary.yml`) builds linux-x64 and cross-target binaries for all three components and attaches them as artifacts.
+
+Binary-install command coverage differs from the launcher by design (documented, not hidden): the checkout-only commands — `device`/`network`/`core` network tools, `pack build/validate`, `docs`, `browser`, `./fleet ui` foreground, `./fleet tui` — have no CLI-binary equivalent; use a checkout, or connect the `fleet-tui-deno` binary directly with `--url`/`--token`.
+
 ## Install only what you need
 
 These commands are independent component setup steps:

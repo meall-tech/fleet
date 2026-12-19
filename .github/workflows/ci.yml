@@ -38,6 +38,9 @@ jobs:
           npm --prefix apps/fleet-backend run pack:bundle
           npm --prefix apps/fleet-backend test
 
+      - name: Deno distribution unit tests (#174)
+        run: node --test scripts/deno-cli/service-spec.test.mjs
+
       - name: TUI dependencies, check and tests
         run: |
           npm --prefix apps/fleet-tui ci
