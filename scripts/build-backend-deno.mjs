@@ -43,7 +43,7 @@ import { existsSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdtempSync } from "node:fs";
-import { binaryOutName } from "./backend-deno-shared.mjs";
+import { binaryOutName, ensureDenoBuildDeps, depInstallFailureMessage } from "./backend-deno-shared.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const appDir = join(repoRoot, "apps", "fleet-backend");
@@ -64,6 +64,27 @@ function findDeno() {
   return "deno";
 }
 const deno = findDeno();
+
+// Monorepo note (#174, review feedback): fleet-backend bundles apps/fleet-sdk
+// sources, which resolve their own deps from apps/fleet-sdk/node_modules. There
+// is no workspace config, so a clean-state build fails unless BOTH apps are
+// installed. Verify and trigger the lockfile installs up front; fail with a
+// clear message (e.g. offline) instead of an opaque esbuild resolution error.
+const depState = ensureDenoBuildDeps({
+  appRoot: appDir,
+  sdkRoot: join(repoRoot, "apps", "fleet-sdk"),
+  exists: (p) => existsSync(p),
+  runNpmCi: (appDir) => {
+    console.log(`$ npm ci (in ${appDir})`);
+    return spawnSync("npm", ["ci"], { cwd: appDir, stdio: "inherit" });
+  },
+  log: (m) => console.log(m),
+});
+if (!depState.ok) {
+  console.error(depInstallFailureMessage(depState.missing));
+  process.exit(1);
+}
+
 const targets = flags.target?.length ? flags.target : [null];
 let failed = 0;
 

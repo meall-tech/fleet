@@ -43,6 +43,17 @@ node scripts/build-backend-deno.mjs --target aarch64-unknown-linux-gnu
 node scripts/test-backend-deno.mjs dist/fleet-backend-deno   # boot + /healthz + pack round-trip
 ```
 
+> **Building from source (monorepo prerequisite):** this repo has no npm workspace
+> config — each app has its own `package.json`/lockfile. The bundle step resolves
+> `@earendil-works/pi-durable` and other dependencies of `apps/fleet-sdk` from
+> `apps/fleet-sdk/node_modules`, so **both** `apps/fleet-backend` and
+> `apps/fleet-sdk` must be installed before building. `scripts/build-backend-deno.mjs`
+> checks both and runs `npm ci` in each app dir if their `node_modules` is missing
+> or incomplete; when offline it fails with a clear message instead of an opaque
+> esbuild resolution error. A machine without Node/npm can still use the
+> prebuilt CI binary — the install prerequisite applies only to building the
+> binary from a source checkout.
+
 The binary runs the HTTP backend only (Web UI, TUI and browser bridge stay in checkout mode). Configuration is unchanged: `FLEET_HOME`, `backend.env`, `FLEET_PORT`, `FLEET_TOKEN`, etc. User-installed packs are read from disk at runtime, so pack install/activate works as usual; the pack builder is not included, so build archives in a checkout (`npm run pack:build`) and install them over the API.
 
 Coexistence with checkout mode: the binary is additive. `./fleet` and checkout installs keep working unchanged; a binary-run backend just needs its own `FLEET_HOME` (or port) to avoid clashing with a checkout-installed core on the same machine. Do not point a checkout-installed Web UI at a binary-run core directory concurrently. A CI workflow (`.github/workflows/backend-binary.yml`) builds linux-x64 and cross-target binaries and attaches them as artifacts.
