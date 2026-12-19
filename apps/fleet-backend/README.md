@@ -31,7 +31,7 @@ npm run build:binary bun-linux-arm64 bun-darwin-x64 bun-darwin-arm64   # cross-c
 
 Build requirements: `bun install` in every bundled app (fleet-backend, fleet-sdk **and fleet-tui** — handled automatically by the build script; a clean build fails otherwise, see #175 review feedback) plus node/npm for the one-time frontend build (`npm ci` + vite in apps/fleet-web). `FLEET_BUN_SKIP_WEB_BUILD=1` reuses an existing `apps/fleet-web/apps/fleet-web-fe/dist`.
 
-The binary identifies itself with `fleet --version` (prints the version embedded at build time); CI uploads SHA256SUMS next to every binary artifact so deployed binaries can be verified.
+The binary identifies itself with `fleet --version` (prints the repo's own release-train version: the build syncs it from the repo's latest GitHub release, e.g. v1.1.0, with the checked-in package.json value as the offline fallback — not the pi-* dependency family version); CI checks it and uploads SHA256SUMS next to every binary artifact so deployed binaries can be verified.
 
 Binary-mode `install` differences from checkout `./fleet install`: there is no pack bundle or per-device backend provisioning (no checkout to deploy); the hub runs and devices are attached from the Web UI (management endpoints) or a source checkout's `./fleet device ...`. `service update` rewrites the unit/plist so the service picks up a replaced/moved binary (there is no web build to rebuild); `--if-installed` skips quietly when no service for this binary is installed, matching the launcher.
 

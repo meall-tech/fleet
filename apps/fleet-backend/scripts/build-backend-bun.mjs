@@ -38,6 +38,12 @@ for (const appDir of await ensureBundledDeps(repoRoot)) {
   console.log(`[build-backend-bun] installed dependencies for ${appDir} (bun install)`);
 }
 
+// Fleet version = the repo's own release train (latest GitHub release), not the
+// pi-* dependency family. Synced into package.json so the compiled binary's
+// `fleet --version` matches the release the binary is built from (#175).
+const { syncReleaseVersion } = await import("./fleet-release-version.mjs");
+console.log(`[build-backend-bun] fleet version: ${await syncReleaseVersion(backendDir)}`);
+
 await mkdir(distDir, { recursive: true });
 for (const target of targets) {
   const outfile = join(distDir, defaultName[target] ?? `fleet-backend-bun-${target.replace(/^bun-/, "")}`);

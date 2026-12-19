@@ -37,6 +37,12 @@ for (const appDir of await ensureBundledDeps(repoRoot)) {
   console.log(`[build-fleet-bun] installed dependencies for ${appDir} (bun install)`);
 }
 
+// Fleet version = the repo's own release train (latest GitHub release), not the
+// pi-* dependency family. Synced into package.json so the compiled binary's
+// `fleet --version` matches the release the binary is built from (#175).
+const { syncReleaseVersion } = await import("./fleet-release-version.mjs");
+console.log(`[build-fleet-bun] fleet version: ${await syncReleaseVersion(backendDir)}`);
+
 // Fleet-web deps: vite/vue/tsc live in apps/fleet-web/node_modules (workspace root).
 if (!existsSync(join(webApp, "node_modules", ".package-lock.json"))) {
   console.log("[build-fleet-bun] installing fleet-web dependencies (npm ci)");
