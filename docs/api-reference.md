@@ -90,7 +90,7 @@ When the session's or agent's abort fires — foreground abort, archive or a cor
 | `POST C/archive` | — | `{archived:<agent id>}`; abort-then-archive |
 | `POST C/unarchive` | — | `{unarchived:<agent id>}` |
 | `GET C/events` | `docs=demo.job-runs,demo.workspace` optional | Agent SSE |
-| `GET C/entries` | `scope=all|active`; all-entry `cursor` (base64url `{after,order}`), `limit` default 500, clamped 1–2000 | `{items,next?}`; active returns unpaged `{items}` |
+| `GET C/entries` | `scope=all|active`; all-entry `cursor`, `limit` default 500, clamped 1–2000 | `{items,next?}`; active returns unpaged `{items}` |
 | `GET C/transcript` | `format=json|markdown`, default json | `{format:"json",items}` / `{format:"markdown",text}` |
 | `POST C/messages` | `{content,requestId,whenBusy?,waitMs?}` | **202** queued/pending or **200** done/unanswered |
 | `POST C/continue` | `{requestId}`; idle conversation only, no message content | **202** `SendResult`; resumes on the existing context |
@@ -109,11 +109,11 @@ When the session's or agent's abort fires — foreground abort, archive or a cor
 
 `AgentSummary` fields: `{id,name,named,kind,busy,background,parentId?,forkedAt?,ownerAgentId?,ownerTaskId?,archived?,hiddenByCascade?}`. `kind` is `root|fork|subagent`; `background` is a count. `AgentDetail` adds `{sessionId,config,tools,extensions}`. Each tool has `{name,description,replay,parameters,writes,offered}`; replay is `safe|unsafe`.
 
-`GET C/entries` with `scope=all` is cursor-paged: with `next` set in the response, request the next older page with `cursor=next&limit=...`.
+**Agent archiving.** `POST C/archive` stops the agent's foreground and background work — including every task-owned subagent it owns — then hides it from the default agent lists, the Web network tree and the TUI pickers. `POST C/unarchive` removes the hidden state; children hidden by cascade reappear with the parent. New work on a hidden agent is refused with the distinct `archived` fault (HTTP 409).
 
-The Web UI uses this to load older transcript pages while the reader scrolls up.
+!!! note "Archiving hides, never deletes"
 
-**Agent archiving.** `POST C/archive` stops the agent's foreground and background work, including every task-owned subagent it owns (abort-then-archive, matching whole-session archiving), then hides it from the default agent lists, the Web network tree and the TUI pickers. Nothing is deleted: history, receipts, tool results and the session database stay untouched, and archived agents remain resolvable read-only by id, `main` or operator-assigned name. `filter=archived` lists exactly the hidden agents (explicitly archived ones carry `archived:true`; agents hidden because an ancestor is archived carry `hiddenByCascade:true`). `POST C/unarchive` removes the hidden state; children hidden by cascade reappear with the parent. New work on a hidden agent (messages, forks, config, jobs, artifacts, state) is refused with the distinct `archived` fault (HTTP 409). Operator renames are preserved across archive/unarchive, and renaming an archived agent works. Whole-session archive (`DELETE /v1/sessions/:s`) remains the superset: it discards per-agent archive rows with the session. Pack spawn keys are unaffected: archived pack **sessions** are still refused on recreate.
+    Nothing is deleted: history, receipts, tool results and the session database stay untouched, and archived agents remain resolvable read-only by id, `main` or operator-assigned name. `filter=archived` lists exactly the hidden agents (explicitly archived carry `archived:true`; agents hidden by an ancestor carry `hiddenByCascade:true`). Operator renames are preserved across archive/unarchive, and renaming an archived agent works. Whole-session archive (`DELETE /v1/sessions/:s`) discards per-agent archive rows with the session. Pack spawn keys are unaffected: archived pack **sessions** are still refused on recreate.
 
 Create-agent copies the source's model, cwd, thinking and instructions, **not history** or arbitrary optional extension/filter choices. Core capabilities are always available. Fork preserves history through the selected entry and normally inherits source configuration; managed incident forks drop their managed extension/isolation. Agent names are trimmed/truncated to 100 characters and cannot be all digits; `main` is reserved for agent 1.
 
@@ -155,7 +155,11 @@ The backend also accepts shorthand `{goal:string}`, `{increment:true}` or `{note
 | `POST C/runs/:runId/archive` | — | `{archived:<run id>}`; idempotent retries add `{idempotent:true}` |
 | `POST C/runs/:runId/unarchive` | — | `{unarchived:<run id>}`; idempotent retries add `{idempotent:true}` |
 
-Run listings are per owning conversation; there is no session-wide run route. `active` hides archived runs and runs whose workers are all archived (transitively); `archived` returns exactly those; `all` returns everything. Archiving a run stops and hides every top-level worker of the run (each worker and everything it owns) but deletes nothing; restore brings the run and its workers back unless a descendant was archived independently (explicit agent-archive rows stay archived). Archived runs cannot be approved, aborted or restored through mutation APIs (`409`). This is separate from `DELETE C/inbox/:submissionId` and from run retention: `demo.job-runs` keeps a bounded record target per conversation (see [tasks and jobs](tasks-and-jobs.md#retention)). For full run detail fetch `C/docs/demo.job-runs`, subscribe to `C/events?docs=demo.job-runs`, or use core `check_durable_job`.
+Run listings are per owning conversation; there is no session-wide run route. `active` hides archived runs and runs whose workers are all archived (transitively); `archived` returns exactly those; `all` returns everything. Archived runs cannot be approved, aborted or restored through mutation APIs (`409`). This is separate from `DELETE C/inbox/:submissionId` and from run retention: `demo.job-runs` keeps a bounded record target per conversation (see [tasks and jobs](tasks-and-jobs.md#retention)).
+
+!!! note "Run archive semantics"
+
+    Archiving a run stops and hides every top-level worker of the run (each worker and everything it owns) but deletes nothing; restore brings the run and its workers back unless a descendant was archived independently. For full run detail fetch `C/docs/demo.job-runs`, subscribe to `C/events?docs=demo.job-runs`, or use core `check_durable_job`.
 
 | Job | Inputs: default; limits | Phases |
 |---|---|---|
