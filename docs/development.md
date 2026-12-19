@@ -73,7 +73,7 @@ Fleet keeps its v1 HTTP/SSE API while using Pi 1.6 internally:
 | Durable task and document versions | Task identities and checkpoints survive host restarts. New document definitions declare `checkpointWhen`; waits must persist their next phase before yielding. |
 | Extension hooks and tool execution | Packs contribute Pi `Extension` objects and task definitions through the existing reviewed-pack boundary. Upstream hooks do not bypass Fleet's activation, read-only or drain policies. |
 
-The underlying storage migration is one-way. Use the [upgrade backup procedure](install-and-upgrade.md#pi-103-to-16-back-up-before-the-first-start) before starting this version against an existing core.
+This is the storage engine Fleet v1 ships on; there is no legacy Pi storage migration step in installs or upgrades.
 
 ## GitHub issue and PR workflow pack
 
