@@ -1,5 +1,6 @@
 {
   "name": "fleet-backend",
+  "version": "1.9.1",
   "private": true,
   "type": "module",
   "description": "Fleet device server: hosts durable sessions and exposes them over the compatible authenticated HTTP + SSE API (v1).",

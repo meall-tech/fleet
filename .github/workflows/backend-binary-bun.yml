@@ -53,10 +53,18 @@ jobs:
             exit 1
           fi
 
+      - name: Compute SHA256SUMS
+        run: |
+          cd dist
+          sha256sum fleet-backend-bun* > SHA256SUMS
+          cat SHA256SUMS
+
       - uses: actions/upload-artifact@v4
         with:
           name: fleet-backend-bun-${{ matrix.target }}
-          path: dist/fleet-backend-bun*
+          path: |
+            dist/fleet-backend-bun*
+            dist/SHA256SUMS
           if-no-files-found: error
 
   full-binary:
@@ -107,8 +115,19 @@ jobs:
           dist/fleet tui --help >/dev/null || { echo "::error::tui --help failed"; exit 1; }
           dist/fleet status --json | grep -q devices
 
+      - name: Version subcommand check
+        run: dist/fleet --version | grep -q '^fleet '
+
+      - name: Compute SHA256SUMS
+        run: |
+          cd dist
+          sha256sum fleet > SHA256SUMS
+          cat SHA256SUMS
+
       - uses: actions/upload-artifact@v4
         with:
           name: fleet-full-bun-linux-x64
-          path: dist/fleet
+          path: |
+            dist/fleet
+            dist/SHA256SUMS
           if-no-files-found: error

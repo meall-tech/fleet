@@ -41,14 +41,17 @@ test("ensureBundledDeps installs only apps whose deps are missing/incomplete (#1
   const { depsInstalled, ensureBundledDeps, bundledAppDirs, requiredPackages } =
     await import("../scripts/ensure-deps.mjs");
   const dirs = bundledAppDirs();
-  assert.deepEqual(dirs, ["apps/fleet-backend", "apps/fleet-sdk"]);
+  // #175 hardening: build:full bundles the TUI, so apps/fleet-tui is a bundled app too.
+  assert.deepEqual(dirs, ["apps/fleet-backend", "apps/fleet-sdk", "apps/fleet-tui"]);
   assert.ok(requiredPackages("apps/fleet-sdk").includes("@earendil-works/pi-durable/package.json"));
+  assert.ok(requiredPackages("apps/fleet-tui").includes("@earendil-works/pi-tui/package.json"));
 
   const calls: string[] = [];
   const exists = (path: string) => {
     // Simulate a complete fleet-backend install but a fleet-sdk node_modules
     // missing the pi-durable package (the reviewer's failure state).
     if (path.includes("apps/fleet-sdk") && path.endsWith("pi-durable/package.json")) return false;
+    if (path.includes("apps/fleet-tui")) return true;
     return path.endsWith(".package-lock.json") || path.includes("apps/fleet-sdk") === false || path.endsWith("package.json");
   };
   const repoRoot = "/repo";

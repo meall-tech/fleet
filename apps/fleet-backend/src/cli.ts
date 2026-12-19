@@ -1,7 +1,7 @@
 // Multi-call entry for the #175 single binary. Subcommands mirror the ./fleet
 // launcher so a user without the checkout can do the equivalent of
 // install/uninstall/service/status/ui/tui; checkout mode and ./fleet stay
-// unchanged. `serve` (the default, for compatibility with the PoC binary)
+// unchanged. `serve` is the explicit backend subcommand (a bare `fleet` shows help).
 // runs the fleet-backend server.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -9,12 +9,18 @@ import { homedir } from "node:os";
 import { readSync } from "node:fs";
 import { serviceCommands } from "./cli/service.js";
 import { statusCommand } from "./cli/status.js";
+// #175 hardening: a deployed binary must identify itself (`fleet --version`);
+// the version is read from the bundled package manifest at build time.
+import fleetPackageJson from "../package.json" with { type: "json" };
+
+export const FLEET_VERSION: string = (fleetPackageJson as unknown as { version: string }).version;
 
 const usage = `Usage: fleet COMMAND
-  serve              Run the fleet-backend server (default, same as the PoC binary)
+  serve              Run the fleet-backend server (explicit subcommand)
   ui                 Run the local Web UI hub (frontend embedded in the binary)
   tui [device...]    Run the TUI
   status [--json]    Show configured devices via the local Web UI hub
+  version            Print the fleet version embedded in this binary
   service install|update|start|stop|restart|status|uninstall  Manage the local Web UI service
   install            Install the local Web UI service (Linux systemd / macOS launchd) and start it
   uninstall [--purge]  Remove the service; keep data unless --purge (type PURGE to confirm)
@@ -59,17 +65,40 @@ export function prepareTuiProcessArgv(
 
 export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
   const [command, ...rest] = argv;
-  switch (command ?? "serve") {
+  // #175 UX hardening: a bare `fleet` shows the help screen (like ./fleet with
+  // no arguments) instead of silently starting a server that collides with the
+  // running service's database lock. `fleet serve` stays the explicit backend
+  // command, and the installed service units always name their subcommand.
+  switch (command ?? "help") {
     case "help":
     case "--help":
     case "-h":
       process.stdout.write(usage);
       return;
+    case "version":
+    case "--version":
+    case "-v":
+      process.stdout.write(`fleet ${FLEET_VERSION} (single binary)\n`);
+      return;
     case "serve":
     case "backend": {
       // The backend reads its own argv (flags like --port); the leading
       // subcommand word is ignored by its indexOf-based flag parsing.
-      void import("./main.js");
+      // #175 hardening: a second `fleet serve` against the live device's lock
+      // must print a human message, not a raw stack trace.
+      void import("./main.js").catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        const owned = /Database already owned by process (\d+)/.exec(message);
+        if (owned) {
+          process.stderr.write(
+            `Fleet is already running here (pid ${owned[1]} owns the FLEET_HOME database).\n` +
+              "Use `fleet status` or the Web UI to interact with it; `fleet service restart` replaces it.\n",
+          );
+        } else {
+          console.error(error);
+        }
+        process.exitCode = 1;
+      });
       return;
     }
     case "ui": {

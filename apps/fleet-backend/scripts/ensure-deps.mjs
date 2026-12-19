@@ -5,6 +5,11 @@
 // before `bun build --compile`, or Bun fails with
 // `Could not resolve: @earendil-works/pi-durable`.
 //
+// The full-distribution build (build:full) additionally bundles the TUI, so
+// apps/fleet-tui is part of the bundled set too (real-world finding: a clean
+// build failed with `Could not resolve: @earendil-works/pi-tui` until
+// apps/fleet-tui was provisioned — #175 hardening).
+//
 // This helper probes each app dir the backend bundles for the packages Bun must
 // resolve and installs missing/incomplete dependency trees with Bun, failing with
 // a clear, actionable message when that is impossible (offline machine, no bun).
@@ -19,6 +24,7 @@ export function bundledAppDirs() {
   return [
     "apps/fleet-backend",
     "apps/fleet-sdk",
+    "apps/fleet-tui",
   ];
 }
 
@@ -27,6 +33,7 @@ export function requiredPackages(appDir) {
   const byDir = {
     "apps/fleet-backend": ["express/package.json", "ws/package.json"],
     "apps/fleet-sdk": ["@earendil-works/pi-durable/package.json"],
+    "apps/fleet-tui": ["@earendil-works/pi-tui/package.json", "marked/package.json"],
   };
   return byDir[appDir] ?? [];
 }
@@ -66,7 +73,8 @@ export async function ensureBundledDeps(repoRoot, options = {}) {
     if (!result || result.status !== 0) {
       throw new Error(
         `'bun install' failed in ${appDir} (exit status ${result?.status ?? "unknown"}).\n` +
-          "The build needs every app in this monorepo (fleet-backend and fleet-sdk) to have its " +
+          "The build needs every bundled app in this monorepo (fleet-backend, fleet-sdk and " +
+          "fleet-tui) to have its " +
           "dependencies installed at least once — see apps/fleet-backend/README.md. " +
           "If this machine is offline, run 'bun install' (or 'npm ci') in each app on a networked " +
           "machine and copy the node_modules over, or use checkout mode (./fleet) instead.",
