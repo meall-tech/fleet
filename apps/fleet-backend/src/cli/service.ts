@@ -154,7 +154,12 @@ function systemctl(...args: string[]) {
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
-export function serviceCommands(spec = defaultSpec(), os = process.platform) {
+export function serviceCommands(
+  spec = defaultSpec(),
+  os = process.platform,
+  readUnit = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : undefined),
+) {
+  const readUnitTextForOs = () => readUnitText(os, readUnit);
   const writeUnit = () => {
     mkdirSync(dirname(os === "darwin" ? LAUNCHD_PLIST : UNIT_FILE), { recursive: true });
     mkdirSync(spec.fleetHome, { recursive: true });
@@ -167,7 +172,7 @@ export function serviceCommands(spec = defaultSpec(), os = process.platform) {
   };
   return {
     install: () => {
-      const existing = readUnitText(os);
+      const existing = readUnitTextForOs();
       const target = installedUiServiceTarget(existing);
       if (target && target !== spec.binaryPath) {
         console.error(
@@ -183,16 +188,24 @@ export function serviceCommands(spec = defaultSpec(), os = process.platform) {
           : `Installed user service. Start it with: fleet service start`,
       );
     },
-    update: () => {
-      const existing = readUnitText(os);
+    update: (options: { ifInstalled?: boolean } = {}) => {
+      const existing = readUnitTextForOs();
       const target = installedUiServiceTarget(existing);
       if (target && target !== spec.binaryPath) {
+        if (options.ifInstalled) {
+          console.log("Skipped Web UI refresh: no UI service for this binary is installed.");
+          return;
+        }
         console.error(
           `A Web UI service from another checkout/instance is installed (${target}); refusing to replace it.`,
         );
         process.exit(1);
       }
       if (!existing) {
+        if (options.ifInstalled) {
+          console.log("Skipped Web UI refresh: no UI service for this binary is installed.");
+          return;
+        }
         console.error("No UI service is installed. Run: fleet service install");
         process.exit(1);
       }
@@ -237,6 +250,16 @@ export function serviceCommands(spec = defaultSpec(), os = process.platform) {
       } else systemctl("status", UNIT_NAME);
     },
     uninstall: () => {
+      // Mirror the launcher's guard: never remove a service that belongs to
+      // another checkout/instance — the user must uninstall it from there.
+      const target = installedUiServiceTarget(readUnitTextForOs());
+      if (target && target !== spec.binaryPath) {
+        console.error(
+          `A Web UI service from another checkout/instance is installed (${target}); refusing to remove it.\n` +
+            "Uninstall it first: its own checkout's `./fleet service uninstall` (or remove the unit manually).",
+        );
+        process.exit(1);
+      }
       if (os === "darwin") {
         spawnSync("launchctl", ["bootout", `gui/${userInfo().uid}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
         if (existsSync(LAUNCHD_PLIST)) unlinkSync(LAUNCHD_PLIST);

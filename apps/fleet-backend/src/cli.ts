@@ -35,6 +35,27 @@ function fleetHome() {
   return process.env.FLEET_HOME ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "meall-fleet");
 }
 
+/**
+ * Default the hub to the same host/port the launcher uses (127.0.0.1:14781),
+ * so `fleet ui` and `fleet status` agree when no env is set. Checkout mode is
+ * unaffected: ./fleet exports these explicitly.
+ */
+export function applyHubEnvDefaults(env: Record<string, string | undefined>): void {
+  env.FLEET_HUB_PORT ??= "14781";
+  env.FLEET_HUB_HOST ??= "127.0.0.1";
+}
+
+/**
+ * Rewrite process.argv so the TUI's own parseArgs(process.argv.slice(2)) sees
+ * only the arguments after the `tui` subcommand word.
+ */
+export function prepareTuiProcessArgv(
+  processArgv: string[],
+  restArgs: readonly string[],
+): void {
+  processArgv.splice(2, Math.max(processArgv.length - 2, 0), ...restArgs);
+}
+
 
 export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
   const [command, ...rest] = argv;
@@ -55,10 +76,14 @@ export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
       // The hub resolves fleet-network.yaml and management paths from the
       // invocation directory (import.meta.url is unusable inside the binary).
       process.env.FLEET_HUB_APP_DIR ??= process.env.FLEET_INVOKE_DIR ?? process.cwd();
+      applyHubEnvDefaults(process.env);
       void import("#fleet-bundled/hub");
       return;
     }
     case "tui": {
+      // The TUI parses process.argv.slice(2) itself; drop the leading
+      // subcommand word so `fleet tui mac-mini` reaches it as ["mac-mini"].
+      prepareTuiProcessArgv(process.argv, rest);
       void import("#fleet-bundled/tui");
       return;
     }
@@ -71,6 +96,18 @@ export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
       if (!fn) {
         process.stderr.write("Usage: fleet service install|update|start|stop|restart|status|uninstall\n");
         process.exit(2);
+      }
+      if (action === "update") {
+        // Mirror ./fleet service update [--if-installed]: skip quietly when no
+        // service for this binary is installed.
+        const flags = rest.slice(1);
+        const ifInstalled = flags.includes("--if-installed");
+        if (flags.some((f) => f !== "--if-installed")) {
+          process.stderr.write("Usage: fleet service update [--if-installed]\n");
+          process.exit(2);
+        }
+        (commands.update as (options?: { ifInstalled?: boolean }) => void)({ ifInstalled });
+        return;
       }
       fn();
       return;
