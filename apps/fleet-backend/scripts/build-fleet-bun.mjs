@@ -1,0 +1,67 @@
+// #175 (full distribution): build the single self-contained fleet executable —
+// backend + Web UI hub (frontend dist embedded with --asset) + TUI + launcher-
+// level CLI subcommands (install/uninstall/service/status) — with
+// `bun build --compile`, entry apps/fleet-backend/src/bin.ts.
+//
+// Output: dist/fleet[-<target-suffix>]; targets like build-backend-bun.mjs
+// (bun-linux-x64 default). ./fleet and checkout mode are untouched.
+//
+// Unlike the backend-only PoC binary, this build also needs the fleet-web
+// frontend built once (vite). The FE toolchain runs on node/npm at *build*
+// time; the artifact itself still needs no node/npm at runtime. Set
+// FLEET_BUN_SKIP_WEB_BUILD=1 to reuse an existing apps/fleet-web-fe/dist.
+import { execFileSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ensureBundledDeps } from "./ensure-deps.mjs";
+
+const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(backendDir, "..", "..");
+const distDir = resolve(repoRoot, "dist");
+const entry = join(backendDir, "src", "bin.ts");
+const webApp = resolve(repoRoot, "apps", "fleet-web");
+const feDist = join(webApp, "apps", "fleet-web-fe", "dist");
+
+const targets = process.argv.slice(2).length
+  ? process.argv.slice(2)
+  : ["bun-linux-x64"];
+
+const defaultName = { "bun-linux-x64": "fleet" };
+
+const run = (cmd, args, opts = {}) =>
+  execFileSync(cmd, args, { cwd: repoRoot, stdio: "inherit", ...opts });
+
+for (const appDir of await ensureBundledDeps(repoRoot)) {
+  console.log(`[build-fleet-bun] installed dependencies for ${appDir} (bun install)`);
+}
+
+// Fleet-web deps: vite/vue/tsc live in apps/fleet-web/node_modules (workspace root).
+if (!existsSync(join(webApp, "node_modules", ".package-lock.json"))) {
+  console.log("[build-fleet-bun] installing fleet-web dependencies (npm ci)");
+  run("npm", ["--prefix", webApp, "ci", "--no-audit", "--no-fund", "--loglevel=error"]);
+}
+
+// Frontend dist, built once and embedded into the binary as static assets.
+if (process.env.FLEET_BUN_SKIP_WEB_BUILD !== "1" || !existsSync(join(feDist, "index.html"))) {
+  console.log("[build-fleet-bun] building fleet-web-fe (vite)");
+  run("npm", ["--prefix", webApp, "run", "-s", "build:fe"]);
+}
+if (!existsSync(join(feDist, "index.html"))) {
+  console.error(`[build-fleet-bun] frontend dist not found at ${feDist}`);
+  process.exit(1);
+}
+
+await mkdir(distDir, { recursive: true });
+for (const target of targets) {
+  const outfile = join(distDir, defaultName[target] ?? `fleet-${target.replace(/^bun-/, "")}`);
+  console.log(`[build-fleet-bun] building ${target} -> ${outfile}`);
+  execFileSync(
+    "bun",
+    ["build", "--compile", `--target=${target}`, `--asset=${feDist}`, entry, `--outfile=${outfile}`],
+    { cwd: backendDir, stdio: "inherit" },
+  );
+  const info = statSync(outfile);
+  console.log(`[build-fleet-bun] ${outfile} (${(info.size / 1024 / 1024).toFixed(1)} MiB)`);
+}

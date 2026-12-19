@@ -22,7 +22,8 @@
     "pack:validate": "tsx scripts/validate-pack.ts",
     "pack:validator": "tsx scripts/build-pack-validator.ts",
     "pack:bundle": "tsx scripts/build-pack-bundle.ts",
-    "pack:bundle-install": "tsx scripts/bundle-install.ts"
+    "pack:bundle-install": "tsx scripts/bundle-install.ts",
+    "build:full": "bun scripts/build-fleet-bun.mjs"
   },
   "dependencies": {
     "@earendil-works/chord": "1.9.1",

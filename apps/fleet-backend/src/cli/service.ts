@@ -1,0 +1,252 @@
+// `service` subcommands for the #175 single binary: install/update/start/stop/
+// restart/status/uninstall of the local Web UI hub service, with unit/plist
+// semantics matching the ./fleet launcher (meall-fleet-ui.service on Linux
+// systemd, meall-fleet-ui LaunchAgent on macOS launchd) except that
+// ExecStart/ProgramArguments run this binary's `ui` subcommand instead of
+// `./fleet ui` (no node, no checkout needed at runtime).
+//
+// The launcher's refuse-to-replace guard is preserved: if an installed service
+// points at some other program (another checkout), installation is refused.
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { homedir, userInfo } from "node:os";
+
+export const UNIT_DIR = join(
+  process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"),
+  "systemd",
+  "user",
+);
+export const UNIT_NAME = "meall-fleet-ui.service";
+export const UNIT_FILE = join(UNIT_DIR, UNIT_NAME);
+export const LAUNCHD_DIR = join(homedir(), "Library", "LaunchAgents");
+export const LAUNCHD_LABEL = "meall-fleet-ui";
+export const LAUNCHD_PLIST = join(LAUNCHD_DIR, `${LAUNCHD_LABEL}.plist`);
+
+export interface UiServiceSpec {
+  /** Absolute path of the compiled binary. */
+  binaryPath: string;
+  fleetHome: string;
+  hubHost: string;
+  hubPort: number | string;
+  /** WorkingDirectory for the unit; where fleet-network.yaml is expected. */
+  workDir: string;
+  logFile: string;
+}
+
+export function defaultSpec(): UiServiceSpec {
+  // In a compiled Bun binary argv[1] is a virtual "/$bunfs" path;
+  // process.execPath is the real executable on disk.
+  const binaryPath = resolve(process.execPath);
+  const invokeDir = process.env.FLEET_INVOKE_DIR ?? process.cwd();
+  return {
+    binaryPath,
+    fleetHome:
+      process.env.FLEET_HOME ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "meall-fleet"),
+    hubHost: process.env.FLEET_HUB_HOST ?? "127.0.0.1",
+    hubPort: process.env.FLEET_HUB_PORT ?? 14781,
+    workDir: serviceWorkDir(invokeDir),
+    logFile: join(
+      process.env.FLEET_HOME ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "meall-fleet"),
+      "ui.log",
+    ),
+  };
+}
+
+/** Working directory of the installed service: the nearest fleet-network.yaml dir, else $HOME. */
+export function serviceWorkDir(invokeDir: string, exists: (p: string) => boolean = existsSync, home = homedir()): string {
+  if (process.env.FLEET_NETWORK_FILE) return dirname(process.env.FLEET_NETWORK_FILE);
+  let dir = resolve(invokeDir);
+  while (true) {
+    if (exists(join(dir, "fleet-network.yaml"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return home;
+    dir = parent;
+  }
+}
+
+export function systemdUnitText(spec: UiServiceSpec): string {
+  return [
+    "[Unit]",
+    "Description=MeAll Fleet local UI hub",
+    "After=network.target",
+    "",
+    "[Service]",
+    "Type=simple",
+    `WorkingDirectory=${spec.workDir}`,
+    `Environment=FLEET_HOME=${spec.fleetHome}`,
+    `Environment=FLEET_HUB_APP_DIR=${spec.workDir}`,
+    `Environment=FLEET_HUB_HOST=${spec.hubHost}`,
+    `Environment=FLEET_HUB_PORT=${spec.hubPort}`,
+    `ExecStart=${spec.binaryPath} ui`,
+    "Restart=on-failure",
+    "RestartSec=3",
+    "",
+    "[Install]",
+    "WantedBy=default.target",
+    "",
+  ].join("\n");
+}
+
+const xmlEscape = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export function launchdPlistText(spec: UiServiceSpec): string {
+  const e = xmlEscape;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${e(LAUNCHD_LABEL)}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${e(spec.binaryPath)}</string>
+    <string>ui</string>
+  </array>
+  <key>WorkingDirectory</key><string>${e(spec.workDir)}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>${e(homedir())}</string>
+    <key>FLEET_HOME</key><string>${e(spec.fleetHome)}</string>
+    <key>FLEET_HUB_APP_DIR</key><string>${e(spec.workDir)}</string>
+    <key>FLEET_HUB_HOST</key><string>${e(spec.hubHost)}</string>
+    <key>FLEET_HUB_PORT</key><string>${e(String(spec.hubPort))}</string>
+  </dict>
+  <key>RunAtLoad</key><false/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>StandardOutPath</key><string>${e(spec.logFile)}</string>
+  <key>StandardErrorPath</key><string>${e(spec.logFile)}</string>
+</dict>
+</plist>
+`;
+}
+
+/**
+ * The program an installed unit/plist currently points at (first argument of
+ * ExecStart / ProgramArguments), or undefined when nothing is installed or the
+ * file is unparseable.
+ */
+export function installedUiServiceTarget(
+  text: string | undefined,
+): string | undefined {
+  if (!text) return undefined;
+  const execStart = text.match(/^ExecStart=(.+)$/m)?.[1];
+  if (execStart) return execStart.trim().split(/\s+/)[0];
+  const program = text.match(/<key>ProgramArguments<\/key>[\s\S]*?<array>([\s\S]*?)<\/array>/)?.[1];
+  const first = program?.match(/<string>([^<]*)<\/string>/)?.[1];
+  return first;
+}
+
+export function readUnitText(
+  os = process.platform,
+  read = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : undefined),
+): string | undefined {
+  return os === "darwin" ? read(LAUNCHD_PLIST) : read(UNIT_FILE);
+}
+
+export function uiServiceInstalled(os = process.platform): boolean {
+  return os === "darwin" ? existsSync(LAUNCHD_PLIST) : existsSync(UNIT_FILE);
+}
+
+function systemctl(...args: string[]) {
+  const r = spawnSync("systemctl", ["--user", ...args], { stdio: "inherit" });
+  if (r.status !== 0) process.exit(r.status ?? 1);
+}
+
+export function serviceCommands(spec = defaultSpec(), os = process.platform) {
+  const writeUnit = () => {
+    mkdirSync(dirname(os === "darwin" ? LAUNCHD_PLIST : UNIT_FILE), { recursive: true });
+    mkdirSync(spec.fleetHome, { recursive: true });
+    if (os === "darwin") writeFileSync(LAUNCHD_PLIST, launchdPlistText(spec));
+    else {
+      writeFileSync(UNIT_FILE, systemdUnitText(spec));
+      systemctl("daemon-reload");
+      systemctl("enable", UNIT_NAME);
+    }
+  };
+  return {
+    install: () => {
+      const existing = readUnitText(os);
+      const target = installedUiServiceTarget(existing);
+      if (target && target !== spec.binaryPath) {
+        console.error(
+          `A Web UI service from another checkout/instance is installed (${target}); refusing to replace it.\n` +
+            "Uninstall it first: its own checkout's `./fleet service uninstall` (or remove the unit manually).",
+        );
+        process.exit(1);
+      }
+      writeUnit();
+      console.log(
+        os === "darwin"
+          ? `Installed LaunchAgent at ${LAUNCHD_PLIST}. Start it with: fleet service start`
+          : `Installed user service. Start it with: fleet service start`,
+      );
+    },
+    update: () => {
+      const existing = readUnitText(os);
+      const target = installedUiServiceTarget(existing);
+      if (target && target !== spec.binaryPath) {
+        console.error(
+          `A Web UI service from another checkout/instance is installed (${target}); refusing to replace it.`,
+        );
+        process.exit(1);
+      }
+      if (!existing) {
+        console.error("No UI service is installed. Run: fleet service install");
+        process.exit(1);
+      }
+      // Binary mode: there is no web build to rebuild — rewriting the unit is
+      // how the service picks up a moved/replaced binary.
+      writeUnit();
+      console.log(`Refreshed service definition to ${spec.binaryPath}. Restart to apply: fleet service restart`);
+    },
+    start: () => {
+      if (os === "darwin") {
+        const uid = userInfo().uid;
+        const r = spawnSync("launchctl", ["print", `gui/${uid}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
+        if (r.status !== 0)
+          spawnSync("launchctl", ["bootstrap", `gui/${uid}`, LAUNCHD_PLIST], { stdio: "inherit" });
+        const k = spawnSync("launchctl", ["kickstart", `gui/${uid}/${LAUNCHD_LABEL}`], { stdio: "inherit" });
+        if (k.status !== 0) process.exit(k.status ?? 1);
+      } else systemctl("start", UNIT_NAME);
+    },
+    stop: () => {
+      if (os === "darwin") {
+        spawnSync("launchctl", ["bootout", `gui/${userInfo().uid}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
+      } else systemctl("stop", UNIT_NAME);
+    },
+    restart: () => {
+      if (os === "darwin") {
+        spawnSync("launchctl", ["bootout", `gui/${userInfo().uid}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
+        serviceCommands(spec, os).start();
+      } else {
+        systemctl("restart", UNIT_NAME);
+      }
+    },
+    status: () => {
+      if (os === "darwin") {
+        const uid = userInfo().uid;
+        const r = spawnSync("launchctl", ["print", `gui/${uid}/${LAUNCHD_LABEL}`], { encoding: "utf8" });
+        if (r.status !== 0) {
+          console.error("meall-fleet-ui is not loaded (no plist installed? run: fleet service install)");
+          process.exit(1);
+        }
+        const state = r.stdout?.match(/state = (\S+)/)?.[1];
+        console.log(state ?? "unknown");
+      } else systemctl("status", UNIT_NAME);
+    },
+    uninstall: () => {
+      if (os === "darwin") {
+        spawnSync("launchctl", ["bootout", `gui/${userInfo().uid}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
+        if (existsSync(LAUNCHD_PLIST)) unlinkSync(LAUNCHD_PLIST);
+      } else {
+        systemctl("disable", "--now", UNIT_NAME);
+        if (existsSync(UNIT_FILE)) unlinkSync(UNIT_FILE);
+        systemctl("daemon-reload");
+      }
+      console.log(`Removed service unit; Fleet data in ${spec.fleetHome} was kept.`);
+    },
+  };
+}
+

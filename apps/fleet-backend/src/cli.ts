@@ -1,0 +1,133 @@
+// Multi-call entry for the #175 single binary. Subcommands mirror the ./fleet
+// launcher so a user without the checkout can do the equivalent of
+// install/uninstall/service/status/ui/tui; checkout mode and ./fleet stay
+// unchanged. `serve` (the default, for compatibility with the PoC binary)
+// runs the fleet-backend server.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
+import { readSync } from "node:fs";
+import { serviceCommands } from "./cli/service.js";
+import { statusCommand } from "./cli/status.js";
+
+const usage = `Usage: fleet COMMAND
+  serve              Run the fleet-backend server (default, same as the PoC binary)
+  ui                 Run the local Web UI hub (frontend embedded in the binary)
+  tui [device...]    Run the TUI
+  status [--json]    Show configured devices via the local Web UI hub
+  service install|update|start|stop|restart|status|uninstall  Manage the local Web UI service
+  install            Install the local Web UI service (Linux systemd / macOS launchd) and start it
+  uninstall [--purge]  Remove the service; keep data unless --purge (type PURGE to confirm)
+  help               Show this help
+
+Single-binary notes:
+- Data lives in FLEET_HOME (default ~/.local/share/meall-fleet); no node/npm and
+  no source checkout are needed at runtime. ./fleet checkout mode is unchanged.
+- The Web UI hub serves the frontend embedded in the binary; FLEET_HUB_HOST and
+  FLEET_HUB_PORT behave exactly as in checkout mode (default 127.0.0.1:14781).
+- A fleet-network.yaml found in the invocation directory (or its parents, or
+  FLEET_NETWORK_FILE) configures the hub's device list, as in checkout mode.
+- The installed service points at this binary's own path (refuses to replace a
+  service installed from another checkout), like ./fleet service install.
+`;
+
+function fleetHome() {
+  return process.env.FLEET_HOME ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "meall-fleet");
+}
+
+
+export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
+  const [command, ...rest] = argv;
+  switch (command ?? "serve") {
+    case "help":
+    case "--help":
+    case "-h":
+      process.stdout.write(usage);
+      return;
+    case "serve":
+    case "backend": {
+      // The backend reads its own argv (flags like --port); the leading
+      // subcommand word is ignored by its indexOf-based flag parsing.
+      void import("./main.js");
+      return;
+    }
+    case "ui": {
+      // The hub resolves fleet-network.yaml and management paths from the
+      // invocation directory (import.meta.url is unusable inside the binary).
+      process.env.FLEET_HUB_APP_DIR ??= process.env.FLEET_INVOKE_DIR ?? process.cwd();
+      void import("#fleet-bundled/hub");
+      return;
+    }
+    case "tui": {
+      void import("#fleet-bundled/tui");
+      return;
+    }
+    case "status":
+      return statusCommand(rest);
+    case "service": {
+      const commands = serviceCommands();
+      const action = rest[0];
+      const fn = commands[action as keyof typeof commands];
+      if (!fn) {
+        process.stderr.write("Usage: fleet service install|update|start|stop|restart|status|uninstall\n");
+        process.exit(2);
+      }
+      fn();
+      return;
+    }
+    case "install": {
+      if (process.platform !== "linux" && process.platform !== "darwin") {
+        console.error(`A full Fleet install supports Linux with systemd and macOS; ${process.platform} is not supported.`);
+        process.exit(1);
+      }
+      mkdirSync(join(fleetHome(), "start"), { recursive: true });
+      serviceCommands().install();
+      serviceCommands().start();
+      const host = process.env.FLEET_HUB_HOST ?? "127.0.0.1";
+      const port = process.env.FLEET_HUB_PORT ?? "14781";
+      console.log(`MeAll Fleet installed. UI: http://${host}:${port}/`);
+      console.log(
+        "Binary-mode install runs the Web UI hub; connect devices in the hub UI (attach/attach-docker) or with a source checkout's `./fleet device ...`.",
+      );
+      return;
+    }
+    case "uninstall": {
+      let purge = false;
+      for (const arg of rest) {
+        if (arg === "--purge") purge = true;
+        else {
+          process.stderr.write("Usage: fleet uninstall [--purge]\n");
+          process.exit(2);
+        }
+      }
+      if (purge) {
+        process.stdout.write("This permanently removes Fleet data (FLEET_HOME). Type PURGE to continue: ");
+        const buffer = Buffer.alloc(64);
+        const n = readSync(0, buffer, 0, 64, null);
+        if (buffer.subarray(0, n).toString("utf8").trim() !== "PURGE") {
+          console.error("Cancelled.");
+          process.exit(1);
+        }
+      }
+      serviceCommands().uninstall();
+      if (purge) {
+        rm_(fleetHome());
+        console.log("Local Fleet data purged.");
+      }
+      return;
+    }
+    default:
+      process.stderr.write(usage);
+      process.exit(2);
+  }
+}
+
+const rm_ = (p: string) => import("node:fs").then((fs) => fs.rmSync(p, { recursive: true, force: true }));
+
+// Only the compiled entry runs the CLI; tests import runCli().
+if (process.argv[1]?.endsWith("bin.ts") || process.argv[1]?.endsWith("bin.js")) {
+  void Promise.resolve(runCli()).catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

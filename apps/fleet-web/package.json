@@ -12,7 +12,8 @@
     "lint": "oxlint apps tests",
     "fmt": "oxfmt apps tests",
     "test": "tsx --test --test-timeout=300000 --test-force-exit tests/*.test.ts",
-    "test:network-ui": "node tests/network-ui.mjs"
+    "test:network-ui": "node tests/network-ui.mjs",
+    "build:fe": "vite build --config apps/fleet-web-fe/vite.config.ts"
   },
   "dependencies": {
     "@lucide/vue": "1.78.0",
