@@ -108,3 +108,5 @@ A package version is not a task migration. Follow [the pack lifecycle](packs.md)
 Deactivation stops new work separately from preserving definitions and resources required by existing durable work. A draining pack is not equivalent to a fully unloaded pack. Unsafe uninstall and required-dependency removal are refused.
 
 See [Pack development](pack-development.md) for the public SDK, [Browser capability](browser-pack.md) for a complete tool-based example, and [Files and media](artifacts.md) for publishing results back to remote clients.
+
+Failure is isolated per pack: a backend entry that throws during activation or recovery marks that pack inactive due to error (visible in the pack list) and leaves the other packs and sessions unaffected. Before proposing a bundled pack, include an activation-level test that imports the backend entry so a bad import cannot reach an operator's core.

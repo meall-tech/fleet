@@ -109,7 +109,7 @@ Commands are case-sensitive. Unknown slash-prefixed text goes to the agent as or
 | `/jobs [run <id> [name=value ...]]` | List the device's job catalog or start a job |
 | `/proactive [enable|disable|status]` | Inspect/control the active Proactive pack's watcher |
 
-`/packs` activates installed core packs device-wide and optional agent packs only for the selected agent. The TUI does not install ZIPs. Both `/packs` and `/extend` show grouped membership. An agent pack switch changes every member; an individual switch changes only that extension. All enabled is active, some enabled is partial, and none enabled is inactive. Core capabilities have no optional switches. See [Extensions](extensions.md) and [pack trust](packs.md#security-trust-and-limitations).
+`/packs` activates installed core packs device-wide and optional agent packs only for the selected agent. The TUI does not install ZIPs. Both `/packs` and `/extend` show grouped membership. An agent pack switch changes every member; an individual switch changes only that extension. All enabled is active, some enabled is partial, and none enabled is inactive. A pack that failed to activate or recover is listed as inactive due to error with its recorded reason. Core capabilities have no optional switches. See [Extensions](extensions.md) and [pack trust](packs.md#security-trust-and-limitations).
 
 Core jobs need no pack activation. Inspect the catalog before choosing a job:
 

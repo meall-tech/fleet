@@ -135,7 +135,7 @@ Core streams send `hello`, initial state and then updates. They send `: ping` co
 
 Event IDs are per-connection counters, **not durable cursors**. Reconnect gets a fresh snapshot; missed deltas are not replayed. A viewer buffered beyond 2,000,000 bytes is closed. Device tree/activity updates are coalesced, so they are not an audit log of every transition.
 
-For JS transcript rendering, feed agent frames into SDK `AgentModel`; don't treat every delta as a complete message. Use stored entries or transcript queries for persisted history. Optional pack streams can use different framing; see their reference.
+For JS transcript rendering, feed agent frames into SDK `AgentModel`; don't treat every delta as a complete message. Use stored entries or transcript queries for persisted history; long history stays on the device and is retrievable through cursor paging on `GET /v1/sessions/:s/agents/:a/entries` (see [API routes](api-reference.md)). Optional pack streams can use different framing; see their reference.
 
 ## App State optimistic concurrency
 

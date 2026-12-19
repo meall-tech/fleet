@@ -91,6 +91,7 @@ Stop/uninstall/destroy are mutually exclusive. Purge requires uninstall/destroy.
 ./fleet core providers TARGET [--json]
 ./fleet core status TARGET
 ./fleet core pack install|list|activate|deactivate|uninstall TARGET [FILE|PACK_ID] [--json]
+./fleet core pack bundle-install TARGET [--bundle-dir DIR] [--refresh] [--json]
 ./fleet core pack requests TARGET [--json]
 ./fleet core pack review TARGET REQUEST_ID [--json]
 ./fleet core pack approve TARGET REQUEST_ID --sha256 HASH [--note NOTE] [--json]
@@ -102,6 +103,8 @@ Stop/uninstall/destroy are mutually exclusive. Purge requires uninstall/destroy.
 Login saves credentials **on the core**, changes `FLEET_PROVIDER`, and restarts it. `codex` aliases `openai-codex`. Provider status lists supported login methods and locally saved credentials; it does not validate them with the provider. See [multi-provider setup](configuration.md#authenticate-providers) and [packs](packs.md).
 
 `requests` lists the core's durable pack review requests. `review` shows the complete archive hash, version, target agent, declared access, and validation results. Approval requires that exact SHA-256, not just a pack name or mutable filesystem path. The Web UI and TUI operate on the same requests. See [Agent-authored packs](agent-authored-packs.md).
+
+`bundle-install` installs every archive shipped in the core pack bundle, inactive. It never replaces an already-installed archive with different bytes; add `--refresh` to replace installed bundle-pack archives with the bundled bytes after a drain-then-validate-then-swap upgrade (see [packs](packs.md#upgrading-an-installed-pack)). `--bundle-dir` points at an alternative bundle directory; `--json` prints the machine-readable result.
 
 ## Network transfer
 
