@@ -34,6 +34,12 @@ Standalone hub options `--host` and `--port` override `FLEET_HUB_HOST` and `FLEE
 
 Device and agent streams update the view while it is open. An unavailable device can retain its last-known tree; that is not proof that work is still running or stopped.
 
+## Long conversation history
+
+The initial agent snapshot is bounded (512 KB entry budget), so a long conversation arrives truncated and the transcript shows the newest entries. Scroll to the top of the transcript to page in older entries: Fleet requests the next page from the device (`GET /v1/sessions/:s/agents/:a/entries`, cursor-paged) and prepends it above the current view, keeping the scrolled content in place.
+
+Paging stops when the beginning of the conversation is reached, deduplicates entries already rendered, and restores the same scroll position after each page. If a page fetch fails, the pager stays at the top and remains retryable — scroll or click again to refetch. The full history always stays on the device; the UI only pages it in on demand.
+
 ## Archive agents
 
 Agent rows in the tree and the AgentView header offer **Archive agent** with a confirm dialog: it stops the agent's work (including owned subagents) and hides it from the tree, without deleting anything. An **Archived** toggle in the sidebar shows an archived-only view where agents can be unarchived; history, receipts and artifacts return unchanged. Session rows show how many agents are archived.

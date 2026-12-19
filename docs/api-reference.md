@@ -90,7 +90,7 @@ When the session's or agent's abort fires — foreground abort, archive or a cor
 | `POST C/archive` | — | `{archived:<agent id>}`; abort-then-archive |
 | `POST C/unarchive` | — | `{unarchived:<agent id>}` |
 | `GET C/events` | `docs=demo.job-runs,demo.workspace` optional | Agent SSE |
-| `GET C/entries` | `scope=all|active`; all-entry `cursor`, `limit` default 500, clamped 1–2000 | `{items,next?}`; active returns unpaged `{items}` |
+| `GET C/entries` | `scope=all|active`; all-entry `cursor` (base64url `{after,order}`), `limit` default 500, clamped 1–2000 | `{items,next?}`; active returns unpaged `{items}` |
 | `GET C/transcript` | `format=json|markdown`, default json | `{format:"json",items}` / `{format:"markdown",text}` |
 | `POST C/messages` | `{content,requestId,whenBusy?,waitMs?}` | **202** queued/pending or **200** done/unanswered |
 | `POST C/continue` | `{requestId}`; idle conversation only, no message content | **202** `SendResult`; resumes on the existing context |
@@ -108,6 +108,10 @@ When the session's or agent's abort fires — foreground abort, archive or a cor
 | `POST C/state` | `{operation,path,value?,expectedRevision?}` | `{ok:true,value,revision}` |
 
 `AgentSummary` fields: `{id,name,named,kind,busy,background,parentId?,forkedAt?,ownerAgentId?,ownerTaskId?,archived?,hiddenByCascade?}`. `kind` is `root|fork|subagent`; `background` is a count. `AgentDetail` adds `{sessionId,config,tools,extensions}`. Each tool has `{name,description,replay,parameters,writes,offered}`; replay is `safe|unsafe`.
+
+`GET C/entries` with `scope=all` is cursor-paged: with `next` set in the response, request the next older page with `cursor=next&limit=...`.
+
+The Web UI uses this to load older transcript pages while the reader scrolls up.
 
 **Agent archiving.** `POST C/archive` stops the agent's foreground and background work, including every task-owned subagent it owns (abort-then-archive, matching whole-session archiving), then hides it from the default agent lists, the Web network tree and the TUI pickers. Nothing is deleted: history, receipts, tool results and the session database stay untouched, and archived agents remain resolvable read-only by id, `main` or operator-assigned name. `filter=archived` lists exactly the hidden agents (explicitly archived ones carry `archived:true`; agents hidden because an ancestor is archived carry `hiddenByCascade:true`). `POST C/unarchive` removes the hidden state; children hidden by cascade reappear with the parent. New work on a hidden agent (messages, forks, config, jobs, artifacts, state) is refused with the distinct `archived` fault (HTTP 409). Operator renames are preserved across archive/unarchive, and renaming an archived agent works. Whole-session archive (`DELETE /v1/sessions/:s`) remains the superset: it discards per-agent archive rows with the session. Pack spawn keys are unaffected: archived pack **sessions** are still refused on recreate.
 

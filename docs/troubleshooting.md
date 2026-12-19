@@ -98,6 +98,12 @@ A hub service owned by another checkout is not replaced by full install or remov
 - `core login` also changes the default provider and restarts. The lower-level `provider:login` only saves credentials; restart the core to refresh its model list.
 - Use the model list advertised by that core. Multiple authenticated providers can coexist; see [configuration](configuration.md#authenticate-providers).
 
+## A pack fails to activate or recover
+
+Activation and recovery failures are isolated per pack. A pack that fails to load is marked inactive due to error — the reason appears in `./fleet core pack list TARGET`, the Web UI pack list and the TUI `/packs` output — while other packs recover normally and unaffected sessions keep working. Sessions that need the failed pack's definitions are not resumed (fail closed); the device no longer shows a device-wide "Recovery paused" stall for an isolated pack failure. Only a required dependency failure (an activated core pack that requires the failed pack) holds device recovery until the dependency is fixed.
+
+To recover: re-run `./fleet core pack activate TARGET PACK_ID` and read the recorded reason from the pack list. Fixing the archive itself takes the reviewed-upgrade path ([packs](packs.md#upgrading-an-installed-pack)); installing a different archive over the failed pack without it is refused.
+
 ## Docker or desktop problems
 
 ### Build/daemon error

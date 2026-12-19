@@ -5,8 +5,8 @@ strict: true
 
 theme:
   variant: classic
-  logo: assets/meall-mark.svg
-  favicon: assets/meall-mark.svg
+  logo: assets/fleet-mark.svg
+  favicon: assets/fleet-mark.svg
   font:
     text: DM Sans
     code: IBM Plex Mono
@@ -22,9 +22,20 @@ theme:
     - search.suggest
     - content.code.copy
   palette:
+    - scheme: default
+      primary: green
+      accent: light green
+      media: "(prefers-color-scheme: light)"
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
     - scheme: slate
       primary: green
       accent: light green
+      media: "(prefers-color-scheme: dark)"
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
 
 extra_css:
   - stylesheets/fleet.css

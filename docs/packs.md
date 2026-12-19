@@ -47,6 +47,8 @@ The lifecycle distinguishes:
 
 Definitions must be loaded before a session resumes. A task cannot recover if its implementation has been removed just because an extension switch is off. Draining state persists across restart, and read/decision UI remains available while recovery needs it.
 
+Failure is isolated per pack. When a pack fails to load at activation or recovery, the failure is recorded and surfaces in the pack list ("inactive due to error", with the reason), while the other packs continue recovering and sessions keep working. Only an activated core pack whose saved definitions require the failing pack as a dependency holds device recovery — a required recovery pack must never resume sessions without its definitions. Re-activating the failed pack clears the recorded failure; fixing the archive requires the reviewed-upgrade path below.
+
 Explicit activation roots and dependencies are tracked separately. A dependency cannot be removed while another installed or active pack requires it. Changing package versions does not migrate task checkpoints automatically.
 
 Failed activation must not overwrite another owner's tools or leave half-published contributions. A module that throws before returning its runtime must still clean up resources it acquired itself. No lifecycle action can undo external effects already performed by a tool.
@@ -82,14 +84,14 @@ Explicit activation supplies compatible definitions before held work resumes. Do
 
 A plain `install` of a different archive over an installed pack is refused ("already installed with different or unknown archive bytes") so that no reviewed code is replaced behind an operator's back. Two explicit paths replace installed bytes:
 
-- **Reviewed upgrade** (any pack, including one with durable work or managed agents): build the new archive with the same stable pack ID and a greater semantic version, submit it through the proposal workflow, and approve the exact SHA-256. When the operator applies the approved proposal, Fleet drains live work first: new submissions stop, in-flight jobs get a bounded window to settle (10 minutes by default, overridable on the core via `FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS`), and the pack's data directory and managed identities are preserved. The candidate archive is fully validated — manifest, diagnostics and an activation-level import of the backend entry — *before* the old version is torn down. If the drain does not settle, the upgrade is refused with a conflict error and the pack is restored active with its work untouched; if validation or the swap fails, Fleet rolls back byte-identically to the previous archive. Either way a failed upgrade never leaves the device worse.
+- **Reviewed upgrade** (any pack, including one with durable work or managed agents): build the new archive with the same stable pack ID and a greater semantic version, submit it through the proposal workflow, and approve the exact SHA-256. Approval is not reused if the installed baseline changes before application: Fleet refuses the stale proposal and requires fresh review.
+
+  When the operator applies the approved proposal, Fleet drains live work first: new submissions stop, in-flight jobs get a bounded window to settle (10 minutes by default, overridable on the core via `FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS`), and the pack's data directory and managed identities are preserved. The candidate archive is fully validated — manifest, diagnostics and an activation-level import of the backend entry — *before* the old version is torn down.
+
+If the drain does not settle, the upgrade is refused with a conflict error and the pack is restored active with its work untouched; if validation or the swap fails, Fleet rolls back byte-identically to the previous archive. Either way a failed upgrade never leaves the device worse, and it never grants permission to delete user state. Keep durable job definition versions unchanged unless checkpoint migration is required.
 - **Bundle refresh** (bundled pack shipped with the core): `fleet core pack bundle-install TARGET --refresh` allows bundle provisioning to replace the installed archive with the bundled bytes (the API equivalent is `POST /v1/packs/install?refresh=1`). The same drain-then-validate-then-swap semantics apply; without `--refresh`, bundle provisioning stays non-replacing.
 
 Reload open Web UI pages after an upgrade, since browser custom-element definitions cannot be redefined in place.
-
-### Reviewed upgrades
-
-To update a compatible installed pack, build a new archive preserving its stable pack ID and job IDs, and increase its semantic pack version. Submit it through `request_pack_install` like any new pack; an operator must review and approve the exact archive SHA256. Approval is not reused if the installed baseline changes before application: Fleet refuses the stale proposal and requires fresh review. An upgrade does not kill pending live jobs or grant permission to delete user state. Keep durable job definition versions unchanged unless checkpoint migration is required.
 
 ## Manifest and declared capabilities
 
