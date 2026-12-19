@@ -1,5 +1,8 @@
 site_name: MeAll Fleet
 site_description: Operator, user, architecture, and pack-development documentation for MeAll Fleet.
+site_url: https://meall-tech.github.io/fleet/
+repo_url: https://github.com/meall-tech/fleet
+edit_uri: blob/main/docs/
 
 strict: true
 
