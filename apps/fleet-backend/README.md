@@ -6,6 +6,20 @@ Fleet's device server runs on each machine that hosts durable agents. It owns ha
 Fleet web / Fleet TUI / curl ──HTTP + SSE, Bearer──► Fleet backend ──► sessions/<id>/agent.sqlite (pi-durable)
 ```
 
+## Single-binary distribution (PoC, #175)
+
+A self-contained `fleet-backend` executable can be built with Bun (`bun build --compile`); it embeds all npm dependencies, so no Node/npm install is needed on the target machine. Pack backends are still loaded from disk at runtime (user-installed pack data lives under `$FLEET_HOME`, never inside the binary).
+
+```bash
+cd apps/fleet-backend
+npm run build:binary                 # dist/fleet-backend-bun (linux-x64)
+npm run build:binary bun-linux-arm64 bun-darwin-x64 bun-darwin-arm64   # cross-compile
+```
+
+`npm run build:binary` (scripts/build-backend-bun.mjs) accepts Bun compile targets; the default is the host target (`bun-linux-x64`). A GitHub workflow (backend-binary-bun.yml) builds the four targets and uploads the binaries as artifacts.
+
+**Coexistence with checkout mode:** the `./fleet` launcher and the checkout flow are unchanged and remain the primary development and distribution path. The binary reads the same `FLEET_HOME` configuration (`backend.env`, `FLEET_*` variables, CLI flags) as `npm start`, so a machine can run either — point them at the same `FLEET_HOME` only one at a time, as with any two backend processes. Pack compatibility checks and the device's pi-durable version report behave identically because the pi-durable manifest is bundled at build time (src/pi-durable-version.ts).
+
 ## Run locally
 
 Requires Node 22.19 or newer (`.nvmrc` pins 24).

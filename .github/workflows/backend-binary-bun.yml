@@ -1,0 +1,52 @@
+# Issue #175 (single-binary PoC): build the fleet-backend standalone executable with
+# `bun build --compile` and upload it as a workflow artifact. Additive to CI; the checkout
+# mode and the ./fleet launcher remain the primary distribution.
+name: Backend binary (Bun, PoC)
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/fleet-backend/**", ".github/workflows/backend-binary-bun.yml"]
+  pull_request:
+    paths: ["apps/fleet-backend/**", ".github/workflows/backend-binary-bun.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [bun-linux-x64, bun-linux-arm64, bun-darwin-x64, bun-darwin-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install backend dependencies
+        run: npm --prefix apps/fleet-backend ci
+
+      - name: Typecheck
+        run: npm --prefix apps/fleet-backend run check
+
+      - name: Build single binary
+        run: bun --cwd apps/fleet-backend scripts/build-backend-bun.mjs ${{ matrix.target }}
+
+      - name: Smoke test (linux-x64 only): boot and check /healthz
+        if: matrix.target == 'bun-linux-x64'
+        run: |
+          export FLEET_HOME="$PWD/.tmp-fleet-home"
+          export FLEET_START_DIRS="$PWD/.tmp-fleet-start"
+          export FLEET_TOKEN="$(node -e 'console.log(require("crypto").randomBytes(24).toString("hex"))')"
+          export FLEET_PROVIDER=faux FLEET_PORT=4781 FLEET_HOST=127.0.0.1
+          mkdir -p "$FLEET_HOME/start"
+          dist/fleet-backend-bun &
+          pid=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4781/healthz && break; sleep 1; done
+          kill $pid
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleet-backend-bun-${{ matrix.target }}
+          path: dist/fleet-backend-bun*
+          if-no-files-found: error

@@ -1,5 +1,5 @@
-import { createRequire } from "node:module";
 import { completedReplyId } from "./completed-reply.js";
+import { PI_DURABLE_VERSION } from "./pi-durable-version.js";
 import { SubagentTitle } from "../../fleet-sdk/src/node/agent-runtime.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { SharedState } from "./shared-state.js";
@@ -96,14 +96,9 @@ import { PackReviewReceipts, appendPackReview } from "./pack-review.js";
 
 
 /** The installed @earendil-works/pi-durable version, read from its package manifest (#123).
- * Was a hardcoded "1.6.0" that drifted from the actual dependency after upgrades. */
-export const DURABLE_VERSION = (() => {
-  try {
-    return (createRequire(import.meta.url)("@earendil-works/pi-durable/package.json") as { version: string }).version;
-  } catch {
-    return "unknown";
-  }
-})();
+ *  #175: resolved via the shared helper (bundled static JSON import) so the compiled single
+ *  binary does not depend on a node_modules tree on disk. */
+export const DURABLE_VERSION = PI_DURABLE_VERSION;
 
 /** Tools that create, update or delete: shell, files, App State, job runs, sessions and subagents. */
 export const WRITE_TOOLS = new Set([
