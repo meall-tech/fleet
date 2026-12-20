@@ -115,8 +115,9 @@ jobs:
           node-version: 26.13.1
       - run: |
           npm --prefix apps/fleet-web ci --no-audit --no-fund
-          # Web tests import backend sources (pi-durable version helper etc.).
+          # Web tests import backend and fleet-sdk sources.
           npm --prefix apps/fleet-backend ci
+          npm --prefix apps/fleet-sdk ci
       - name: Web test and build
         run: |
           npm --prefix apps/fleet-web test

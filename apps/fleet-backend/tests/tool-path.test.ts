@@ -65,7 +65,11 @@ test("pathResolvesNpm finds npm on the adopted path and not on a bare one (#175)
   mkdirSync(nvmBin, { recursive: true });
   writeFileSync(join(nvmBin, "npm"), "#!/bin/sh\n");
   assert.equal(pathResolvesNpm(nvmBin), true);
-  assert.equal(pathResolvesNpm("/usr/local/bin:/usr/bin:/bin"), false);
+  // Machine-independent "no npm" case: an empty directory on the PATH.
+  const emptyBin = join(home, "empty-bin");
+  mkdirSync(emptyBin, { recursive: true });
+  assert.equal(pathResolvesNpm(emptyBin), false);
+  assert.equal(pathResolvesNpm(`${emptyBin}:${nvmBin}`), true);
 });
 
 test("userShell prefers SHELL env, falls back by dotfile (#175)", () => {
