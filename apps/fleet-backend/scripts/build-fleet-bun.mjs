@@ -17,7 +17,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureBundledDeps } from "./ensure-deps.mjs";
-import { artifactName } from "./fleet-target-name.mjs";
+import { artifactName, bunTarget } from "./fleet-target-name.mjs";
 
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(backendDir, "..", "..");
@@ -113,7 +113,7 @@ for (const target of targets) {
   console.log(`[build-fleet-bun] building ${target} -> ${outfile}`);
   execFileSync(
     "bun",
-    ["build", "--compile", `--target=${target}`, `--asset=${feDist}`, `--asset=${bundleStage}`, entry, `--outfile=${outfile}`],
+    ["build", "--compile", `--target=${bunTarget(target)}`, `--asset=${feDist}`, `--asset=${bundleStage}`, entry, `--outfile=${outfile}`],
     { cwd: backendDir, stdio: "inherit" },
   );
   const info = statSync(outfile);

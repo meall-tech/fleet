@@ -26,7 +26,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 jobs:
-  test:
+  # One job per app so each maps to exactly one branch-protection required
+  # status check with the same name as its step below (GitHub enforces
+  # protection per JOB; the job names are listed in the header comment).
+  sdk:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     steps:
@@ -34,24 +37,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 26.13.1
-
-      - name: Install SDK, backend and pack dependencies
-        run: |
-          npm --prefix apps/fleet-sdk ci
-          npm --prefix apps/fleet-backend ci
-          # The backend tsconfig compiles pack sources; their dependencies must exist.
-          npm --prefix packs/proactive-ops ci --ignore-scripts
-          npm --prefix packs/browser ci --ignore-scripts
-          npm --prefix packs/kanban ci --ignore-scripts
-
+      - run: npm --prefix apps/fleet-sdk ci
       - name: SDK check and tests
         run: |
           npm --prefix apps/fleet-sdk run check
           npm --prefix apps/fleet-sdk test
 
+  kanban:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: npm --prefix packs/kanban ci --ignore-scripts
       - name: Kanban pack tests
         run: npm --prefix packs/kanban test
 
+  backend:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: |
+          npm --prefix apps/fleet-backend ci
+          # The backend tsconfig compiles pack sources; their dependencies must exist.
+          npm --prefix packs/proactive-ops ci --ignore-scripts
+          npm --prefix packs/browser ci --ignore-scripts
+          npm --prefix packs/kanban ci --ignore-scripts
       - name: Backend check and tests
         run: |
           npm --prefix apps/fleet-backend run check
@@ -59,15 +76,31 @@ jobs:
           npm --prefix apps/fleet-backend run pack:bundle
           npm --prefix apps/fleet-backend test
 
-      - name: TUI dependencies, check and tests
+  tui:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: npm --prefix apps/fleet-tui ci
+      - name: TUI check and tests
         run: |
-          npm --prefix apps/fleet-tui ci
           npm --prefix apps/fleet-tui run check
           npm --prefix apps/fleet-tui test
 
-      - name: Web dependencies, tests and build
+  web:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: npm --prefix apps/fleet-web ci
+      - name: Web test and build
         run: |
-          npm --prefix apps/fleet-web ci
           npm --prefix apps/fleet-web test
           npm --prefix apps/fleet-web run build
 

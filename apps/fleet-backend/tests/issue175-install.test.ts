@@ -291,12 +291,63 @@ test("build-fleet-bun names every artifact fleet-<os>-<arch> (#179)", async () =
   // the other targets, so the four release assets never collide.
   assert.ok(!/"bun-linux-x64": "fleet"/.test(script), "no bare `fleet` asset name");
   assert.match(script, /artifactName/, "naming goes through the artifactName helper");
-  const { artifactName } = await import("../scripts/fleet-target-name.mjs");
-  assert.equal(artifactName("bun-linux-x64"), "fleet-linux-x64");
-  assert.equal(artifactName("bun-linux-arm64"), "fleet-linux-arm64");
-  assert.equal(artifactName("bun-darwin-x64"), "fleet-darwin-x64");
-  assert.equal(artifactName("bun-darwin-arm64"), "fleet-darwin-arm64");
+  assert.match(script, /bunTarget/, "the bun build target is normalized by the helper, not passed through raw");
+  const { artifactName, bunTarget } = await import("../scripts/fleet-target-name.mjs");
+  // Both the bare id (release-assets.yml matrix / build:full argument) and the
+  // raw bun compile target spelling are accepted and map to the same asset.
+  for (const [input, asset] of [
+    ["linux-x64", "fleet-linux-x64"],
+    ["linux-arm64", "fleet-linux-arm64"],
+    ["darwin-x64", "fleet-darwin-x64"],
+    ["darwin-arm64", "fleet-darwin-arm64"],
+    ["bun-linux-x64", "fleet-linux-x64"],
+    ["bun-linux-arm64", "fleet-linux-arm64"],
+    ["bun-darwin-x64", "fleet-darwin-x64"],
+    ["bun-darwin-arm64", "fleet-darwin-arm64"],
+  ] as const) {
+    assert.equal(artifactName(input), asset, `artifactName(${input})`);
+    assert.equal(bunTarget(input), `bun-${asset.replace(/^fleet-/, "")}`, `bunTarget(${input})`);
+  }
   assert.throws(() => artifactName("bun-weird-target"), /unknown compile target/);
+  assert.throws(() => artifactName("linux-riscv64"), /unknown compile target/);
+});
+
+test("release-assets.yml matrix targets are accepted by artifactName (build:full arg must not throw)", async () => {
+  // Regression: the matrix previously used ids build-fleet-bun.mjs rejected,
+  // so every matrix job failed before producing a binary.
+  const yaml = await readFile(
+    new URL("../../../.github/workflows/release-assets.yml", import.meta.url),
+    "utf8",
+  );
+  const matrix = /target:\s*\[([^\]]+)\]/.exec(yaml);
+  assert.ok(matrix, "release-assets.yml has a build matrix");
+  const { artifactName } = await import("../scripts/fleet-target-name.mjs");
+  for (const raw of matrix![1].split(",")) {
+    const target = raw.trim().replace(/["']/g, "");
+    assert.doesNotThrow(() => artifactName(target), `matrix target ${target} must name a release asset`);
+  }
+});
+
+test("ci.yml job names match the documented branch-protection required checks", async () => {
+  const ci = await readFile(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const docs = await readFile(new URL("../../../docs/install-and-upgrade.md", import.meta.url), "utf8");
+  const expected = [
+    "SDK check and tests",
+    "Kanban pack tests",
+    "Backend check and tests",
+    "TUI check and tests",
+    "Web test and build",
+  ];
+  for (const name of expected) {
+    assert.ok(ci.includes(`- name: ${name}`), `ci.yml must have a job step named '${name}'`);
+    assert.ok(docs.includes(`CI / ${name}`), `docs must list the required check 'CI / ${name}'`);
+  }
+  assert.ok(ci.includes("Full binary smoke (build:full + boot, /healthz, embedded UI, TUI, --version)"));
+  assert.ok(docs.includes("CI / Full binary smoke (build:full + boot, /healthz, embedded UI, TUI, --version)"));
+  // Each split job (and the smoke job) skips heavy work on draft PRs.
+  const draftGuards = ci.match(/github\.event\.pull_request\.draft == false/g) ?? [];
+  assert.ok(draftGuards.length >= 6, `every CI job guards drafts (${draftGuards.length} guards found)`);
+  assert.match(ci, /ready_for_review/, "PR ready_for_review re-runs the guard set");
 });
 
 test("release workflow smoke uses a temporary FLEET_HOME and non-default ports", async () => {
