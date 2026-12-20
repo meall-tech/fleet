@@ -64,10 +64,12 @@ jobs:
         env:
           FLEET_HOME: ${{ runner.temp }}/fleet-home
           FLEET_PROVIDER: faux
-          FLEET_PORT: ${{ 18000 + github.run_id % 1000 }}
+          # Runners are ephemeral, so fixed high ports cannot collide across runs
+          # (GitHub Actions expressions have no modulo operator; see #175/#179).
+          FLEET_PORT: 4781
           FLEET_HOST: 127.0.0.1
           FLEET_HUB_HOST: 127.0.0.1
-          FLEET_HUB_PORT: ${{ 28000 + github.run_id % 1000 }}
+          FLEET_HUB_PORT: 14782
         run: |
           # config.ts refuses to boot without a >=32-char FLEET_TOKEN, so mint
           # one up front (same shape scripts/token.ts writes to backend.env;
