@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { embeddedBundle, extractEmbeddedBundle, type EmbeddedBundle } from "./embedded-bundle.js";
 import { coreServiceCommands, defaultCoreSpec, systemdUserAvailable } from "./core-service.js";
-import { serviceCommands } from "./service.js";
+import { defaultHubGuardDeps, serviceCommands } from "./service.js";
 import { ensureFleetToken, defaultFleetEnvFile } from "./token.js";
 
 export function fleetHomeDir(env = process.env, home = homedir()): string {
@@ -136,8 +136,8 @@ export async function runInstall(argv: string[] = process.argv.slice(2)): Promis
       );
       failed = true;
     } else {
-      serviceCommands().install();
-      serviceCommands().start();
+      await serviceCommands(undefined, undefined, undefined, defaultHubGuardDeps()).install();
+      await serviceCommands(undefined, undefined, undefined, defaultHubGuardDeps()).start();
       lines.push("Web UI: installed and started as a user service");
     }
   } else {

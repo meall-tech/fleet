@@ -6,7 +6,7 @@
 import { readSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { serviceCommands } from "./cli/service.js";
+import { defaultHubGuardDeps, serviceCommands } from "./cli/service.js";
 import { coreServiceCommands, defaultCoreSpec } from "./cli/core-service.js";
 import { runInstall } from "./cli/install.js";
 import { statusCommand } from "./cli/status.js";
@@ -65,7 +65,7 @@ export function prepareTuiProcessArgv(
 }
 
 
-export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
+export async function runCli(argv = process.argv.slice(2)): Promise<void> {
   const [command, ...rest] = argv;
   // #175 UX hardening: a bare `fleet` shows the help screen (like ./fleet with
   // no arguments) instead of silently starting a server that collides with the
@@ -124,7 +124,7 @@ export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
       // `fleet service <action>` targets the Web UI hub (back-compat);
       // `fleet service ui <action>` and `fleet service core <action>` are explicit.
       let args = rest;
-      let commands = serviceCommands() as unknown as Record<string, (options?: { ifInstalled?: boolean }) => void>;
+      let commands = serviceCommands(undefined, undefined, undefined, defaultHubGuardDeps()) as unknown as Record<string, (options?: { ifInstalled?: boolean }) => void>;
       if (args[0] === "ui" || args[0] === "core") {
         const component = args.shift();
         if (component === "core") commands = coreServiceCommands(defaultCoreSpec()) as unknown as typeof commands;
@@ -146,11 +146,10 @@ export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
           process.stderr.write("Usage: fleet service update [--if-installed]\n");
           process.exit(2);
         }
-        (commands.update as (options?: { ifInstalled?: boolean }) => void)({ ifInstalled });
-        return;
+        // #178: install/update are async (foreign-agent scan + port probe).
+        return await (commands.update as (options?: { ifInstalled?: boolean }) => Promise<void>)({ ifInstalled });
       }
-      fn();
-      return;
+      return await (fn as () => Promise<void>)();
     }
     case "install":
       // Full first-run experience (token, core service, pack bundle, Web UI
@@ -177,7 +176,7 @@ export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
       const coreResult = coreServiceCommands(defaultCoreSpec()).uninstall();
       if (!coreResult.ok) console.error(coreResult.message);
       else if (coreResult.note && coreResult.note !== "No core service installed.") console.log(coreResult.note);
-      serviceCommands().uninstall();
+      serviceCommands(undefined, undefined, undefined, defaultHubGuardDeps()).uninstall();
       if (purge) {
         rm_(fleetHome());
         console.log("Local Fleet data purged.");

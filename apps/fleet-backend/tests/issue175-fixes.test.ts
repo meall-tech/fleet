@@ -70,6 +70,25 @@ test("applyHubEnvDefaults preserves explicit FLEET_HUB_PORT/FLEET_HUB_HOST", () 
   assert.equal(env.FLEET_HUB_HOST, "0.0.0.0");
 });
 
+/** Like withExit for async guarded commands (#178 install/update are async). */
+async function withExitAsync(fn: () => Promise<void>): Promise<{ code: number }> {
+  const originalExit = process.exit;
+  let code = 0;
+  process.exit = ((c: number) => {
+    code = c ?? 0;
+    throw new Error(`exit:${code}`);
+  }) as typeof process.exit;
+  try {
+    await fn();
+    throw new Error("expected process.exit to be called");
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.startsWith("exit:")) throw error;
+  } finally {
+    process.exit = originalExit;
+  }
+  return { code };
+}
+
 function withExit(fn: () => void): { code: number } {
   const originalExit = process.exit;
   let code = 0;
@@ -90,7 +109,7 @@ function withExit(fn: () => void): { code: number } {
 
 test("binary uninstall refuses to remove a service from another checkout", () => {
   const foreign = systemdUnitText({ ...spec, binaryPath: "/home/user/other-checkout/fleet" });
-  const commands = serviceCommands(spec, "linux", (p) => (p === "/unit/fleet.service" ? foreign : undefined));
+  const commands = serviceCommands(spec, "linux", (p) => (p === "/unit/fleet.service" ? foreign : undefined), undefined);
   const { code } = withExit(() => commands.uninstall());
   assert.equal(code, 1);
 });
@@ -103,24 +122,24 @@ test("binary uninstall does not trip the guard for its own service", () => {
   assert.equal(installedUiServiceTarget(own), spec.binaryPath);
 });
 
-test("service update --if-installed skips quietly when nothing is installed", () => {
-  const commands = serviceCommands(spec, "linux", () => undefined);
+test("service update --if-installed skips quietly when nothing is installed", async () => {
+  const commands = serviceCommands(spec, "linux", () => undefined, undefined);
   let called = 0;
-  const result = commands.update({ ifInstalled: true });
+  const result = await commands.update({ ifInstalled: true });
   assert.equal(result, undefined);
   assert.equal(called, 0);
 });
 
-test("service update --if-installed skips quietly for another checkout's service", () => {
+test("service update --if-installed skips quietly for another checkout's service", async () => {
   const foreign = systemdUnitText({ ...spec, binaryPath: "/home/user/other-checkout/fleet" });
-  const commands = serviceCommands(spec, "linux", (p) => (p === "/unit/fleet.service" ? foreign : undefined));
-  assert.equal(commands.update({ ifInstalled: true }), undefined);
+  const commands = serviceCommands(spec, "linux", (p) => (p === "/unit/fleet.service" ? foreign : undefined), undefined);
+  assert.equal(await commands.update({ ifInstalled: true }), undefined);
   assert.match(installedUiServiceTarget(foreign)!, /other-checkout/);
 });
 
-test("service update without --if-installed refuses a foreign service", () => {
+test("service update without --if-installed refuses a foreign service", async () => {
   const foreign = systemdUnitText({ ...spec, binaryPath: "/home/user/other-checkout/fleet" });
-  const commands = serviceCommands(spec, "linux", (p) => (p === "/unit/fleet.service" ? foreign : undefined));
-  const { code } = withExit(() => commands.update());
+  const commands = serviceCommands(spec, "linux", (p) => (p === "/unit/fleet.service" ? foreign : undefined), undefined);
+  const { code } = await withExitAsync(() => commands.update());
   assert.equal(code, 1);
 });

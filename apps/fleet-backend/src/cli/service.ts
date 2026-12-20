@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { homedir, userInfo } from "node:os";
+import { findForeignFleetAgent, realScanDeps, type ForeignFleetAgent } from "./fleet-agent-scan.js";
 
 export const UNIT_DIR = join(
   process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"),
@@ -154,10 +155,45 @@ function systemctl(...args: string[]) {
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
+/** Injectables for the #178 foreign-fleet-agent scan and the hub-port backstop. */
+export interface HubGuardDeps {
+  list: (dir: string) => readonly string[];
+  read: (file: string) => string | undefined;
+  /** Resolve true when something already serves (host, port). */
+  portInUse: (host: string, port: number) => Promise<boolean> | boolean;
+}
+
+export function defaultHubGuardDeps(): HubGuardDeps {
+  return {
+    ...realScanDeps(),
+    portInUse: (host, port) => probePortInUse(host, port),
+  };
+}
+
+/** True when a TCP connection to host:port succeeds (something is listening). */
+export async function probePortInUse(host: string, port: number, timeoutMs = 750): Promise<boolean> {
+  const net = await import("node:net");
+  return new Promise((resolveProbe) => {
+    const socket = new net.Socket();
+    const done = (result: boolean) => {
+      socket.destroy();
+      resolveProbe(result);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once("timeout", () => done(false));
+    socket.once("error", () => done(false));
+    socket.once("connect", () => done(true));
+    socket.connect(port, host);
+  });
+}
+
 export function serviceCommands(
   spec = defaultSpec(),
   os = process.platform,
   readUnit = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : undefined),
+  // #178: undefined in tests without explicit guard deps keeps the old
+  // behaviour; production call sites pass defaultHubGuardDeps().
+  guard: HubGuardDeps | undefined,
 ) {
   const readUnitTextForOs = () => readUnitText(os, readUnit);
   const writeUnit = () => {
@@ -170,8 +206,36 @@ export function serviceCommands(
       systemctl("enable", UNIT_NAME);
     }
   };
+  const ownFile = os === "darwin" ? LAUNCHD_PLIST : UNIT_FILE;
+  const agentDirs = os === "darwin" ? [LAUNCHD_DIR] : [dirname(UNIT_FILE)];
+
+  /** #178: any other Fleet hub agent whose program is not this binary → refuse, naming it. */
+  const foreignAgent = (): ForeignFleetAgent | undefined =>
+    guard
+      ? findForeignFleetAgent({
+          kind: "hub",
+          binaryPath: spec.binaryPath,
+          dirs: agentDirs,
+          ownFiles: [ownFile],
+          list: guard.list,
+          read: guard.read,
+        })
+      : undefined;
+
+  const foreignRefusal = (): boolean => {
+    const found = foreignAgent();
+    if (!found) return false;
+    console.error(
+      `A Fleet Web UI hub from another install is already present: ${found.label} (${found.file}), running ${found.target}.\n` +
+        "Refusing to install a second hub — the two would fight over the hub port.\n" +
+        "Uninstall that one first (from its own install: `fleet service uninstall`, or remove the plist/unit manually).",
+    );
+    return true;
+  };
+
   return {
-    install: () => {
+    install: async () => {
+      if (foreignRefusal()) process.exit(1);
       const existing = readUnitTextForOs();
       const target = installedUiServiceTarget(existing);
       if (target && target !== spec.binaryPath) {
@@ -181,6 +245,19 @@ export function serviceCommands(
         );
         process.exit(1);
       }
+      // #178 backstop: with nothing compatible installed, refuse when the hub
+      // port is already served by another process (a second hub would fight
+      // over it even when its plist is not fleet-named).
+      if (!target && guard) {
+        const port = Number(spec.hubPort);
+        if (Number.isFinite(port) && (await guard.portInUse(spec.hubHost, port))) {
+          console.error(
+            `Port ${port} on ${spec.hubHost} is already served by another process (possibly a Fleet hub from another install);\n` +
+              "refusing to install a second hub. Stop that process first, or pick another port with FLEET_HUB_PORT.",
+          );
+          process.exit(1);
+        }
+      }
       writeUnit();
       console.log(
         os === "darwin"
@@ -188,7 +265,8 @@ export function serviceCommands(
           : `Installed user service. Start it with: fleet service start`,
       );
     },
-    update: (options: { ifInstalled?: boolean } = {}) => {
+    update: async (options: { ifInstalled?: boolean } = {}) => {
+      if (foreignRefusal()) process.exit(1);
       const existing = readUnitTextForOs();
       const target = installedUiServiceTarget(existing);
       if (target && target !== spec.binaryPath) {
@@ -232,7 +310,7 @@ export function serviceCommands(
     restart: () => {
       if (os === "darwin") {
         spawnSync("launchctl", ["bootout", `gui/${userInfo().uid}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
-        serviceCommands(spec, os).start();
+        serviceCommands(spec, os, readUnit, guard).start();
       } else {
         systemctl("restart", UNIT_NAME);
       }

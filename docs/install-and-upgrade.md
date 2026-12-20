@@ -116,6 +116,8 @@ On macOS, the hub installs a per-user LaunchAgent at `~/Library/LaunchAgents/mea
 
 `service install` writes and enables the service; it does not build the UI or start it. `stop`, `restart`, and `uninstall` are also available. Service uninstall retains Fleet data.
 
+Beyond the per-file refuse-to-clobber guard (an installed unit/plist pointing at another program is never replaced), install and update also scan the user agent directories (`~/Library/LaunchAgents` on macOS, the systemd user unit dir on Linux) for **any other Fleet service of the same kind** — any fleet-named unit/plist whose program points at a Fleet binary or a checkout's `src/main.ts`. One is found → installation is refused and the found agent is named (this catches installs deployed under different labels, e.g. a rollout-managed `com.meall.fleet.ui` hub next to a binary install's `meall-fleet-ui`). As a backstop, `fleet service install` also refuses while the hub port is already served by another process; pick another port with `FLEET_HUB_PORT` or stop the other process first. Logout/login survival of launchd agents must be verified by a human at the machine — it cannot be exercised over ssh.
+
 On macOS you can inspect the hub with `launchctl print gui/$(id -u)/meall-fleet-ui` and the core with `launchctl print gui/$(id -u)/com.meall.fleet.backend`. To apply plist edits, run `launchctl bootout gui/$(id -u)/<label>` then `./fleet service start` (hub) or `./fleet device start <core>`.
 
 Set `FLEET_HUB_HOST` / `FLEET_HUB_PORT` before installation to change the hub's default `127.0.0.1:14781` address. The installed unit captures these values. See [security](security.md#network-exposure) before changing the bind address.

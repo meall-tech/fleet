@@ -14,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { homedir, userInfo } from "node:os";
 import { installedUiServiceTarget } from "./service.js";
+import { findForeignFleetAgent, realScanDeps, type ForeignFleetAgent } from "./fleet-agent-scan.js";
 
 export const CORE_UNIT_NAME = "meall-fleet-backend.service";
 export const SYSTEM_UNIT_FILE = "/etc/systemd/system/meall-fleet-backend.service";
@@ -129,6 +130,8 @@ export interface CoreServiceDeps {
   unlink: (p: string) => void;
   run: (program: string, args: string[]) => { status: number | null };
   userAvailable: () => boolean;
+  /** #178: lists a directory for the foreign-fleet-agent scan; absent → scan disabled. */
+  list?: (dir: string) => readonly string[];
 }
 
 export function defaultCoreDeps(os = process.platform): CoreServiceDeps {
@@ -143,6 +146,7 @@ export function defaultCoreDeps(os = process.platform): CoreServiceDeps {
     unlink: (p) => unlinkSync(p),
     run: (program, args) => spawnSync(program, args, { stdio: "inherit" }),
     userAvailable: () => systemdUserAvailable(),
+    list: (dir) => realScanDeps().list(dir),
   };
 }
 
@@ -186,6 +190,21 @@ export function coreServiceCommands(
           `A core service from another instance is installed (${target}); refusing to replace it.\n` +
           "Uninstall it first (its own instance's uninstall, or remove the unit file manually).",
       };
+    }
+    // #178: scan the user agent dir for ANY other Fleet core agent (e.g. one
+    // deployed under a different label); never create a second core.
+    const foreign = deps.list
+      ? findForeignFleetAgent({
+          kind: "core",
+          binaryPath: spec.binaryPath,
+          dirs: [dirname(unitFile)],
+          ownFiles: [unitFile],
+          list: deps.list,
+          read: deps.readFile,
+        })
+      : undefined;
+    if (foreign) {
+      return foreignAgentRefusal(foreign);
     }
     return undefined;
   };
@@ -316,6 +335,18 @@ export function userUnitDir(xdgConfigHome = process.env.XDG_CONFIG_HOME, home = 
 
 function spawnStatus(r: { status: number | null }): boolean {
   return r.status === 0;
+}
+
+/** #178 refusal message for a foreign Fleet agent found by the scan. */
+function foreignAgentRefusal(found: ForeignFleetAgent): ServiceAction {
+  return {
+    ok: false,
+    reason: "refuse-clobber",
+    message:
+      `A Fleet core service from another install is already present: ${found.label} (${found.file}), running ${found.target}.\n` +
+      "Refusing to install a second core — the two would fight over the same backend.\n" +
+      "Uninstall that one first (from its own install, or remove the unit/plist manually).",
+  };
 }
 
 // Re-exported for callers that want one shared service-reading helper.
