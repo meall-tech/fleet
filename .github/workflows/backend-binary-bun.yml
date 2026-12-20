@@ -34,6 +34,8 @@ jobs:
           npm --prefix packs/kanban ci --ignore-scripts
           bun install --cwd apps/fleet-sdk
           bun install --cwd apps/fleet-tui
+          # tsc also compiles fleet-web hub sources (web-static embed path).
+          npm --prefix apps/fleet-web ci --no-audit --no-fund
 
       - name: Typecheck
         run: npm --prefix apps/fleet-backend run check
