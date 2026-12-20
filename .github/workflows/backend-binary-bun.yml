@@ -130,7 +130,12 @@ jobs:
             [ -n "$asset" ] && break
             sleep 1
           done
-          [ -n "$asset" ] || { echo "::error::no asset referenced by embedded index.html"; exit 1; }
+          if [ -z "$asset" ]; then
+            echo "::error::no asset referenced by embedded index.html; root served:"
+            curl -s http://127.0.0.1:4782/ | head -c 600 || true
+            echo
+            exit 1
+          fi
           curl -sf -o /dev/null "http://127.0.0.1:4782/$asset" || { echo "::error::embedded asset 404"; exit 1; }
           dist/fleet-linux-x64 tui --help >/dev/null || { echo "::error::tui --help failed"; exit 1; }
           dist/fleet-linux-x64 status --json | grep -q devices
