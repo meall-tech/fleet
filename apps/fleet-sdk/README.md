@@ -23,11 +23,11 @@ Install the SDK command dependencies once with `npm --prefix apps/fleet-sdk ci`.
 
 ```sh
 ./fleet device add local workstation
-./fleet device add ssh worker --ssh user@host --url http://100.64.0.10:4780
+./fleet device add ssh worker --ssh user@host --url http://<lan-ip>:4780
 ./fleet device add exe-dev build-vm --cpu 4 --memory 8G --disk 60G
 ./fleet device add docker sandbox --port 4782
 ./fleet device add url existing-core --url https://core.example.net:4780 --token-file ./core-token
-./fleet device edit sandbox --url http://100.64.0.10:4782
+./fleet device edit sandbox --url http://<lan-ip>:4782
 ./fleet device remove sandbox
 ```
 

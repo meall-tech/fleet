@@ -44,10 +44,10 @@ test("validation rejects bad kinds, missing fields and bad ids; exe-dev derives 
   assert.throws(() => parseNetworkConfig("devices:\n  a:\n    kind: local\n    roots: ['~']"), /renamed to "start_dirs"/);
   // host defaults by kind; env merges defaults and device and refuses managed or duplicate keys.
   const e = parseNetworkConfig(
-    "defaults:\n  env_keys: [OPENROUTER_API_KEY]\n  env: { FLEET_PROVIDER: openrouter, LOG_LEVEL: info }\ndevices:\n  a:\n    kind: local\n    env: { FLEET_PROVIDER: faux }\n  b:\n    kind: url\n    url: http://b\n    host: 10.0.0.5",
+    "defaults:\n  env_keys: [OPENROUTER_API_KEY]\n  env: { FLEET_PROVIDER: openrouter, LOG_LEVEL: info }\ndevices:\n  a:\n    kind: local\n    env: { FLEET_PROVIDER: faux }\n  b:\n    kind: url\n    url: http://b\n    host: 203.0.113.5",
   );
   assert.equal(e.devices.a.host, "127.0.0.1");
-  assert.equal(e.devices.b.host, "10.0.0.5");
+  assert.equal(e.devices.b.host, "203.0.113.5");
   assert.deepEqual(e.devices.a.env, { FLEET_PROVIDER: "faux", LOG_LEVEL: "info" });
   assert.throws(() => parseNetworkConfig("devices:\n  a:\n    kind: local\n    env: { FLEET_PORT: 1 }"), /own setting/);
   assert.throws(() => parseNetworkConfig("devices:\n  a:\n    kind: local\n    env_keys: [X]\n    env: { X: 1 }"), /also in env_keys/);
@@ -70,12 +70,12 @@ test("sync upserts config devices, keeps UI devices and prunes removed config de
 
 test("local provider target resolves local alias and local ID, never remote IDs", () => {
   const config = parseNetworkConfig(
-    "devices:\n  workstation:\n    kind: local\n  trashcan:\n    kind: url\n    url: http://trashcan:4780",
+    "devices:\n  workstation:\n    kind: local\n  device-b:\n    kind: url\n    url: http://device-b:4780",
   );
   const workstation = config.devices.workstation!;
   assert.equal(resolveLocalProviderDevice(config, "workstation"), workstation);
   assert.equal(resolveLocalProviderDevice(config, "local"), workstation);
-  assert.equal(resolveLocalProviderDevice(config, "trashcan"), undefined);
+  assert.equal(resolveLocalProviderDevice(config, "device-b"), undefined);
   assert.throws(
     () => resolveLocalProviderDevice(parseNetworkConfig("devices:\n  remote:\n    kind: url\n    url: http://remote"), "local"),
     /No local core is configured/,

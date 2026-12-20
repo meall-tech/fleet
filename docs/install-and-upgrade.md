@@ -1,6 +1,8 @@
 # Install, update, and remove Fleet
 
-Fleet runs from a source checkout. There is no native installer or Windows package. The full install (`./fleet install all`) supports **Linux with systemd** and **macOS** (launchd, no sudo for the UI hub). Windows is unsupported.
+Fleet ships in two modes. **User mode** is the single compiled `fleet` binary attached to [GitHub releases](https://github.com/meall-tech/fleet/releases) — no Node.js, npm, or source checkout on the target machine. **Developer/checkout mode** is a source checkout with the `./fleet` launcher — the primary path for development, pack-bundle/docs builds, and as an escape hatch.
+
+A full checkout install (`./fleet install all`) supports **Linux with systemd** and **macOS** (launchd, no sudo for the UI hub). Windows is unsupported.
 
 ## Before you start
 
@@ -9,7 +11,74 @@ Fleet runs from a source checkout. There is no native installer or Windows packa
 - For a full install on Linux, have working system and user systemd managers; core installation may ask for your sudo password. On macOS, everything installs as the current user via launchd (no sudo); have Node.js on `PATH`.
 - Remote devices need SSH access; Docker sandboxes need Docker Engine. exe.dev management uses `ssh exe.dev`, not a separate Fleet cloud account.
 
-## Install a local core and clients
+## Install the single binary (user mode)
+
+Download the binary for your platform from a GitHub release — assets are named
+`fleet-<os>-<arch>` (`fleet-linux-x64`, `fleet-linux-arm64`, `fleet-darwin-x64`,
+`fleet-darwin-arm64`) — verify it against the release's single combined
+`SHA256SUMS`, and put it on your `PATH`:
+
+```sh
+sha256sum -c <(grep ' fleet-darwin-arm64$' SHA256SUMS)
+sudo install -m 0755 fleet-darwin-arm64 /usr/local/bin/fleet   # or ~/.local/bin
+```
+
+(The checksum file lists all four targets; grep for your platform's asset name.)
+
+For convenience, `scripts/install-fleet.sh` (in the repository, not published
+yet as a `curl | sh` URL) does the download-for-your-os/arch, `SHA256SUMS`
+verification, install to `~/.local/bin`, and `fleet install` sequence. A
+documented `curl | sh` release URL ships with the first binary release; do not
+reuse it before then:
+
+Then, on a machine with **nothing installed**:
+
+```sh
+fleet install
+```
+
+This first-run install is idempotent (re-running reports the current state and repairs what is missing instead of erroring):
+
+- Creates `$FLEET_HOME` (`${XDG_DATA_HOME:-~/.local/share}/meall-fleet`) and mints a backend token in `$FLEET_HOME/backend.env` (owner-only file; an existing token is kept — rotate with `npm run token -- --rotate` from a checkout).
+- Extracts the core pack bundle embedded in the binary into `$FLEET_HOME/pack-bundle`; the core installs its packs **inactive** — enable them in the Extend panel.
+- Installs and starts the core as this binary's **user-level** service: systemd user unit `meall-fleet-backend.service` on Linux (no sudo) or launchd agent `com.meall.fleet.backend` on macOS. If a checkout's *system* unit already manages a core, the binary install refuses to duplicate it and tells you so; a unit owned by another instance is never clobbered. On Linux without a systemd user bus, install prints foreground-run instructions (`fleet serve`) instead of failing with a stack trace.
+- Installs and starts the Web UI hub service (`meall-fleet-ui.service` / `meall-fleet-ui` plist).
+- Warns when machine-level tools Fleet jobs need (`npm`, `git`, `gh`) are missing from the system PATH.
+- Prints a ready summary: data dir, Web UI URL (`http://127.0.0.1:14781/` by default — set `FLEET_HUB_HOST`/`FLEET_HUB_PORT` before installing), how to attach devices, and `fleet tui`.
+
+Core-only machines (headless server, no Web UI needed):
+
+```sh
+fleet install --core
+```
+
+That sets up the token, the core service, and the pack bundle only. Run `fleet service install && fleet service start` later if you add the hub. `fleet serve` alone (no install) keeps working for ad-hoc/headless use.
+
+### Upgrade the binary
+
+Replace the binary on `PATH` (or point the services at the new path), then:
+
+```sh
+fleet service update          # Web UI hub
+fleet service core update     # core
+fleet service restart && fleet service core restart
+```
+
+`fleet --version` reports the release the binary was built from. `fleet uninstall [--purge]` removes both services; data is kept unless `--purge` (type `PURGE` to confirm).
+
+### Release flow (maintainers)
+
+Publishing a release (or pushing a `v*` tag) triggers `.github/workflows/release-assets.yml`. The matrix builds all four compile targets (linux-x64, linux-arm64, darwin-x64, darwin-arm64) with `bun build --compile` as `fleet-<os>-<arch>` binaries, smoke-tests the linux-x64 binary (boot, `/healthz`, embedded UI, TUI), and then a dependent `sha256sums` job downloads all four, computes one combined `SHA256SUMS`, and uploads the five assets to the release:
+
+```text
+fleet-linux-x64  fleet-linux-arm64  fleet-darwin-x64  fleet-darwin-arm64  SHA256SUMS
+```
+
+`SHA256SUMS` lists all four binaries; there is exactly one checksum file per release (no per-job filename collisions). Re-running the workflow on an existing release re-uploads with `--clobber`. The linux-x64 runtime behavior is proven in CI; the other targets compile there but need a matching machine (especially macOS launchd) before a release is cut.
+
+Required branch-protection status checks for `main` (CI guard set): `CI / SDK check and tests`, `CI / Kanban pack tests`, `CI / Backend check and tests`, `CI / TUI check and tests`, `CI / Web test and build`, and `CI / Full binary smoke (build:full + boot, /healthz, embedded UI, TUI, --version)`. Draft PRs do not run the heavy jobs.
+
+## Install a local core and clients (checkout mode)
 
 From the repository root:
 
@@ -65,6 +134,8 @@ On macOS, the hub installs a per-user LaunchAgent at `~/Library/LaunchAgents/mea
 ```
 
 `service install` writes and enables the service; it does not build the UI or start it. `stop`, `restart`, and `uninstall` are also available. Service uninstall retains Fleet data.
+
+Beyond the per-file refuse-to-clobber guard (an installed unit/plist pointing at another program is never replaced), install and update also scan the user agent directories (`~/Library/LaunchAgents` on macOS, the systemd user unit dir on Linux) for **any other Fleet service of the same kind** — any fleet-named unit/plist whose program points at a Fleet binary or a checkout's `src/main.ts`. One is found → installation is refused and the found agent is named (this catches installs deployed under different labels, e.g. a rollout-managed `com.meall.fleet.ui` hub next to a binary install's `meall-fleet-ui`). As a backstop, `fleet service install` also refuses while the hub port is already served by another process; pick another port with `FLEET_HUB_PORT` or stop the other process first. Logout/login survival of launchd agents must be verified by a human at the machine — it cannot be exercised over ssh.
 
 On macOS you can inspect the hub with `launchctl print gui/$(id -u)/meall-fleet-ui` and the core with `launchctl print gui/$(id -u)/com.meall.fleet.backend`. To apply plist edits, run `launchctl bootout gui/$(id -u)/<label>` then `./fleet service start` (hub) or `./fleet device start <core>`.
 

@@ -7,6 +7,25 @@ import { Store } from "./store.js";
 import { bearerAuth } from "./auth.js";
 import { errorMiddleware } from "./errors.js";
 import { v1 } from "./routes.js";
+// #175: the binary runs from systemd/launchd with a minimal PATH; every spawned
+// job worker inherits this process's env, so adopt the user's login-shell PATH
+// (filtered to safe absolute entries) with a static probe as fallback.
+import { adoptUserShellPath, augmentToolPath, discoverToolPath, pathResolvesNpm } from "./tool-path.js";
+
+const adopted = await adoptUserShellPath();
+// Merge both sources: the login-shell PATH (where most managers register) and
+// the static probe (which finds nvm/mise/bun/cargo even when the login shell is
+// non-interactive and skips them). augmentToolPath dedupes and keeps order.
+augmentToolPath(process.env, [...(adopted ?? []), ...discoverToolPath()]);
+if (adopted) {
+  console.log(`Tool PATH: adopted ${adopted.length} dir(s) from the login shell`);
+}
+if (!pathResolvesNpm(process.env.PATH ?? "")) {
+  console.error(
+    "Warning: npm is not resolvable from PATH after tool discovery; " +
+      "jobs that need npm/npx will fail. Ensure node version managers or npm are on a standard PATH.",
+  );
+}
 
 const config = loadConfig();
 const store = await Store.open({

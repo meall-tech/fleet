@@ -17,6 +17,7 @@ import { loadVapidKeys } from "./push-vapid.js";
 import { loadPushRegistrationToken } from "./push-registration.js";
 import { mountPush } from "./push.js";
 import { PushWatcher } from "./push-watcher.js";
+import { mountStaticWeb } from "./web-static.js";
 
 const args = process.argv.slice(2);
 const option = (key: string, fallback: string) => {
@@ -25,7 +26,10 @@ const option = (key: string, fallback: string) => {
   if (!args[i + 1] || args[i + 1].startsWith("--")) throw Error(`${key} needs a value`);
   return args[i + 1];
 };
-const appDir = fileURLToPath(new URL("../../../", import.meta.url));
+// #175 single-binary distribution: in a compiled binary import.meta.url points
+// into the executable, so the hub anchors on FLEET_HUB_APP_DIR (set by the
+// binary's `ui` subcommand to the invocation directory). Checkout mode is unchanged.
+const appDir = process.env.FLEET_HUB_APP_DIR ?? fileURLToPath(new URL("../../../", import.meta.url));
 const port = Number(option("--port", process.env.FLEET_HUB_PORT ?? "4781"));
 const host = option("--host", process.env.FLEET_HUB_HOST ?? "127.0.0.1");
 
@@ -153,17 +157,19 @@ app.use("/api", (_req, res) => res.status(404).json(err("not_found", "API route 
 const server = createServer(app);
 let vite: Awaited<ReturnType<(typeof import("vite"))["createServer"]>> | undefined;
 if (args.includes("--dev")) {
-  const { createServer: createVite } = await import("vite");
+  // Non-literal specifier keeps the dev-only bundler out of the compiled
+  // binary (issue #175); `--dev` is a checkout-mode flag.
+  const viteSpecifier = process.env.FLEET_HUB_DEV_VITE ?? "vite";
+  const { createServer: createVite } = (await import(viteSpecifier)) as typeof import("vite");
   vite = await createVite({
     configFile: resolve(appDir, "apps/fleet-web-fe/vite.config.ts"),
     server: { middlewareMode: true, hmr: { server } },
   });
   app.use(vite.middlewares);
 } else {
-  app.use(express.static(resolve(appDir, "apps/fleet-web-fe/dist")));
-  app.get("/{*path}", (_req, res) =>
-    res.sendFile(resolve(appDir, "apps/fleet-web-fe/dist/index.html")),
-  );
+  // #175: serves embedded assets inside the compiled binary; checkout mode
+  // keeps the original express.static(dist) + index.html fallback behavior.
+  await mountStaticWeb(app, resolve(appDir, "apps/fleet-web-fe/dist"));
 }
 
 server.listen(port, host, () => {

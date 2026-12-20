@@ -1,0 +1,146 @@
+# Issue #175 + #179: distribute the compiled fleet binary through GitHub Releases.
+# Triggered when a release is published (or a v* tag is pushed), this builds the
+# four compile targets with `bun build --compile` (full distribution: backend +
+# embedded Web UI + TUI + core pack bundle), then a dependent job combines the
+# per-target binaries into ONE SHA256SUMS and uploads binaries + checksums as
+# release assets.
+#
+# Asset naming (#179): every binary is `fleet-<os>-<arch>` — fleet-linux-x64,
+# fleet-linux-arm64, fleet-darwin-x64, fleet-darwin-arm64 — and there is a
+# single combined SHA256SUMS listing all four. No bare `fleet` asset and no
+# per-job SHA256SUMS filename collisions.
+#
+# What a maintainer must do to trigger it: create a release and publish it
+# (e.g. `gh release create v1.2.0 --title ... --notes ...`), or push a tag
+# starting with `v`. The resulting release assets are:
+#   fleet-linux-x64  fleet-linux-arm64  fleet-darwin-x64  fleet-darwin-arm64
+#   SHA256SUMS
+# Re-running the workflow on an existing release re-uploads with --clobber.
+#
+# Proven vs claimed: the linux-x64 target is smoke-tested here (boots, /healthz,
+# embedded UI asset, TUI help, status). The other three targets compile here but
+# their runtime behavior needs a matching machine (especially macOS launchd).
+name: Release assets (fleet single binary)
+
+on:
+  release:
+    types: [published]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  # target id -> release asset name (fleet-<os>-<arch>, #179)
+  TARGETS: "linux-x64 linux-arm64 darwin-x64 darwin-arm64"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build the full single binary for fleet-${{ matrix.target }}
+        # build:full maps the target to the bun compile target and names the
+        # output dist/fleet-<os>-<arch> (#179).
+        run: npm --prefix apps/fleet-backend run build:full -- ${{ matrix.target }}
+
+      - name: "Smoke test (linux-x64 only): boot, /healthz, embedded UI, TUI"
+        if: matrix.target == 'linux-x64'
+        env:
+          FLEET_HOME: ${{ runner.temp }}/fleet-home
+          FLEET_PROVIDER: faux
+          FLEET_PORT: ${{ 18000 + github.run_id % 1000 }}
+          FLEET_HOST: 127.0.0.1
+          FLEET_HUB_HOST: 127.0.0.1
+          FLEET_HUB_PORT: ${{ 28000 + github.run_id % 1000 }}
+        run: |
+          # config.ts refuses to boot without a >=32-char FLEET_TOKEN, so mint
+          # one up front (same shape scripts/token.ts writes to backend.env;
+          # never run `fleet install` here — it would start a real user service
+          # on the runner and race the smoke server for the same ports).
+          mkdir -p -m 700 "$FLEET_HOME"
+          token="fleet_$(head -c 32 /dev/urandom | base64 | tr '/+' '_-' | tr -d '=\n')"
+          umask 177
+          printf 'FLEET_TOKEN=%s\n' "$token" > "$FLEET_HOME/backend.env"
+          binary="dist/fleet-${{ matrix.target }}"
+          "$binary" serve &
+          backend_pid=$!
+          "$binary" ui &
+          hub_pid=$!
+          ok=0; hub_ok=0
+          for i in $(seq 1 30); do
+            curl -sf "http://$FLEET_HOST:$FLEET_PORT/healthz" >/dev/null && ok=1
+            curl -sf "http://$FLEET_HUB_HOST:$FLEET_HUB_PORT/" >/dev/null && hub_ok=1
+            [ "$ok" = 1 ] && [ "$hub_ok" = 1 ] && break
+            sleep 1
+          done
+          # The status smoke check needs the hub alive, so run it before killing.
+          "$binary" status --json | grep -q devices
+          kill "$backend_pid" "$hub_pid" 2>/dev/null || true
+          [ "$ok" = 1 ] || { echo "::error::backend never answered /healthz"; exit 1; }
+          [ "$hub_ok" = 1 ] || { echo "::error::hub never answered /"; exit 1; }
+          asset=$(curl -s "http://$FLEET_HUB_HOST:$FLEET_HUB_PORT/" | grep -o 'assets/index[^"]*\.js' | head -1)
+          [ -n "$asset" ] || { echo "::error::no asset referenced by embedded index.html"; exit 1; }
+          curl -sf -o /dev/null "http://$FLEET_HUB_HOST:$FLEET_HUB_PORT/$asset" || { echo "::error::embedded asset 404"; exit 1; }
+          "$binary" tui --help >/dev/null
+
+      # build:full leaves the fleet-bundle staging DIRECTORY in dist/, so upload
+      # exactly the one named binary (#179: fleet-<os>-<arch>).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleet-${{ matrix.target }}
+          path: dist/fleet-${{ matrix.target }}
+          if-no-files-found: error
+
+  # One dependent job after the matrix computes the single combined SHA256SUMS
+  # (all four binaries) and uploads everything to the release (#179).
+  sha256sums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve the release tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download all four built binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: fleet-*
+          path: dist
+          merge-multiple: true
+
+      - name: Compute the combined SHA256SUMS
+        run: |
+          cd dist
+          expected="fleet-linux-x64 fleet-linux-arm64 fleet-darwin-x64 fleet-darwin-arm64"
+          for f in $expected; do
+            [ -f "$f" ] || { echo "::error::missing artifact $f"; exit 1; }
+          done
+          sha256sum $expected > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload binaries and the combined SHA256SUMS to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          gh release upload "${{ steps.tag.outputs.tag }}" \
+            fleet-linux-x64 fleet-linux-arm64 fleet-darwin-x64 fleet-darwin-arm64 \
+            SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

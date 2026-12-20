@@ -1,5 +1,6 @@
 {
   "name": "fleet-backend",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Fleet device server: hosts durable sessions and exposes them over the compatible authenticated HTTP + SSE API (v1).",
@@ -7,6 +8,7 @@
     "start": "tsx src/main.ts",
     "dev": "tsx watch src/main.ts",
     "check": "tsc --noEmit -p .",
+    "build:binary": "bun scripts/build-backend-bun.mjs",
     "test": "tsx --test tests/*.test.ts",
     "token": "tsx scripts/token.ts",
     "provider:login": "tsx scripts/provider-login.ts",
@@ -21,7 +23,8 @@
     "pack:validate": "tsx scripts/validate-pack.ts",
     "pack:validator": "tsx scripts/build-pack-validator.ts",
     "pack:bundle": "tsx scripts/build-pack-bundle.ts",
-    "pack:bundle-install": "tsx scripts/bundle-install.ts"
+    "pack:bundle-install": "tsx scripts/bundle-install.ts",
+    "build:full": "bun scripts/build-fleet-bun.mjs"
   },
   "dependencies": {
     "@earendil-works/chord": "1.9.1",

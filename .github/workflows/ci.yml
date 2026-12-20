@@ -1,36 +1,77 @@
+# CI guard set (issue #179, maintainer task 3): runs on pushes to main and on
+# pull requests, but heavy jobs are SKIPPED for drafts. GitHub fires
+# `synchronize`/`opened` events for draft PRs too, so every job guards itself
+# with `github.event.pull_request.draft == false` (always true for pushes).
+# A `ready_for_review` trigger type re-fires the PR event when a draft is
+# marked ready, which runs the full set.
+#
+# Maintainers: set these jobs as required status checks in branch protection
+# for main (the exact names GitHub expects):
+#   CI / SDK check and tests
+#   CI / Kanban pack tests
+#   CI / Backend check and tests
+#   CI / TUI check and tests
+#   CI / Web test and build
+#   CI / Full binary smoke (build:full + boot, /healthz, embedded UI, TUI, --version)
+# Draft PRs stay cheap: only the skipped-noop runs appear, no heavy work.
+#
+# The ./fleet checkout mode is untouched: CI only exercises npm/bun tooling in
+# apps/ and packs/, never `./fleet install`.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 jobs:
-  test:
+  # One job per app so each maps to exactly one branch-protection required
+  # status check with the same name as its step below (GitHub enforces
+  # protection per JOB; the job names are listed in the header comment).
+  sdk:
+    name: SDK check and tests
     runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 26.13.1
-
-      - name: Install SDK, backend and pack dependencies
-        run: |
-          npm --prefix apps/fleet-sdk ci
-          npm --prefix apps/fleet-backend ci
-          # The backend tsconfig compiles pack sources; their dependencies must exist.
-          npm --prefix packs/proactive-ops ci --ignore-scripts
-          npm --prefix packs/browser ci --ignore-scripts
-          npm --prefix packs/kanban ci --ignore-scripts
-
+      - run: npm --prefix apps/fleet-sdk ci
       - name: SDK check and tests
         run: |
           npm --prefix apps/fleet-sdk run check
           npm --prefix apps/fleet-sdk test
 
+  kanban:
+    name: Kanban pack tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: npm --prefix packs/kanban ci --ignore-scripts
       - name: Kanban pack tests
         run: npm --prefix packs/kanban test
 
+  backend:
+    name: Backend check and tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: |
+          npm --prefix apps/fleet-backend ci
+          # The backend tsconfig compiles pack sources; their dependencies must exist.
+          npm --prefix packs/proactive-ops ci --ignore-scripts
+          npm --prefix packs/browser ci --ignore-scripts
+          npm --prefix packs/kanban ci --ignore-scripts
       - name: Backend check and tests
         run: |
           npm --prefix apps/fleet-backend run check
@@ -38,14 +79,80 @@ jobs:
           npm --prefix apps/fleet-backend run pack:bundle
           npm --prefix apps/fleet-backend test
 
-      - name: TUI dependencies, check and tests
+  tui:
+    name: TUI check and tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: npm --prefix apps/fleet-tui ci
+      - name: TUI check and tests
         run: |
-          npm --prefix apps/fleet-tui ci
           npm --prefix apps/fleet-tui run check
           npm --prefix apps/fleet-tui test
 
-      - name: Web dependencies, tests and build
+  web:
+    name: Web test and build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: npm --prefix apps/fleet-web ci
+      - name: Web test and build
         run: |
-          npm --prefix apps/fleet-web ci
           npm --prefix apps/fleet-web test
           npm --prefix apps/fleet-web run build
+
+  # Full distribution binary: build:full from a clean state (the workflow's
+  # checkout is fresh every run), then the binary smoke set — boot `serve`,
+  # /healthz, embedded UI root + asset, `tui --help`, `--version`.
+  full-binary-smoke:
+    name: Full binary smoke (build:full + boot, /healthz, embedded UI, TUI, --version)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build the full single binary (fleet-linux-x64)
+        run: npm --prefix apps/fleet-backend run build:full
+
+      - name: "Smoke: backend, embedded Web UI, TUI, --version"
+        run: |
+          export FLEET_HOME="$PWD/.tmp-fleet-home"
+          export FLEET_START_DIRS="$PWD/.tmp-fleet-start"
+          export FLEET_TOKEN="$(node -e 'console.log(require("crypto").randomBytes(24).toString("hex"))')"
+          export FLEET_PROVIDER=faux FLEET_PORT=4781 FLEET_HOST=127.0.0.1
+          export FLEET_HUB_HOST=127.0.0.1 FLEET_HUB_PORT=4782
+          mkdir -p "$FLEET_HOME/start"
+          dist/fleet-linux-x64 serve &
+          backend_pid=$!
+          dist/fleet-linux-x64 ui &
+          hub_pid=$!
+          ok=0; hub_ok=0
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:4781/healthz >/dev/null && ok=1
+            curl -sf http://127.0.0.1:4782/ >/dev/null && hub_ok=1
+            [ "$ok" = 1 ] && [ "$hub_ok" = 1 ] && break
+            sleep 1
+          done
+          asset=$(curl -s http://127.0.0.1:4782/ | grep -o 'assets/index[^"]*\.js' | head -1)
+          [ -n "$asset" ] || { echo "::error::no asset referenced by embedded index.html"; exit 1; }
+          curl -sf -o /dev/null "http://127.0.0.1:4782/$asset" || { echo "::error::embedded asset 404"; exit 1; }
+          kill "$backend_pid" "$hub_pid" 2>/dev/null || true
+          [ "$ok" = 1 ] || { echo "::error::backend never answered /healthz"; exit 1; }
+          [ "$hub_ok" = 1 ] || { echo "::error::hub never answered /"; exit 1; }
+          dist/fleet-linux-x64 tui --help >/dev/null || { echo "::error::tui --help failed"; exit 1; }
+          dist/fleet-linux-x64 status --json | grep -q devices
+          dist/fleet-linux-x64 --version | grep -q '^fleet '

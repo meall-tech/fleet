@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,8 +12,9 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { gt, lt, satisfies, valid, validRange } from "semver";
 import { manifestDiagnostics, readPackArchive, validatePackFiles } from "./pack-validation.js";
 
-/** The installed pi-durable version, so pack compatibility checks read the real dependency (#123). */
-const PI_DURABLE_VERSION = (createRequire(import.meta.url)("@earendil-works/pi-durable/package.json") as { version: string }).version;
+/** The installed pi-durable version, so pack compatibility checks read the real dependency (#123).
+ *  #175: resolved via the shared helper so it also works inside the compiled single binary. */
+import { PI_DURABLE_VERSION } from "./pi-durable-version.js";
 
 type Installed = {
   manifest: FleetPackManifest; dir: string; active: boolean;
