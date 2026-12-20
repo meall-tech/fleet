@@ -77,8 +77,10 @@ jobs:
           # on the runner and race the smoke server for the same ports).
           mkdir -p -m 700 "$FLEET_HOME"
           token="fleet_$(head -c 32 /dev/urandom | base64 | tr '/+' '_-' | tr -d '=\n')"
-          umask 177
-          printf 'FLEET_TOKEN=%s\n' "$token" > "$FLEET_HOME/backend.env"
+          # Scope the restrictive umask to the token write only: an inherited
+          # umask 177 would strip the execute bit from directories the backend
+          # and hub create afterwards (EACCES on pack-reviews/archives).
+          ( umask 177; printf 'FLEET_TOKEN=%s\n' "$token" > "$FLEET_HOME/backend.env" )
           binary="dist/fleet-${{ matrix.target }}"
           "$binary" serve &
           backend_pid=$!
