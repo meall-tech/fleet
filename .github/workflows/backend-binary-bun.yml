@@ -26,6 +26,13 @@ jobs:
       - name: Install backend dependencies
         run: npm --prefix apps/fleet-backend ci
 
+      # The backend tsconfig compiles pack sources; their dependencies must exist.
+      - name: Install pack dependencies
+        run: |
+          npm --prefix packs/proactive-ops ci --ignore-scripts
+          npm --prefix packs/browser ci --ignore-scripts
+          npm --prefix packs/kanban ci --ignore-scripts
+
       - name: Typecheck
         run: npm --prefix apps/fleet-backend run check
 
@@ -80,7 +87,11 @@ jobs:
           node-version: "24"
 
       - name: Build single full binary (provisions deps, builds frontend, embeds dist)
-        run: npm --prefix apps/fleet-backend run build:full
+        run: |
+          npm --prefix packs/proactive-ops ci --ignore-scripts
+          npm --prefix packs/browser ci --ignore-scripts
+          npm --prefix packs/kanban ci --ignore-scripts
+          npm --prefix apps/fleet-backend run build:full
 
       - name: Typecheck and unit tests
         run: |
