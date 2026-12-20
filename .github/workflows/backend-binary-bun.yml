@@ -119,7 +119,6 @@ jobs:
             [ "$ok" = 1 ] && [ "$hub_ok" = 1 ] && break
             sleep 1
           done
-          kill "$backend_pid" "$hub_pid" 2>/dev/null || true
           [ "$ok" = 1 ] || { echo "::error::backend never answered /healthz"; exit 1; }
           [ "$hub_ok" = 1 ] || { echo "::error::hub never answered /"; exit 1; }
           # The hub keeps initializing after its first HTTP response; poll the
@@ -139,6 +138,8 @@ jobs:
           curl -sf -o /dev/null "http://127.0.0.1:4782/$asset" || { echo "::error::embedded asset 404"; exit 1; }
           dist/fleet-linux-x64 tui --help >/dev/null || { echo "::error::tui --help failed"; exit 1; }
           dist/fleet-linux-x64 status --json | grep -q devices
+          kill "$backend_pid" "$hub_pid" 2>/dev/null || true
+          sleep 1
 
       - name: Version subcommand check
         run: dist/fleet-linux-x64 --version | grep -q '^fleet '
