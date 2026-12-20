@@ -26,12 +26,14 @@ jobs:
       - name: Install backend dependencies
         run: npm --prefix apps/fleet-backend ci
 
-      # The backend tsconfig compiles pack sources; their dependencies must exist.
-      - name: Install pack dependencies
+      # tsc compiles pack, fleet-sdk and fleet-tui sources; their dependencies must exist.
+      - name: Install bundled app dependencies
         run: |
           npm --prefix packs/proactive-ops ci --ignore-scripts
           npm --prefix packs/browser ci --ignore-scripts
           npm --prefix packs/kanban ci --ignore-scripts
+          bun install --cwd apps/fleet-sdk
+          bun install --cwd apps/fleet-tui
 
       - name: Typecheck
         run: npm --prefix apps/fleet-backend run check
@@ -120,7 +122,14 @@ jobs:
           kill "$backend_pid" "$hub_pid" 2>/dev/null || true
           [ "$ok" = 1 ] || { echo "::error::backend never answered /healthz"; exit 1; }
           [ "$hub_ok" = 1 ] || { echo "::error::hub never answered /"; exit 1; }
-          asset=$(curl -s http://127.0.0.1:4782/ | grep -o 'assets/index[^"]*\.js' | head -1)
+          # The hub keeps initializing after its first HTTP response; poll the
+          # asset reference instead of trusting a single early fetch.
+          asset=""
+          for i in $(seq 1 30); do
+            asset=$(curl -s http://127.0.0.1:4782/ | grep -o 'assets/index[^"]*\.js' | head -1)
+            [ -n "$asset" ] && break
+            sleep 1
+          done
           [ -n "$asset" ] || { echo "::error::no asset referenced by embedded index.html"; exit 1; }
           curl -sf -o /dev/null "http://127.0.0.1:4782/$asset" || { echo "::error::embedded asset 404"; exit 1; }
           dist/fleet-linux-x64 tui --help >/dev/null || { echo "::error::tui --help failed"; exit 1; }
