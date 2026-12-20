@@ -95,9 +95,9 @@ jobs:
           export FLEET_PROVIDER=faux FLEET_PORT=4781 FLEET_HOST=127.0.0.1
           export FLEET_HUB_HOST=127.0.0.1 FLEET_HUB_PORT=4782
           mkdir -p "$FLEET_HOME/start"
-          dist/fleet serve &
+          dist/fleet-linux-x64 serve &
           backend_pid=$!
-          dist/fleet ui &
+          dist/fleet-linux-x64 ui &
           hub_pid=$!
           ok=0; hub_ok=0
           for i in $(seq 1 30); do
@@ -112,22 +112,22 @@ jobs:
           asset=$(curl -s http://127.0.0.1:4782/ | grep -o 'assets/index[^"]*\.js' | head -1)
           [ -n "$asset" ] || { echo "::error::no asset referenced by embedded index.html"; exit 1; }
           curl -sf -o /dev/null "http://127.0.0.1:4782/$asset" || { echo "::error::embedded asset 404"; exit 1; }
-          dist/fleet tui --help >/dev/null || { echo "::error::tui --help failed"; exit 1; }
-          dist/fleet status --json | grep -q devices
+          dist/fleet-linux-x64 tui --help >/dev/null || { echo "::error::tui --help failed"; exit 1; }
+          dist/fleet-linux-x64 status --json | grep -q devices
 
       - name: Version subcommand check
-        run: dist/fleet --version | grep -q '^fleet '
+        run: dist/fleet-linux-x64 --version | grep -q '^fleet '
 
       - name: Compute SHA256SUMS
         run: |
           cd dist
-          sha256sum fleet > SHA256SUMS
+          sha256sum fleet-linux-x64 > SHA256SUMS
           cat SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:
           name: fleet-full-bun-linux-x64
           path: |
-            dist/fleet
+            dist/fleet-linux-x64
             dist/SHA256SUMS
           if-no-files-found: error

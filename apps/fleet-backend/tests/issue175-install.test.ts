@@ -246,39 +246,57 @@ test("missingTools reports npm/git/gh absence against the given PATH", () => {
   );
 });
 
-test("release workflow (source review): four targets, SHA256SUMS, contents write, gh release upload", async () => {
+test("release workflow (source review): four fleet-<os>-<arch> targets, one combined SHA256SUMS, contents write, gh release upload", async () => {
   const yaml = await readFile(
     new URL("../../../.github/workflows/release-assets.yml", import.meta.url),
     "utf8",
   );
-  for (const target of ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-x64", "bun-darwin-arm64"]) {
-    assert.ok(yaml.includes(target), `workflow must build ${target}`);
+  // #179: uniform artifact naming fleet-<os>-<arch> for all four targets.
+  for (const target of ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"]) {
+    assert.ok(yaml.includes(target), `workflow must build fleet-${target}`);
+    assert.match(yaml, new RegExp(`fleet-${target}`), `asset fleet-${target} must be named explicitly`);
   }
-  assert.ok(yaml.includes("release:"), "workflow must trigger on release");
+  assert.ok(!yaml.includes("bun-linux-x64"), "workflow uses fleet-<os>-<arch> targets, not the raw bun target ids");
+  assert.match(yaml, /release:/, "workflow must trigger on release");
   assert.match(yaml, /types: \[published\]/);
   assert.match(yaml, /permissions:\s*\n\s*contents:\s*write/);
-  assert.match(yaml, /sha256sum/);
-  // Hash only regular files: build:full leaves the fleet-bundle staging
-  // DIRECTORY in dist/, and `sha256sum fleet fleet-*` over it fails the step
-  // under bash -e (and `gh release upload dist/fleet*` would upload a dir).
-  assert.match(yaml, /find \.[^\n]*-type f/);
-  assert.ok(!/sha256sum fleet fleet-/.test(yaml), "SHA256SUMS must not glob directories");
-  assert.ok(!/gh release upload[^\n]*dist\/fleet\*/.test(yaml), "upload must use an explicit file list, not a dist/fleet* glob");
-  assert.match(yaml, /gh release upload/);
+  // #179: exactly one combined SHA256SUMS in a dependent job, listing all
+  // four binaries — no per-job checksum filename collisions.
+  assert.ok(yaml.includes("sha256sum $expected > SHA256SUMS"), "the dependent sha256sums job must compute the combined SHA256SUMS");
+  assert.match(yaml, /needs: build/, "SHA256SUMS must be computed in a job that depends on the matrix");
+  for (const target of ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"]) {
+    assert.match(yaml, new RegExp(`sha256sum[^;]*fleet-${target}`), `SHA256SUMS must cover fleet-${target}`);
+  }
+  assert.ok(!/find \.[^\n]*-type f/.test(yaml), "upload and hashing use an explicit asset list, not a dist/ find glob");
+  assert.match(yaml, /gh release upload/, "upload uses gh release upload");
   assert.match(yaml, /--clobber/);
   // The smoke env alone is not enough: config.ts refuses to boot without a
   // >=32-char FLEET_TOKEN, so the token must be provisioned before serve.
   const tokenIdx = yaml.search(/FLEET_TOKEN=/);
-  const serveIdx = yaml.search(/dist\/fleet serve/);
+  const serveIdx = yaml.search(/"\$binary" serve/);
   assert.ok(tokenIdx >= 0, "smoke must provision FLEET_TOKEN");
-  assert.ok(serveIdx > tokenIdx, "FLEET_TOKEN must be written before `fleet serve` starts");
+  assert.ok(serveIdx > tokenIdx, "FLEET_TOKEN must be written before the binary serves");
   assert.match(yaml, /backend\.env/);
   // The hub must still be alive for the status smoke check.
   const killIdx = yaml.search(/kill "\$backend_pid"/);
-  const statusIdx = yaml.search(/fleet status --json/);
+  const statusIdx = yaml.search(/"\$binary" status --json/);
   assert.ok(statusIdx < killIdx, "status smoke must run while the hub is up");
-  assert.match(yaml, /fleet\s+serve/); // smoke test boots the backend, not a browser
+  assert.match(yaml, /"\$binary" serve/); // smoke test boots the backend, not a browser
   assert.ok(!/playwright|puppeteer/i.test(yaml));
+});
+
+test("build-fleet-bun names every artifact fleet-<os>-<arch> (#179)", async () => {
+  const script = await readFile(new URL("../scripts/build-fleet-bun.mjs", import.meta.url), "utf8");
+  // The bare `fleet` default name is gone: linux-x64 gets the same prefix as
+  // the other targets, so the four release assets never collide.
+  assert.ok(!/"bun-linux-x64": "fleet"/.test(script), "no bare `fleet` asset name");
+  assert.match(script, /artifactName/, "naming goes through the artifactName helper");
+  const { artifactName } = await import("../scripts/fleet-target-name.mjs");
+  assert.equal(artifactName("bun-linux-x64"), "fleet-linux-x64");
+  assert.equal(artifactName("bun-linux-arm64"), "fleet-linux-arm64");
+  assert.equal(artifactName("bun-darwin-x64"), "fleet-darwin-x64");
+  assert.equal(artifactName("bun-darwin-arm64"), "fleet-darwin-arm64");
+  assert.throws(() => artifactName("bun-weird-target"), /unknown compile target/);
 });
 
 test("release workflow smoke uses a temporary FLEET_HOME and non-default ports", async () => {

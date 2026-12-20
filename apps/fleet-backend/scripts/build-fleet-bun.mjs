@@ -3,7 +3,8 @@
 // level CLI subcommands (install/uninstall/service/status) — with
 // `bun build --compile`, entry apps/fleet-backend/src/bin.ts.
 //
-// Output: dist/fleet[-<target-suffix>]; targets like build-backend-bun.mjs
+// Output: dist/fleet-<os>-<arch> for every target (#179: uniform release-asset
+// naming, no bare `fleet`); targets like build-backend-bun.mjs
 // (bun-linux-x64 default). ./fleet and checkout mode are untouched.
 //
 // Unlike the backend-only PoC binary, this build also needs the fleet-web
@@ -16,6 +17,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureBundledDeps } from "./ensure-deps.mjs";
+import { artifactName } from "./fleet-target-name.mjs";
 
 const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(backendDir, "..", "..");
@@ -28,7 +30,10 @@ const targets = process.argv.slice(2).length
   ? process.argv.slice(2)
   : ["bun-linux-x64"];
 
-const defaultName = { "bun-linux-x64": "fleet" };
+// #179: every artifact is named fleet-<os>-<arch> (fleet-linux-x64,
+// fleet-linux-arm64, fleet-darwin-x64, fleet-darwin-arm64) so the release
+// assets are consistent and the four SHA256 hashes can live in one
+// SHA256SUMS file without filename collisions.
 
 const run = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { cwd: repoRoot, stdio: "inherit", ...opts });
@@ -104,7 +109,7 @@ async function stageBundle(repoRoot, stageDir) {
 
 await mkdir(distDir, { recursive: true });
 for (const target of targets) {
-  const outfile = join(distDir, defaultName[target] ?? `fleet-${target.replace(/^bun-/, "")}`);
+  const outfile = join(distDir, artifactName(target));
   console.log(`[build-fleet-bun] building ${target} -> ${outfile}`);
   execFileSync(
     "bun",

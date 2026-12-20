@@ -13,12 +13,23 @@ A full checkout install (`./fleet install all`) supports **Linux with systemd** 
 
 ## Install the single binary (user mode)
 
-Download the `fleet` binary for your platform from a GitHub release, verify it against the release's `SHA256SUMS`, and put it on your `PATH`:
+Download the binary for your platform from a GitHub release — assets are named
+`fleet-<os>-<arch>` (`fleet-linux-x64`, `fleet-linux-arm64`, `fleet-darwin-x64`,
+`fleet-darwin-arm64`) — verify it against the release's single combined
+`SHA256SUMS`, and put it on your `PATH`:
 
 ```sh
-sha256sum -c <(grep ' fleet$' SHA256SUMS)
-sudo install -m 0755 fleet /usr/local/bin/fleet   # or ~/.local/bin
+sha256sum -c <(grep ' fleet-darwin-arm64$' SHA256SUMS)
+sudo install -m 0755 fleet-darwin-arm64 /usr/local/bin/fleet   # or ~/.local/bin
 ```
+
+(The checksum file lists all four targets; grep for your platform's asset name.)
+
+For convenience, `scripts/install-fleet.sh` (in the repository, not published
+yet as a `curl | sh` URL) does the download-for-your-os/arch, `SHA256SUMS`
+verification, install to `~/.local/bin`, and `fleet install` sequence. A
+documented `curl | sh` release URL ships with the first binary release; do not
+reuse it before then:
 
 Then, on a machine with **nothing installed**:
 
@@ -57,7 +68,15 @@ fleet service restart && fleet service core restart
 
 ### Release flow (maintainers)
 
-Publishing a release (or pushing a `v*` tag) triggers `.github/workflows/release-assets.yml`: it builds all four compile targets (linux-x64, linux-arm64, darwin-x64, darwin-arm64) with `bun build --compile`, smoke-tests the linux-x64 binary, computes `SHA256SUMS`, and attaches the binaries and checksums to the release. The linux-x64 runtime behavior is proven in CI; the other targets compile there but need a matching machine (especially macOS launchd) before a release is cut.
+Publishing a release (or pushing a `v*` tag) triggers `.github/workflows/release-assets.yml`. The matrix builds all four compile targets (linux-x64, linux-arm64, darwin-x64, darwin-arm64) with `bun build --compile` as `fleet-<os>-<arch>` binaries, smoke-tests the linux-x64 binary (boot, `/healthz`, embedded UI, TUI), and then a dependent `sha256sums` job downloads all four, computes one combined `SHA256SUMS`, and uploads the five assets to the release:
+
+```text
+fleet-linux-x64  fleet-linux-arm64  fleet-darwin-x64  fleet-darwin-arm64  SHA256SUMS
+```
+
+`SHA256SUMS` lists all four binaries; there is exactly one checksum file per release (no per-job filename collisions). Re-running the workflow on an existing release re-uploads with `--clobber`. The linux-x64 runtime behavior is proven in CI; the other targets compile there but need a matching machine (especially macOS launchd) before a release is cut.
+
+Required branch-protection status checks for `main` (CI guard set): `CI / SDK check and tests`, `CI / Kanban pack tests`, `CI / Backend check and tests`, `CI / TUI check and tests`, `CI / Web test and build`, and `CI / Full binary smoke (build:full + boot, /healthz, embedded UI, TUI, --version)`. Draft PRs do not run the heavy jobs.
 
 ## Install a local core and clients (checkout mode)
 
