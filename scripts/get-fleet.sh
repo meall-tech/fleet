@@ -87,13 +87,14 @@ api_get() {
   fi
 }
 
-case "$1" in
+first_arg=${1:-}
+case "$first_arg" in
   "") ;;
   --help|-h) usage; exit 0 ;;
   --core-only) core_only=1 ;;
   --no-setup) no_setup=1 ;;
-  -*) usage >&2; echo "get-fleet: unknown option: $1" >&2; exit 1 ;;
-  *) version="$1" ;;
+  -*) usage >&2; echo "get-fleet: unknown option: $first_arg" >&2; exit 1 ;;
+  *) version="$first_arg" ;;
 esac
 version="${FLEET_INSTALL_VERSION:-$version}"
 
