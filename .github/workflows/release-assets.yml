@@ -98,7 +98,14 @@ jobs:
           kill "$backend_pid" "$hub_pid" 2>/dev/null || true
           [ "$ok" = 1 ] || { echo "::error::backend never answered /healthz"; exit 1; }
           [ "$hub_ok" = 1 ] || { echo "::error::hub never answered /"; exit 1; }
-          asset=$(curl -s "http://$FLEET_HUB_HOST:$FLEET_HUB_PORT/" | grep -o 'assets/index[^"]*\.js' | head -1)
+          # The hub keeps initializing after its first HTTP response; poll the
+          # asset reference instead of trusting a single early fetch.
+          asset=""
+          for i in $(seq 1 30); do
+            asset=$(curl -s "http://$FLEET_HUB_HOST:$FLEET_HUB_PORT/" | grep -o 'assets/index[^" ]*\.js' | head -1)
+            [ -n "$asset" ] && break
+            sleep 1
+          done
           [ -n "$asset" ] || { echo "::error::no asset referenced by embedded index.html"; exit 1; }
           curl -sf -o /dev/null "http://$FLEET_HUB_HOST:$FLEET_HUB_PORT/$asset" || { echo "::error::embedded asset 404"; exit 1; }
           "$binary" tui --help >/dev/null
