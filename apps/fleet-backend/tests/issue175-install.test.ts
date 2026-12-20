@@ -338,11 +338,17 @@ test("ci.yml job names match the documented branch-protection required checks", 
     "TUI check and tests",
     "Web test and build",
   ];
+  // GitHub branch-protection required status checks match the JOB-level check
+  // run name ('CI / <job name>'), so each per-app job must carry a top-level
+  // `name:` matching the documented list — a step name alone is not enough.
   for (const name of expected) {
-    assert.ok(ci.includes(`- name: ${name}`), `ci.yml must have a job step named '${name}'`);
+    assert.ok(
+      new RegExp(`^\\s{2}[a-z-]+:\\n\\s{4}name: ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").test(ci),
+      `ci.yml must have a JOB-level name '${name}' (required checks match job names, not step names)`,
+    );
     assert.ok(docs.includes(`CI / ${name}`), `docs must list the required check 'CI / ${name}'`);
   }
-  assert.ok(ci.includes("Full binary smoke (build:full + boot, /healthz, embedded UI, TUI, --version)"));
+  assert.ok(/full-binary-smoke:\n    name: Full binary smoke \(build:full \+ boot, \/healthz, embedded UI, TUI, --version\)/.test(ci));
   assert.ok(docs.includes("CI / Full binary smoke (build:full + boot, /healthz, embedded UI, TUI, --version)"));
   // Each split job (and the smoke job) skips heavy work on draft PRs.
   const draftGuards = ci.match(/github\.event\.pull_request\.draft == false/g) ?? [];

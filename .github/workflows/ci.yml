@@ -30,6 +30,7 @@ jobs:
   # status check with the same name as its step below (GitHub enforces
   # protection per JOB; the job names are listed in the header comment).
   sdk:
+    name: SDK check and tests
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     steps:
@@ -44,6 +45,7 @@ jobs:
           npm --prefix apps/fleet-sdk test
 
   kanban:
+    name: Kanban pack tests
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     steps:
@@ -56,6 +58,7 @@ jobs:
         run: npm --prefix packs/kanban test
 
   backend:
+    name: Backend check and tests
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     steps:
@@ -77,6 +80,7 @@ jobs:
           npm --prefix apps/fleet-backend test
 
   tui:
+    name: TUI check and tests
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     steps:
@@ -91,6 +95,7 @@ jobs:
           npm --prefix apps/fleet-tui test
 
   web:
+    name: Web test and build
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     steps:
