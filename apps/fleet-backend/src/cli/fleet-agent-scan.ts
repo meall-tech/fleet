@@ -79,6 +79,10 @@ export function isFleetBinaryPath(target: string): boolean {
  * - Agents whose program IS this binary are ours (idempotent re-install).
  * - Same-kind agents pointing at any other Fleet program (a fleet binary or a
  *   checkout's src/main.ts under node) are foreign → refused.
+ * - For hubs, a foreign agent is only refused when it would fight over the
+ *   same hub port: its FLEET_HUB_PORT (or the 14781 default when unset) must
+ *   equal `hubPort`. A genuinely isolated second instance on another port is
+ *   allowed.
  * - Unknown-kind agents are only refused when their program is a fleet binary
  *   (conservative: never refuse on a random agent that merely mentions fleet).
  * - Other-kind agents (e.g. a hub when installing a core) are skipped: they do
@@ -90,6 +94,8 @@ export function isFleetBinaryPath(target: string): boolean {
 export function findForeignFleetAgent(options: {
   kind: Exclude<ServiceKind, "unknown">;
   binaryPath: string;
+  /** Hub install: the port we would use; a foreign hub on another port is not a conflict. */
+  hubPort?: number | string;
   /** Agent directories to scan. */
   dirs: readonly string[];
   /** Files this binary manages itself; never scanned. */
@@ -120,6 +126,9 @@ export function findForeignFleetAgent(options: {
       const kind = serviceKind(text, name);
       if (kind !== options.kind && kind !== "unknown") continue;
       if (kind === "unknown" && !isFleetBinaryPath(target)) continue;
+      if (kind === "hub" && options.hubPort !== undefined && foreignHubPort(text) !== String(options.hubPort)) {
+        continue; // isolated instance on a different port — no conflict
+      }
       // Same-kind foreign agent, or an unknown agent running a fleet binary:
       // also refuse a checkout-managed unit (node …/fleet/…/src/main.ts).
       const cmd = programArgumentsText(text);
@@ -129,6 +138,13 @@ export function findForeignFleetAgent(options: {
     }
   }
   return undefined;
+}
+
+/** The hub port an installed agent would use (FLEET_HUB_PORT, else the 14781 default). */
+export function foreignHubPort(text: string): string {
+  const plist = text.match(/<key>FLEET_HUB_PORT<\/key>\s*<string>(\d+)<\/string>/)?.[1];
+  if (plist) return plist;
+  return text.match(/FLEET_HUB_PORT=(\d+)/)?.[1] ?? "14781";
 }
 
 /** Real-filesystem scan deps. */

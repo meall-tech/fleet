@@ -215,6 +215,7 @@ export function serviceCommands(
       ? findForeignFleetAgent({
           kind: "hub",
           binaryPath: spec.binaryPath,
+          hubPort: spec.hubPort,
           dirs: agentDirs,
           ownFiles: [ownFile],
           list: guard.list,

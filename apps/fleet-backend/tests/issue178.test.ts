@@ -10,6 +10,7 @@ import test from "node:test";
 import { join } from "node:path";
 import {
   findForeignFleetAgent,
+  foreignHubPort,
   isFleetBinaryPath,
   plistLabel,
   programArgumentsText,
@@ -106,6 +107,32 @@ test("the scan skips our own file, same-binary agents, other kinds and non-fleet
   // com.meall.fleet.ui is core-kind here → skipped for a hub install; nothing
   // else qualifies.
   assert.equal(found, undefined);
+});
+
+test("a foreign hub on a different port is not a conflict (isolated instance)", () => {
+  const found = findForeignFleetAgent({
+    kind: "hub",
+    binaryPath: spec.binaryPath,
+    hubPort: 18781, // foreign agent below uses 14781
+    dirs: [UNIT_DIR],
+    ownFiles: [],
+    list: () => ["com.meall.fleet.ui.plist"],
+    read: () => rolloutHubPlist("/usr/local/fleet-rollout/fleet"),
+  });
+  assert.equal(found, undefined);
+  // Same port → refused, plist and systemd env forms both parsed.
+  assert.equal(foreignHubPort(rolloutHubPlist("/x/fleet")), "14781");
+  assert.equal(foreignHubPort("Environment=FLEET_HUB_PORT=15000\n"), "15000");
+  assert.equal(foreignHubPort("no port mentioned"), "14781");
+  assert.ok(findForeignFleetAgent({
+    kind: "hub",
+    binaryPath: spec.binaryPath,
+    hubPort: 14781,
+    dirs: [UNIT_DIR],
+    ownFiles: [],
+    list: () => ["com.meall.fleet.ui.plist"],
+    read: () => rolloutHubPlist("/usr/local/fleet-rollout/fleet"),
+  }));
 });
 
 test("a differently named foreign HUB agent running a checkout's src/main.ts is refused", () => {
