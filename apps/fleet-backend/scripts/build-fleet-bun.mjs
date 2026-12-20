@@ -78,6 +78,27 @@ run("npm", ["--prefix", backendDir, "run", "-s", "pack:bundle"]);
 await stageBundle(repoRoot, bundleStage);
 console.log(`[build-fleet-bun] bundle staged at ${bundleStage}`);
 
+// #187: stage the backend prompts (the single canonical pack-authoring.md) as
+// a third --asset so the compiled binary can serve pack_authoring_guide
+// without ENOENT on /$bunfs paths.
+const promptsStage = join(distDir, "fleet-prompts");
+await stagePrompts(backendDir, promptsStage);
+console.log(`[build-fleet-bun] prompts staged at ${promptsStage}`);
+
+async function stagePrompts(backendDir, stageDir) {
+  const { rm, mkdir, copyFile, readdir } = await import("node:fs/promises");
+  const sourceDir = join(backendDir, "prompts");
+  if (!existsSync(join(sourceDir, "pack-authoring.md"))) {
+    console.error(`[build-fleet-bun] prompts/pack-authoring.md not found at ${sourceDir}`);
+    process.exit(1);
+  }
+  await rm(stageDir, { recursive: true, force: true });
+  await mkdir(join(stageDir, "prompts"), { recursive: true });
+  for (const file of await readdir(sourceDir)) {
+    await copyFile(join(sourceDir, file), join(stageDir, "prompts", file));
+  }
+}
+
 async function provisionPacks(repoRoot, bin) {
   const { existsSync } = await import("node:fs");
   const { execFileSync } = await import("node:child_process");
@@ -113,7 +134,7 @@ for (const target of targets) {
   console.log(`[build-fleet-bun] building ${target} -> ${outfile}`);
   execFileSync(
     "bun",
-    ["build", "--compile", `--target=${bunTarget(target)}`, `--asset=${feDist}`, `--asset=${bundleStage}`, entry, `--outfile=${outfile}`],
+    ["build", "--compile", `--target=${bunTarget(target)}`, `--asset=${feDist}`, `--asset=${bundleStage}`, `--asset=${promptsStage}`, entry, `--outfile=${outfile}`],
     { cwd: backendDir, stdio: "inherit" },
   );
   const info = statSync(outfile);

@@ -18,7 +18,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { embeddedBundle, extractEmbeddedBundle, type EmbeddedBundle } from "./embedded-bundle.js";
+import { embeddedBundle, embeddedFiles, extractEmbeddedBundle, type EmbeddedBundle } from "./embedded-bundle.js";
 import { coreServiceCommands, defaultCoreSpec, systemdUserAvailable } from "./core-service.js";
 import { defaultHubGuardDeps, serviceCommands } from "./service.js";
 import { ensureFleetToken, defaultFleetEnvFile } from "./token.js";
@@ -57,11 +57,6 @@ export function parseInstallFlags(argv: readonly string[]): { coreOnly: boolean 
   return { coreOnly };
 }
 
-/** Bun.embeddedFiles, typed loosely so tests can inject their own lists. */
-export function embeddedFiles(): readonly { name: string; arrayBuffer(): Promise<ArrayBuffer> }[] | undefined {
-  return (globalThis as { Bun?: { embeddedFiles?: readonly { name: string; arrayBuffer(): Promise<ArrayBuffer> }[] } })
-    .Bun?.embeddedFiles;
-}
 
 /**
  * Run the full install. Prints progress and the final ready summary; exits
