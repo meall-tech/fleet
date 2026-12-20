@@ -79,7 +79,7 @@ test("pushAuthorize: scoped token works remotely, operator key stays loopback-on
   let handled = false;
   dual(
     {
-      socket: { remoteAddress: "192.168.1.20" },
+      socket: { remoteAddress: "203.0.113.20" },
       get: (name: string) =>
         name.toLowerCase() === "authorization" ? `Bearer ${TOKEN}` : "127.0.0.1:4781",
     } as never,
@@ -95,7 +95,7 @@ test("pushAuthorize: scoped token works remotely, operator key stays loopback-on
   const rejected = fakeRes();
   dual(
     {
-      socket: { remoteAddress: "192.168.1.20" },
+      socket: { remoteAddress: "203.0.113.20" },
       get: (name: string) =>
         name.toLowerCase() === "authorization" ? `Bearer ${key}` : "127.0.0.1:4781",
     } as never,
