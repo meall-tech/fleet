@@ -3,11 +3,12 @@
 // install/uninstall/service/status/ui/tui; checkout mode and ./fleet stay
 // unchanged. `serve` is the explicit backend subcommand (a bare `fleet` shows help).
 // runs the fleet-backend server.
-import { mkdirSync } from "node:fs";
+import { readSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { readSync } from "node:fs";
 import { serviceCommands } from "./cli/service.js";
+import { coreServiceCommands, defaultCoreSpec } from "./cli/core-service.js";
+import { runInstall } from "./cli/install.js";
 import { statusCommand } from "./cli/status.js";
 // #175 hardening: a deployed binary must identify itself (`fleet --version`);
 // the version is read from the bundled package manifest at build time.
@@ -22,8 +23,9 @@ const usage = `Usage: fleet COMMAND
   status [--json]    Show configured devices via the local Web UI hub
   version            Print the fleet version embedded in this binary
   service install|update|start|stop|restart|status|uninstall  Manage the local Web UI service
-  install            Install the local Web UI service (Linux systemd / macOS launchd) and start it
-  uninstall [--purge]  Remove the service; keep data unless --purge (type PURGE to confirm)
+  install [--core]   First-run install: token + core service + pack bundle, and (unless
+                     --core) the Web UI service, then prints a ready summary
+  uninstall [--purge]  Remove the services; keep data unless --purge (type PURGE to confirm)
   help               Show this help
 
 Single-binary notes:
@@ -119,17 +121,26 @@ export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
     case "status":
       return statusCommand(rest);
     case "service": {
-      const commands = serviceCommands();
-      const action = rest[0];
+      // `fleet service <action>` targets the Web UI hub (back-compat);
+      // `fleet service ui <action>` and `fleet service core <action>` are explicit.
+      let args = rest;
+      let commands = serviceCommands() as unknown as Record<string, (options?: { ifInstalled?: boolean }) => void>;
+      if (args[0] === "ui" || args[0] === "core") {
+        const component = args.shift();
+        if (component === "core") commands = coreServiceCommands(defaultCoreSpec()) as unknown as typeof commands;
+      }
+      const action = args[0];
       const fn = commands[action as keyof typeof commands];
       if (!fn) {
-        process.stderr.write("Usage: fleet service install|update|start|stop|restart|status|uninstall\n");
+        process.stderr.write(
+          "Usage: fleet service [ui|core] install|update|start|stop|restart|status|uninstall\n",
+        );
         process.exit(2);
       }
       if (action === "update") {
         // Mirror ./fleet service update [--if-installed]: skip quietly when no
         // service for this binary is installed.
-        const flags = rest.slice(1);
+        const flags = args.slice(1);
         const ifInstalled = flags.includes("--if-installed");
         if (flags.some((f) => f !== "--if-installed")) {
           process.stderr.write("Usage: fleet service update [--if-installed]\n");
@@ -141,22 +152,10 @@ export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
       fn();
       return;
     }
-    case "install": {
-      if (process.platform !== "linux" && process.platform !== "darwin") {
-        console.error(`A full Fleet install supports Linux with systemd and macOS; ${process.platform} is not supported.`);
-        process.exit(1);
-      }
-      mkdirSync(join(fleetHome(), "start"), { recursive: true });
-      serviceCommands().install();
-      serviceCommands().start();
-      const host = process.env.FLEET_HUB_HOST ?? "127.0.0.1";
-      const port = process.env.FLEET_HUB_PORT ?? "14781";
-      console.log(`MeAll Fleet installed. UI: http://${host}:${port}/`);
-      console.log(
-        "Binary-mode install runs the Web UI hub; connect devices in the hub UI (attach/attach-docker) or with a source checkout's `./fleet device ...`.",
-      );
-      return;
-    }
+    case "install":
+      // Full first-run experience (token, core service, pack bundle, Web UI
+      // service, ready summary); --core installs the core only.
+      return runInstall(rest);
     case "uninstall": {
       let purge = false;
       for (const arg of rest) {
@@ -175,6 +174,9 @@ export function runCli(argv = process.argv.slice(2)): void | Promise<void> {
           process.exit(1);
         }
       }
+      const coreResult = coreServiceCommands(defaultCoreSpec()).uninstall();
+      if (!coreResult.ok) console.error(coreResult.message);
+      else if (coreResult.note && coreResult.note !== "No core service installed.") console.log(coreResult.note);
       serviceCommands().uninstall();
       if (purge) {
         rm_(fleetHome());

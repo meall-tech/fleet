@@ -11,7 +11,7 @@
 // time; the artifact itself still needs no node/npm at runtime. Set
 // FLEET_BUN_SKIP_WEB_BUILD=1 to reuse an existing apps/fleet-web-fe/dist.
 import { execFileSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,13 +59,56 @@ if (!existsSync(join(feDist, "index.html"))) {
   process.exit(1);
 }
 
+// Core pack bundle (#154/#175): provision pack sources' dependencies (the
+// bundle archives are built from the pack sources, which bundle their own
+// deps), build every bundle archive, and stage a self-contained bundle dir
+// (packs/bundle.json + archives) that is embedded in the binary with a second
+// --asset. `fleet install` extracts it into FLEET_HOME and points the core
+// service's FLEET_PACK_BUNDLE_DIR at it, so a fresh machine gets the full
+// bundle without node/npm or a checkout.
+const bundleStage = join(distDir, "fleet-bundle");
+console.log("[build-fleet-bun] building the core pack bundle (npm run pack:bundle)");
+await provisionPacks(repoRoot, "bun");
+run("npm", ["--prefix", backendDir, "run", "-s", "pack:bundle"]);
+await stageBundle(repoRoot, bundleStage);
+console.log(`[build-fleet-bun] bundle staged at ${bundleStage}`);
+
+async function provisionPacks(repoRoot, bin) {
+  const { existsSync } = await import("node:fs");
+  const { execFileSync } = await import("node:child_process");
+  const manifest = JSON.parse(existsSync(join(repoRoot, "packs", "bundle.json"))
+    ? readFileSync(join(repoRoot, "packs", "bundle.json"), "utf8")
+    : "{}\n");
+  for (const pack of manifest.packs ?? []) {
+    const dir = pack.source ? join(repoRoot, pack.source) : undefined;
+    if (!dir || !existsSync(join(dir, "package.json"))) continue;
+    if (existsSync(join(dir, "node_modules", ".package-lock.json"))) continue;
+    console.log(`[build-fleet-bun] provisioning pack deps (${bin} install): ${pack.source}`);
+    execFileSync(bin, ["install", "--frozen-lockfile"], { cwd: dir, stdio: "inherit" });
+  }
+}
+
+async function stageBundle(repoRoot, stageDir) {
+  const { rm, mkdir, copyFile, readFile, writeFile } = await import("node:fs/promises");
+  await rm(stageDir, { recursive: true, force: true });
+  await mkdir(join(stageDir, "packs"), { recursive: true });
+  await copyFile(join(repoRoot, "packs", "bundle.json"), join(stageDir, "packs", "bundle.json"));
+  const manifest = JSON.parse(await readFile(join(repoRoot, "packs", "bundle.json"), "utf8"));
+  for (const pack of manifest.packs) {
+    if (!pack.archive) continue;
+    const out = join(stageDir, pack.archive);
+    await mkdir(join(out, ".."), { recursive: true });
+    await copyFile(join(repoRoot, pack.archive), out);
+  }
+}
+
 await mkdir(distDir, { recursive: true });
 for (const target of targets) {
   const outfile = join(distDir, defaultName[target] ?? `fleet-${target.replace(/^bun-/, "")}`);
   console.log(`[build-fleet-bun] building ${target} -> ${outfile}`);
   execFileSync(
     "bun",
-    ["build", "--compile", `--target=${target}`, `--asset=${feDist}`, entry, `--outfile=${outfile}`],
+    ["build", "--compile", `--target=${target}`, `--asset=${feDist}`, `--asset=${bundleStage}`, entry, `--outfile=${outfile}`],
     { cwd: backendDir, stdio: "inherit" },
   );
   const info = statSync(outfile);
