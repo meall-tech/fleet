@@ -22,6 +22,7 @@ jobs:
           npm --prefix packs/proactive-ops ci --ignore-scripts
           npm --prefix packs/browser ci --ignore-scripts
           npm --prefix packs/kanban ci --ignore-scripts
+          npm --prefix packs/cloudflare-artifacts ci --ignore-scripts
 
       - name: SDK check and tests
         run: |
@@ -30,6 +31,11 @@ jobs:
 
       - name: Kanban pack tests
         run: npm --prefix packs/kanban test
+
+      - name: Cloudflare Artifacts pack tests
+        run: |
+          npm --prefix packs/cloudflare-artifacts run check
+          npm --prefix packs/cloudflare-artifacts test
 
       - name: Backend check and tests
         run: |
