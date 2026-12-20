@@ -60,7 +60,21 @@ The vendored Tuxee source under `vendor/tuxee/` keeps its upstream MIT license a
 
 ## Install
 
-One command installs everything on Linux with systemd or on macOS:
+No checkout, one command (user mode, single binary): the `get-fleet.sh` release
+asset detects your OS/arch, verifies the checksum **before** running anything,
+installs `~/.local/bin/fleet`, and hands off to `fleet install` (which sets
+Fleet itself up — token, pack bundle, services):
+
+```sh
+curl -fsSL https://github.com/meall-tech/fleet/releases/latest/download/get-fleet.sh | sh
+```
+
+Flags: `--core-only` (skip the Web UI service), `--no-setup` (binary only),
+`--help`. See [install-and-upgrade](docs/install-and-upgrade.md) for the manual
+alternative and what `get-fleet.sh` bootstraps vs what `fleet install` does.
+
+From a source checkout (developer mode), one command installs everything on
+Linux with systemd or on macOS:
 
 ```sh
 ./fleet install all

@@ -15,6 +15,9 @@
 # starting with `v`. The resulting release assets are:
 #   fleet-linux-x64  fleet-linux-arm64  fleet-darwin-x64  fleet-darwin-arm64
 #   SHA256SUMS
+#   get-fleet.sh  (issue #181: the `curl | sh` bootstrap installer; attaching it
+#   to every release keeps the stable URL .../releases/latest/download/get-fleet.sh
+#   pointing at a script whose default install source is that same release)
 # Re-running the workflow on an existing release re-uploads with --clobber.
 #
 # Proven vs claimed: the linux-x64 target is smoke-tested here (boots, /healthz,
@@ -110,6 +113,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Resolve the release tag
         id: tag
         run: |
@@ -141,6 +145,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
+          # get-fleet.sh (#181): attach the bootstrap installer too, so
+          # https://github.com/meall-tech/fleet/releases/latest/download/get-fleet.sh
+          # is stable. Script default = releases/latest = this release.
+          script="${{ github.workspace }}/scripts/get-fleet.sh"
           gh release upload "${{ steps.tag.outputs.tag }}" \
             fleet-linux-x64 fleet-linux-arm64 fleet-darwin-x64 fleet-darwin-arm64 \
-            SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+            SHA256SUMS "$script" --clobber --repo "$GITHUB_REPOSITORY"

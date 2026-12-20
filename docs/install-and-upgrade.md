@@ -18,18 +18,41 @@ Download the binary for your platform from a GitHub release — assets are named
 `fleet-darwin-arm64`) — verify it against the release's single combined
 `SHA256SUMS`, and put it on your `PATH`:
 
+The canonical one-liner is the `get-fleet.sh` release asset:
+
 ```sh
+curl -fsSL https://github.com/meall-tech/fleet/releases/latest/download/get-fleet.sh | sh
+```
+
+`get-fleet.sh` only **bootstraps the binary**: it detects your OS/arch, downloads
+`fleet-<os>-<arch>` plus the release's combined `SHA256SUMS` into a temp dir,
+verifies the checksum **before** anything it downloaded is executed or
+installed, then installs to `~/.local/bin/fleet` (warns if that dir is not on
+`PATH`; `FLEET_INSTALL_DIR` overrides) — backing up a previously installed
+binary to `fleet.bak-<timestamp>` and, when a service is already installed,
+running `fleet service update`/`fleet service core update` so the replacement is
+picked up. It then hands off to `fleet install`, which sets Fleet itself up
+(token, pack bundle, core + Web UI services).
+
+Flags: `--core-only` maps to `fleet install --core` (skip the Web UI service),
+`--no-setup` installs the binary only and skips the handoff, `--help` prints
+usage. `FLEET_INSTALL_VERSION` (or a first argument) pins a release version
+instead of the latest one.
+
+Manual alternative (no script): download the binary for your platform from a
+release — assets are named `fleet-<os>-<arch>` — verify it against the release's
+single combined `SHA256SUMS`, and put it on your `PATH`:
+
+```sh
+curl -fsSLO https://github.com/meall-tech/fleet/releases/latest/download/fleet-darwin-arm64
+curl -fsSLO https://github.com/meall-tech/fleet/releases/latest/download/SHA256SUMS
 sha256sum -c <(grep ' fleet-darwin-arm64$' SHA256SUMS)
 sudo install -m 0755 fleet-darwin-arm64 /usr/local/bin/fleet   # or ~/.local/bin
 ```
 
-(The checksum file lists all four targets; grep for your platform's asset name.)
-
-For convenience, `scripts/install-fleet.sh` (in the repository, not published
-yet as a `curl | sh` URL) does the download-for-your-os/arch, `SHA256SUMS`
-verification, install to `~/.local/bin`, and `fleet install` sequence. A
-documented `curl | sh` release URL ships with the first binary release; do not
-reuse it before then:
+(The checksum file lists all four targets; grep for your platform's asset name.
+`scripts/install-fleet.sh` in the repository remains as the pre-`get-fleet.sh`
+in-checkout variant.)
 
 Then, on a machine with **nothing installed**:
 
