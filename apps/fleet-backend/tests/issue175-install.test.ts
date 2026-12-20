@@ -258,8 +258,25 @@ test("release workflow (source review): four targets, SHA256SUMS, contents write
   assert.match(yaml, /types: \[published\]/);
   assert.match(yaml, /permissions:\s*\n\s*contents:\s*write/);
   assert.match(yaml, /sha256sum/);
+  // Hash only regular files: build:full leaves the fleet-bundle staging
+  // DIRECTORY in dist/, and `sha256sum fleet fleet-*` over it fails the step
+  // under bash -e (and `gh release upload dist/fleet*` would upload a dir).
+  assert.match(yaml, /find \.[^\n]*-type f/);
+  assert.ok(!/sha256sum fleet fleet-/.test(yaml), "SHA256SUMS must not glob directories");
+  assert.ok(!/gh release upload[^\n]*dist\/fleet\*/.test(yaml), "upload must use an explicit file list, not a dist/fleet* glob");
   assert.match(yaml, /gh release upload/);
   assert.match(yaml, /--clobber/);
+  // The smoke env alone is not enough: config.ts refuses to boot without a
+  // >=32-char FLEET_TOKEN, so the token must be provisioned before serve.
+  const tokenIdx = yaml.search(/FLEET_TOKEN=/);
+  const serveIdx = yaml.search(/dist\/fleet serve/);
+  assert.ok(tokenIdx >= 0, "smoke must provision FLEET_TOKEN");
+  assert.ok(serveIdx > tokenIdx, "FLEET_TOKEN must be written before `fleet serve` starts");
+  assert.match(yaml, /backend\.env/);
+  // The hub must still be alive for the status smoke check.
+  const killIdx = yaml.search(/kill "\$backend_pid"/);
+  const statusIdx = yaml.search(/fleet status --json/);
+  assert.ok(statusIdx < killIdx, "status smoke must run while the hub is up");
   assert.match(yaml, /fleet\s+serve/); // smoke test boots the backend, not a browser
   assert.ok(!/playwright|puppeteer/i.test(yaml));
 });
@@ -270,6 +287,29 @@ test("release workflow smoke uses a temporary FLEET_HOME and non-default ports",
   // Dynamic, run-scoped ports (never the operator's live 14781/14780 defaults).
   assert.match(yaml, /FLEET_PORT: \$\{\{ 1\d{4} \+ github\.run_id/);
   assert.match(yaml, /FLEET_HUB_PORT: \$\{\{ 2\d{4} \+ github\.run_id/);
+});
+
+test("fleet status degrades gracefully with no hub running (no raw fetch stack trace)", async () => {
+  // hubUnreachableMessage is the exported friendly-error helper used by the
+  // fetch catch in statusCommand; assert its message and that status.ts routes
+  // fetch failures through it instead of letting the rejection escape.
+  const { hubUnreachableMessage } = await import("../src/cli/status.js");
+  const msg = hubUnreachableMessage("127.0.0.1", "14781");
+  assert.match(msg, /Hub not reachable/);
+  assert.match(msg, /fleet ui/);
+  const src = await readFile(new URL("../src/cli/status.ts", import.meta.url), "utf8");
+  assert.match(src, /try \{\s*response = await fetch/);
+  assert.match(src, /catch \{\s*\/\/ No hub listening/);
+  assert.match(src, /hubUnreachableMessage\(host, port\)/);
+});
+
+test("runInstall summary reflects a refused/degraded core instead of claiming readiness", async () => {
+  const src = await readFile(new URL("../src/cli/install.ts", import.meta.url), "utf8");
+  // The ready header is conditional on failure...
+  assert.match(src, /failed \? "Fleet is NOT fully installed/);
+  // ...and a failed core service surfaces foreground instructions, not a ready core line.
+  assert.match(src, /coreFailed/);
+  assert.match(src, /Core:      run `fleet serve` in the foreground/);
 });
 
 test("bundle staging marker exists in the full build script and embeds the bundle asset", async () => {

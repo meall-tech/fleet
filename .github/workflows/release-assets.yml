@@ -53,7 +53,14 @@ jobs:
           FLEET_HUB_HOST: 127.0.0.1
           FLEET_HUB_PORT: ${{ 28000 + github.run_id % 1000 }}
         run: |
-          mkdir -p "$FLEET_HOME/start"
+          # config.ts refuses to boot without a >=32-char FLEET_TOKEN, so mint
+          # one up front (same shape scripts/token.ts writes to backend.env;
+          # never run `fleet install` here — it would start a real user service
+          # on the runner and race the smoke server for the same ports).
+          mkdir -p -m 700 "$FLEET_HOME"
+          token="fleet_$(head -c 32 /dev/urandom | base64 | tr '/+' '_-' | tr -d '=\n')"
+          umask 177
+          printf 'FLEET_TOKEN=%s\n' "$token" > "$FLEET_HOME/backend.env"
           dist/fleet serve &
           backend_pid=$!
           dist/fleet ui &
@@ -65,6 +72,8 @@ jobs:
             [ "$ok" = 1 ] && [ "$hub_ok" = 1 ] && break
             sleep 1
           done
+          # The status smoke check needs the hub alive, so run it before killing.
+          dist/fleet status --json | grep -q devices
           kill "$backend_pid" "$hub_pid" 2>/dev/null || true
           [ "$ok" = 1 ] || { echo "::error::backend never answered /healthz"; exit 1; }
           [ "$hub_ok" = 1 ] || { echo "::error::hub never answered /"; exit 1; }
@@ -72,12 +81,19 @@ jobs:
           [ -n "$asset" ] || { echo "::error::no asset referenced by embedded index.html"; exit 1; }
           curl -sf -o /dev/null "http://$FLEET_HUB_HOST:$FLEET_HUB_PORT/$asset" || { echo "::error::embedded asset 404"; exit 1; }
           dist/fleet tui --help >/dev/null
-          dist/fleet status --json | grep -q devices
 
+      # build:full leaves the fleet-bundle staging DIRECTORY in dist/, so hash
+      # and upload regular files only (a directory in the list makes sha256sum
+      # and `gh release upload` both fail).
       - name: Compute SHA256SUMS
         run: |
           cd dist
-          sha256sum fleet fleet-* 2>/dev/null | sort > SHA256SUMS
+          rm -f SHA256SUMS
+          mapfile -t assets < <(find . -maxdepth 1 -type f -name 'fleet*' -printf '%f\n' | sort)
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "::error::no fleet artifacts found in dist/"; exit 1
+          fi
+          printf '%s\n' "${assets[@]}" | xargs sha256sum > SHA256SUMS
           cat SHA256SUMS
 
       - name: Upload binary and checksums to the GitHub release
@@ -89,4 +105,7 @@ jobs:
           else
             tag="${{ github.ref_name }}"
           fi
-          gh release upload "$tag" dist/fleet* dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          cd dist
+          mapfile -t assets < <(find . -maxdepth 1 -type f -name 'fleet*' -printf '%f\n' | sort)
+          # shellcheck disable=SC2086
+          gh release upload "$tag" ${assets[@]} SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

@@ -80,6 +80,7 @@ export async function runInstall(argv: string[] = process.argv.slice(2)): Promis
   const envFile = defaultFleetEnvFile();
   const lines: string[] = [];
   let failed = false;
+  let coreFailed = false;
 
   // 1. Token bootstrap (kept on re-runs).
   const token = ensureFleetToken(envFile);
@@ -108,7 +109,10 @@ export async function runInstall(argv: string[] = process.argv.slice(2)): Promis
   if (!coreInstall.ok) {
     console.error(coreInstall.message);
     if (coreInstall.reason === "external") coreExternal = true; // e.g. a checkout's system unit exists
-    else failed = true;
+    else {
+      failed = true;
+      coreFailed = true;
+    }
   } else {
     lines.push(`Core: ${coreInstall.note ?? "installed"}`);
   }
@@ -117,6 +121,7 @@ export async function runInstall(argv: string[] = process.argv.slice(2)): Promis
     if (!started.ok) {
       console.error(started.message);
       failed = true;
+      coreFailed = true;
     } else {
       lines.push("Core: started as a user service (Restart=on-failure)");
     }
@@ -150,9 +155,12 @@ export async function runInstall(argv: string[] = process.argv.slice(2)): Promis
   const host = process.env.FLEET_HUB_HOST ?? "127.0.0.1";
   const port = process.env.FLEET_HUB_PORT ?? "14781";
   lines.push("");
-  lines.push("Fleet is ready.");
+  // Only claim readiness when nothing hard-failed above; a refused/degraded
+  // core must not ship a mixed "Fleet is ready." signal to first-run users.
+  lines.push(failed ? "Fleet is NOT fully installed — fix the messages above, then re-run `fleet install`." : "Fleet is ready.");
   lines.push(`  Data dir:  ${home}`);
-  if (!coreExternal) lines.push("  Core:      this binary's `fleet serve`, managed by `fleet service core …`");
+  if (coreFailed) lines.push("  Core:      run `fleet serve` in the foreground (service install/start failed above)");
+  else if (!coreExternal) lines.push("  Core:      this binary's `fleet serve`, managed by `fleet service core …`");
   lines.push(
     failed && !coreOnly
       ? "  Web UI:    run `fleet ui` in the foreground (service install failed above)"

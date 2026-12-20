@@ -39,6 +39,14 @@ export function formatNetworkStatus(network: NetworkStatus): string {
   return lines.join("\n");
 }
 
+/** Friendly message for a hub that cannot be reached at all (fetch threw). */
+export function hubUnreachableMessage(host: string, port: string): string {
+  return (
+    `Hub not reachable at http://${host}:${port} — it is probably not running.\n` +
+    "Start it with `fleet ui` (Web UI + hub), or check the core with `fleet service core status`."
+  );
+}
+
 export async function statusCommand(argv: string[]): Promise<void> {
   if (argv.length > 1 || (argv[0] && argv[0] !== "--json")) {
     console.error("Usage: fleet status [--json]");
@@ -46,7 +54,14 @@ export async function statusCommand(argv: string[]): Promise<void> {
   }
   const host = process.env.FLEET_HUB_HOST ?? "127.0.0.1";
   const port = process.env.FLEET_HUB_PORT ?? "14781";
-  const response = await fetch(`http://${host}:${port}/api/network`);
+  let response: Response;
+  try {
+    response = await fetch(`http://${host}:${port}/api/network`);
+  } catch {
+    // No hub listening: report it plainly instead of a raw fetch stack trace.
+    console.error(hubUnreachableMessage(host, port));
+    process.exit(1);
+  }
   if (!response.ok) {
     console.error(`Hub at http://${host}:${port} answered ${response.status}.`);
     process.exit(1);
