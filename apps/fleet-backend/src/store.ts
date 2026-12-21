@@ -908,12 +908,24 @@ export class Store {
     return this.serializeSessions(() => this.installPackRuntimeNow(id, runtime));
   }
 
+  /** The live runtime module instance for a pack, when one is loaded in this process (#191). */
+  packRuntime(id: string): PackRuntime | undefined { return this.runtimes.get(id); }
+
   private async installPackRuntimeNow(id: string, runtime: PackRuntime) {
     if (this.runtimes.has(id)) throw invalid(`Pack ${id} is already loaded`);
     const prepared: { opened: Opened; row: SessionRow; bundle: ContributionBundle }[] = [];
+    const failedSessions = new Set<string>();
     for (const opened of this.opened.values()) {
       const row = opened.row;
-      prepared.push({ opened, row, bundle: opened.packs.prepare(id, await this.packInitialization(id, () => runtime.session(this.packSession(id, row), ctx))) });
+      try {
+        prepared.push({ opened, row, bundle: opened.packs.prepare(id, await this.packInitialization(id, () => runtime.session(this.packSession(id, row), ctx))) });
+      } catch (error) {
+        // One session's failed contribution preparation degrades only that session; the runtime still
+        // installs for every other open session (#191).
+        this.noteSessionPackError(row.id, id);
+        this.packs.noteFailure(id, `Session ${row.name}: ${error instanceof Error ? error.message : String(error)}`);
+        failedSessions.add(row.id);
+      }
     }
     await this.validatePackOwners([...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()]).concat(prepared.map(({ bundle }) => bundle)));
     for (const { opened, bundle } of prepared) {
@@ -930,8 +942,160 @@ export class Store {
     if (!this.packs.isActive(id)) await this.capturePackDrain(id);
     else for (const { opened } of prepared) await this.clearPackDrain(id, opened.harness);
     if (!this.recoveryHeld) for (const { row } of prepared)
-      await this.packInitialization(id, async () => { await runtime.ready?.(this.packSession(id, row), ctx); });
+      await this.packInitialization(id, async () => {
+        try { await runtime.ready?.(this.packSession(id, row), ctx); }
+        catch (error) {
+          this.noteSessionPackError(row.id, id);
+          this.packs.noteFailure(id, `Session ${row.name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      });
+    if (failedSessions.size) this.notify();
   }
+
+  /**
+   * Hot refresh: replace an already-loaded pack runtime module instance in every open session that
+   * contributes it, without closing or reopening any session harness (#191). Sessions with in-flight
+   * pack work are never swapped mid-task: the whole refresh defers and each affected session gets a
+   * persisted notice instead. A per-session refresh failure is isolated: that session keeps (or is
+   * restored to) the previous contribution while the rest of the upgrade proceeds.
+   */
+  refreshPackRuntime(id: string, runtime: PackRuntime): Promise<{ refreshed: string[]; deferred: string[]; failed: { sessionId: string; message: string }[] }> {
+    return this.serializeSessions(() => this.refreshPackRuntimeNow(id, runtime));
+  }
+
+  /** Session ids whose in-flight pack work blocks a hot runtime refresh (#191). */
+  async packBusySessions(id: string): Promise<string[]> {
+    const busy: string[] = [];
+    for (const [sessionId, opened] of this.opened) {
+      if (!opened.packs.bundles.has(id)) continue;
+      if (await this.sessionHasPackLiveWork(id, sessionId, opened)) busy.push(sessionId);
+    }
+    return busy;
+  }
+
+  private async refreshPackRuntimeNow(id: string, runtime: PackRuntime) {
+    const prior = this.runtimes.get(id);
+    if (!prior) throw invalid(`Pack ${id} is not loaded`);
+    const contributing = [...this.opened.entries()].filter(([, opened]) => opened.packs.bundles.has(id));
+    const deferred = await this.packBusySessions(id);
+    if (deferred.length) {
+      this.notePackUpgradeDeferral(id, deferred.length,
+        `Pack ${id} was upgraded, but this session has in-flight pack work; the session keeps running the previous version until the work settles and the runtime is reloaded, or the session is restarted`);
+      return { refreshed: [], deferred, failed: [] as { sessionId: string; message: string }[] };
+    }
+    // A completed refresh clears any stale deferral notices before the new per-session notices land.
+    this.clearPackUpgradeDeferral(id);
+    await prior.quiesce(ctx);
+    const prepared: { opened: Opened; row: SessionRow; bundle: ContributionBundle }[] = [];
+    const failed: { sessionId: string; message: string }[] = [];
+    for (const [sessionId, opened] of contributing) {
+      try {
+        opened.packs.remove(id);
+        const bundle = opened.packs.prepare(id, await this.packInitialization(id, () => runtime.session(this.packSession(id, opened.row), ctx)));
+        prepared.push({ opened, row: opened.row, bundle });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        failed.push({ sessionId, message });
+        this.noteSessionPackError(sessionId, id);
+        // Isolation: restore the previous contribution so the session keeps working on the old version.
+        try {
+          opened.packs.publish(opened.packs.prepare(id, await this.packInitialization(id, () => prior.session(this.packSession(id, opened.row), ctx))));
+          this.notePackSessionNotice(sessionId, id, `Pack ${id} could not be refreshed in this session (${message}); the session keeps running the previous version`);
+        } catch (restoreError) {
+          // Nothing salvageable: the session degrades without the pack until it is reopened.
+          this.notePackSessionNotice(sessionId, id, `Pack ${id} could not be refreshed in this session (${message}) and the previous contribution could not be restored (${restoreError instanceof Error ? restoreError.message : String(restoreError)}); restart the session`);
+        }
+      }
+    }
+    try {
+      if (prepared.length) {
+        await this.validatePackOwners(
+          [...this.opened.values()].flatMap((opened) => [...opened.packs.bundles.values()])
+            .concat(prepared.map(({ bundle }) => bundle)));
+      }
+    } catch (error) {
+      // A global ownership conflict rolls every session back to the previous version; nothing swapped.
+      for (const { opened } of prepared) {
+        opened.packs.remove(id);
+        try {
+          const restored = opened.packs.prepare(id, await this.packInitialization(id, () => prior.session(this.packSession(id, opened.row), ctx)));
+          opened.packs.publish(restored);
+        } catch { /* leave the degraded session; the upgrade is already failing */ }
+      }
+      throw error;
+    }
+    for (const { opened, bundle } of prepared) {
+      const writers = this.writerNames(opened.packs, bundle);
+      for (const record of await this.scanAll(opened.harness))
+        await opened.harness.commit((tx) => reconcileAgentTools(tx, record.id, writers), ctx);
+      await this.rememberPackMembers(opened.harness, bundle);
+    }
+    for (const { opened, bundle } of prepared) {
+      opened.packs.publish(bundle);
+      for (const { extension } of bundle.extensions) opened.extensions[extension.name] = extension;
+    }
+    this.runtimes.set(id, runtime);
+    if (!this.packs.isActive(id)) await this.capturePackDrain(id);
+    else for (const { opened } of prepared) await this.clearPackDrain(id, opened.harness);
+    if (!this.recoveryHeld) for (const { row } of prepared)
+      await this.packInitialization(id, async () => {
+        try { await runtime.ready?.(this.packSession(id, row), ctx); }
+        catch (error) {
+          this.noteSessionPackError(row.id, id);
+          this.packs.noteFailure(id, `Session ${row.name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      });
+    this.notify();
+    return { refreshed: prepared.map(({ row }) => row.id), deferred, failed };
+  }
+
+  /** Per-session live work for one pack: the granular swap-safety gate for hot refreshes (#191).
+   *  Unlike packHasLiveWork, this excludes caution-scoped session errors so unrelated failures never
+   *  block a refresh of a session that demonstrably has no in-flight pack work. */
+  private async sessionHasPackLiveWork(id: string, sessionId: string, opened: Opened): Promise<boolean> {
+    const bundle = opened.packs.bundles.get(id);
+    if (!bundle) return false;
+    const ownedTools = new Set(bundle.extensions.flatMap(({ extension }) => (extension.tools ?? []).map((tool) => tool.name)));
+    const managed = new Set(Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}).filter((item) => item.packId === id).map((item) => item.agentId));
+    const inspection = await opened.harness.inspect(ctx);
+    const boundary = this.drainingWork.get(id)?.get(opened.harness);
+    if (inspection.submissions.some((submission) => boundary?.submissions.has(submission.id))) return true;
+    if (inspection.submissions.some((item) => managed.has(item.conversationId as number))) return true;
+    for (const { record } of inspection.tasks) {
+      if (boundary && await this.admitPackTask(id, opened.harness, record.id)) return true;
+      if (bundle.taskNames.has(record.kind) || managed.has(record.conversationId as number)) return true;
+      if (record.kind === "pi.tool") {
+        const label = await this.taskLabel(opened.harness, this.taskNode(record));
+        if (label?.label && ownedTools.has(label.label)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Persisted per-session notice that a hot upgrade could not be applied to the live runtime yet (#191). */
+  private packNotices = new Map<string, Map<string, string>>();
+  notePackUpgradeDeferral(id: string, sessionCount: number, message: string) {
+    for (const [sessionId, opened] of this.opened) {
+      if (!opened.packs.bundles.has(id) && !(this.sessionPackRefs.get(sessionId)?.has(id))) continue;
+      const notices = this.packNotices.get(sessionId) ?? new Map<string, string>();
+      notices.set(id, sessionCount > 0 ? message : `Pack ${id} was upgraded; restart the session to pick up the new version`);
+      this.packNotices.set(sessionId, notices);
+    }
+    this.notify();
+  }
+  /** Per-session notice for an isolated hot-refresh failure on that session (#191). */
+  private notePackSessionNotice(sessionId: string, id: string, message: string) {
+    const notices = this.packNotices.get(sessionId) ?? new Map<string, string>();
+    notices.set(id, message);
+    this.packNotices.set(sessionId, notices);
+    this.notify();
+  }
+  clearPackUpgradeDeferral(id: string) {
+    let changed = false;
+    for (const notices of this.packNotices.values()) { if (notices.delete(id)) changed = true; }
+    if (changed) this.notify();
+  }
+  packNoticesFor(sessionId: string): string[] { return [...(this.packNotices.get(sessionId)?.values() ?? [])]; }
 
   removePackRuntime(id: string) {
     return this.serializeSessions(async () => {
@@ -1111,23 +1275,8 @@ export class Store {
   async packHasLiveWork(id: string) {
     if ((this.packStarts.get(id) ?? 0) > 0) return true;
     for (const [sessionId, opened] of this.opened) {
-      const bundle = opened.packs.bundles.get(id);
-      if (!bundle) continue;
-      const ownedTools = new Set(bundle.extensions.flatMap(({ extension }) => (extension.tools ?? []).map((tool) => tool.name)));
-      const managed = new Set(Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}).filter((item) => item.packId === id).map((item) => item.agentId));
-      const inspection = await opened.harness.inspect(ctx);
-      const boundary = this.drainingWork.get(id)?.get(opened.harness);
-      if (inspection.submissions.some((submission) => boundary?.submissions.has(submission.id))) return true;
-      if (inspection.submissions.some((item) => managed.has(item.conversationId as number))) return true;
-      for (const { record } of inspection.tasks) {
-        if (boundary && await this.admitPackTask(id, opened.harness, record.id)) return true;
-        if (bundle.taskNames.has(record.kind) || managed.has(record.conversationId as number)) return true;
-        if (record.kind === "pi.tool") {
-          const label = await this.taskLabel(opened.harness, this.taskNode(record));
-          if (label?.label && ownedTools.has(label.label)) return true;
-        }
-      }
-      if (this.errors.has(sessionId)) return true;
+      if (await this.sessionHasPackLiveWork(id, sessionId, opened)) return true;
+      if (opened.packs.bundles.has(id) && this.errors.has(sessionId)) return true;
     }
     for (const { harness } of this.services.get(id)?.values() ?? []) {
       const inspection = await harness.inspect(ctx);
@@ -2373,7 +2522,8 @@ export class Store {
     if (!this.opened.has(row.id))
       return { ...this.sessionSummaryBase(row), busy: false, agents: [], error: this.errors.get(row.id) ?? "Session unavailable" };
     const agents = await this.agents(row);
-    return { ...this.sessionSummaryBase(row), busy: agents.some((a) => a.busy), agents, ...(this.recoveryHeld ? { error: this.errors.get(row.id) ?? "Session recovery is paused" } : {}) };
+    const notices = this.packNoticesFor(row.id);
+    return { ...this.sessionSummaryBase(row), busy: agents.some((a) => a.busy), agents, ...(notices.length ? { notices } : {}), ...(this.recoveryHeld ? { error: this.errors.get(row.id) ?? "Session recovery is paused" } : {}) };
   }
 
   async tree(): Promise<DeviceTree> {

@@ -131,6 +131,8 @@ export interface SessionSummary {
   dbPath: string;
   busy: boolean;
   error?: string;
+  /** Persisted per-session notices, e.g. that a hot pack upgrade could not be applied yet (#191). */
+  notices?: string[];
   agents: AgentSummary[];
   /** Automatic compaction thresholds, shared by every agent of the session. */
   compaction?: CompactionSettings;
