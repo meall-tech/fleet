@@ -8,13 +8,13 @@ const CHECKOUT_UNIT = `[Unit]
 Description=MeAll Fleet local UI hub
 
 [Service]
-WorkingDirectory=/home/jpt/Repositories/meall-tech/fleet/apps/fleet-web
-ExecStart=/home/jpt/Repositories/meall-tech/fleet/fleet ui
+WorkingDirectory=/srv/checkout/apps/fleet-web
+ExecStart=/srv/checkout/fleet ui
 `;
 
 const BINARY_UNIT = `[Service]
-WorkingDirectory=/home/jpt
-ExecStart=/home/jpt/.local/bin/fleet ui
+WorkingDirectory=/home/operator
+ExecStart=~/.local/bin/fleet ui
 `;
 
 test("detect: linux system core unit is reported", () => {
@@ -59,7 +59,7 @@ test("plan: a system core unit blocks and prescribes the exact sudo commands", (
 });
 
 test("plan: user-ui-unit removal is unblocked and sudo-free", () => {
-  const plan = migrationPlan([{ kind: "user-ui-unit", path: "/home/jpt/.config/systemd/user/meall-fleet-ui.service", detail: "x" }]);
+  const plan = migrationPlan([{ kind: "user-ui-unit", path: "~/.config/systemd/user/meall-fleet-ui.service", detail: "x" }]);
   assert.equal(plan.blocked, false);
   assert.deepEqual(plan.sudoCommands, []);
   assert.equal(plan.steps.length, 1);
