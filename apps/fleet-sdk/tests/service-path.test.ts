@@ -14,7 +14,7 @@ const exec = promisify(execFile);
 for (const service of ["systemd", "launchd"] as const) {
   test(`${service} service runs user-installed commands with the pinned Node and no workspace PATH entries`, async () => {
     const directory = await mkdtemp(join(tmpdir(), "fleet-service-path-"));
-    const saved = { HOME: process.env.HOME, PATH: process.env.PATH, FLEET_TEST_UNIT: process.env.FLEET_TEST_UNIT };
+    const saved = { HOME: process.env.HOME, PATH: process.env.PATH, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, FLEET_TEST_UNIT: process.env.FLEET_TEST_UNIT };
     const registry = new NetworkRegistry(join(directory, "network.sqlite"));
     try {
       const transport = join(directory, "transport"), pinned = join(directory, "pinned");
@@ -29,16 +29,21 @@ for (const service of ["systemd", "launchd"] as const) {
 const fs=require('node:fs'),crypto=require('node:crypto');
 fs.writeFileSync(process.argv[3],crypto.createHash('sha256').update(fs.readFileSync(process.argv[2])).digest('hex'));
 `, { mode: 0o700 });
-      // Capture only the generated unit; never invoke real sudo/systemctl in a test.
-      await writeFile(join(transport, "sudo"), `#!${process.execPath}
-const fs=require('node:fs'),args=process.argv.slice(2);
-if(args.join(' ')==='-n true')process.exit(0);
-const script=args.at(-1),start=script.indexOf("\\n")+1,end=script.indexOf("\\nFLEET_UNIT_EOF",start);
-if(start===0||end<0)throw Error('Unexpected service installation');
-fs.writeFileSync(process.env.FLEET_TEST_UNIT,script.slice(start,end));
+      // Isolate both service files and service managers from the operator's session.
+      await writeFile(join(transport, "sudo"), "#!/bin/sh\nexit 99\n", { mode: 0o700 });
+      await writeFile(join(transport, "systemctl"), `#!${process.execPath}
+const fs=require('node:fs'),path=require('node:path'),args=process.argv.slice(2);
+if(args[0]!=='--user')throw Error('Unexpected system service operation');
+if(args[1]==='daemon-reload'){
+  fs.copyFileSync(path.join(process.env.XDG_CONFIG_HOME,'systemd/user/meall-fleet-backend.service'),process.env.FLEET_TEST_UNIT);
+}else if(!['enable','restart'].includes(args[1])||args[2]!=='meall-fleet-backend'){
+  throw Error('Unexpected user service operation');
+}
 `, { mode: 0o700 });
+      await writeFile(join(transport, "loginctl"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
       await writeFile(join(transport, "launchctl"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
       process.env.HOME = directory;
+      process.env.XDG_CONFIG_HOME = join(directory, ".config");
       process.env.PATH = `${transport}:${tools}::.:relative:${dirname(process.execPath)}:${saved.PATH ?? "/usr/bin:/bin"}`;
       process.env.FLEET_TEST_UNIT = capture;
       const root = resolve(import.meta.dirname, "../../..");

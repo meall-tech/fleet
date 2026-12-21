@@ -1150,13 +1150,62 @@ export class Store {
       const names = new Set([...(opened.packs.bundles.get(id)?.extensions.map(({ extension }) => extension.name) ?? []),
         ...((await opened.harness.snapshot(PackMembers, ctx))?.items[id]?.extensions ?? []),
         ...(this.packs.list().find((pack) => pack.id === id)?.components.extensions.map((member) => member.id) ?? []), `${id}.tools`]);
+      // Live conversations only: a task-owned conversation whose owner task has
+      // settled can never execute again, so its inherited extension config must
+      // not block uninstall. Root conversations always count: they can receive
+      // new work even when idle.
+      const inspection = await opened.harness.inspect(ctx);
+      const liveTasks = new Set(inspection.tasks.map(({ record }) => String(record.id)));
+      const live = new Set([...inspection.tasks.map(({ record }) => record.conversationId as number),
+        ...inspection.submissions.map((submission) => submission.conversationId as number)]);
       for (const record of await this.scanAll(opened.harness)) {
-        const state = await opened.harness.snapshot(AgentDoc, record.id, ctx);
-        const selected = Array.isArray(state?.extensions) ? state.extensions : state?.extensions?.add ?? [];
-        if (selected.some((name) => names.has(name))) return true;
+        // Roots always count (they can receive new work). A task-owned
+        // conversation whose owner task has settled can never execute again, so
+        // its inherited extension config must not block uninstall forever.
+        if (record.owner?.taskId !== undefined && !liveTasks.has(String(record.owner.taskId as unknown as string))) continue;
+        // Effective config, not the stored delta: derived workers inherit the
+        // parent's extension delta in their AgentDoc, and a selection the agent
+        // does not actually run (inherited but disabled, or removed) must not
+        // block uninstall forever.
+        if (await this.agentSelectsExtension(opened.harness, record.id, names)) return true;
       }
     }
     return false;
+  }
+
+  /** Operator-facing detail of what currently references a pack. */
+  async uninstallBlockers(id: string): Promise<string> {
+    const details: string[] = [];
+    if ((this.packStarts.get(id) ?? 0) > 0) details.push("admitted tasks this boot");
+    for (const [sessionId, opened] of this.opened) {
+      if (!opened.packs.bundles.has(id)) continue;
+      const inspection = await opened.harness.inspect(ctx);
+      for (const { record } of inspection.tasks) {
+        if (record.kind !== "pi.tool" && !String(record.kind).includes(id)) continue;
+        details.push(`live task ${String(record.id)} (${String(record.kind)}) in session ${sessionId}`);
+      }
+      for (const managed of Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}) as Array<{ packId: string; agentId: number | string }>) {
+        if (managed.packId === id) details.push(`managed agent ${managed.agentId} in session ${sessionId}`);
+      }
+      const names = new Set([...(opened.packs.bundles.get(id)?.extensions.map(({ extension }: { extension: { name: string } }) => extension.name) ?? []),
+        ...((await opened.harness.snapshot(PackMembers, ctx))?.items[id]?.extensions ?? []), `${id}.tools`]);
+      const liveTasks = new Set(inspection.tasks.map(({ record }) => String(record.id)));
+      const live = new Set([...inspection.tasks.map(({ record }) => record.conversationId as number),
+        ...inspection.submissions.map((submission) => submission.conversationId as number)]);
+      for (const record of await this.scanAll(opened.harness)) {
+        if (record.owner?.taskId !== undefined && !liveTasks.has(String(record.owner.taskId as unknown as string))) continue;
+        if (await this.agentSelectsExtension(opened.harness, record.id, names)) details.push(`agent ${record.id} in session ${sessionId} selects its extensions`);
+      }
+    }
+    return details.length ? ` (${details.slice(0, 8).join("; ")})` : "";
+  }
+
+  /** True when the agent's effective extension config selects any of `names`. */
+  async agentSelectsExtension(harness: Harness, conversationId: number, names: Set<string>): Promise<boolean> {
+    const conversation = await harness.conversation(conversationId as ConversationId, ctx);
+    if (!conversation) return false;
+    const agent = await conversation.agent(ctx);
+    return (agent?.extensions ?? []).some((extension) => names.has(extension.name));
   }
 
 

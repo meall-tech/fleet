@@ -83,19 +83,19 @@ Linux with systemd or on macOS:
 
 This installs the shared SDK/network, Web UI, and TUI dependencies, builds the Web UI from source, creates or updates one local core, and installs and starts the Web UI service. The default core ID is `workstation`; a single existing local core is reused and **updated**, not duplicated. Conflicting IDs, multiple local cores, or a Web UI service owned by another checkout cause a refusal.
 
-- **Linux:** the hub installs as the user unit `meall-fleet-ui.service`; the core installs as the system unit `meall-fleet-backend.service`, which may request your sudo password.
-- **macOS:** both install as per-user launchd agents (`~/Library/LaunchAgents/meall-fleet-ui.plist` and `com.meall.fleet.backend`), without sudo. See [install-and-upgrade](docs/install-and-upgrade.md).
+- **Linux:** both install as per-user systemd units (`meall-fleet-backend.service`, `meall-fleet-ui.service`) — no sudo.
+- **macOS:** both install as per-user launchd agents (`~/Library/LaunchAgents/`), without sudo. See [install-and-upgrade](docs/install-and-upgrade.md), including `fleet migrate` to adopt a checkout-era install.
 
 `./fleet install` is the same command; `all` is the explicit spelling.
 
 Component-only setup:
 
 ```sh
-./fleet setup network   # SDK command dependencies
-./fleet setup ui        # Web UI dependencies + build (updates an installed UI service instead)
-./fleet setup tui       # terminal client dependencies
-./fleet setup docs      # Zensical environment in .venv-docs (Python 3 + venv required)
-./fleet setup browser   # optional browser companion bridge dependencies
+./fleet install network # SDK command dependencies
+./fleet install ui      # Web UI dependencies + build (updates an installed UI service instead)
+./fleet install tui     # terminal client dependencies
+./fleet install docs    # Zensical environment in .venv-docs (Python 3 + venv required)
+./fleet install browser # optional browser companion bridge dependencies
 ```
 
 `./fleet uninstall` removes the local core service/device entry, local Web UI service, installed component dependencies, and generated Web UI build. It preserves core data, provider credentials, Fleet network registry, and `fleet-network.yaml`; remote cores are not stopped or removed. `./fleet uninstall --purge` asks for explicit confirmation, then also deletes local Fleet data and this checkout's `fleet-network.yaml`. The source checkout and `.git` directory are retained. Exit any foreground UI or TUI process before uninstalling.
@@ -107,7 +107,7 @@ From this repository root:
 ```sh
 ./fleet install all           # Linux with systemd, or macOS
 # — or, component by component:
-./fleet setup network && ./fleet setup ui && ./fleet setup tui
+./fleet install network && ./fleet install ui && ./fleet install tui
 ./fleet device add local workstation
 
 ./fleet ui                    # hub in the foreground (skip if installed as a service)
@@ -228,7 +228,7 @@ flowchart LR
 ```
 
 ```sh
-./fleet setup network && ./fleet setup ui && ./fleet setup tui
+./fleet install network && ./fleet install ui && ./fleet install tui
 ./fleet device add ssh hostA --ssh user@hostA
 ./fleet device add ssh hostB --ssh user@hostB
 ```

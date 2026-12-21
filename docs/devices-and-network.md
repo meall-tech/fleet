@@ -20,7 +20,7 @@ than reporting successful deletion.
 
 ## Add a device
 
-First run `./fleet setup network`. Choose **one** example below and replace its host/path as needed.
+First run `./fleet install network`. Choose **one** example below and replace its host/path as needed.
 
 ### This machine
 
@@ -28,7 +28,7 @@ First run `./fleet setup network`. Choose **one** example below and replace its 
 ./fleet device add local workstation
 ```
 
-Linux uses a system-wide systemd core service; macOS uses a per-user launchd agent. The full `./fleet install` also installs clients and the hub, and supports Linux (systemd) and macOS (launchd, without sudo).
+Linux uses a per-user systemd core service (no sudo); macOS uses a per-user launchd agent. The full `./fleet install` also installs clients and the hub, and supports Linux (systemd) and macOS (launchd, without sudo).
 
 A manually written local YAML entry can omit `service`. Its `up` flow prepares dependencies/environment; you must start the backend yourself. It has no managed restart/uninstall lifecycle.
 
@@ -40,7 +40,7 @@ A manually written local YAML entry can omit `service`. Its `up` flow prepares d
 
 SSH config aliases also work. Fleet detects Linux/systemd or macOS/launchd unless `--service` is specified. Provisioning installs Node through nvm, transfers backend/SDK files with rsync, and installs/starts the service.
 
-The SSH account needs noninteractive SSH access, a writable home, and tools such as `curl`, `bash`, and `rsync` on the relevant hosts. Linux system-service install may prompt for sudo. Restart/stop operations use noninteractive sudo; service policy must allow them.
+The SSH account needs noninteractive SSH access, a writable home, and tools such as `curl`, `bash`, and `rsync` on the relevant hosts. Service install, restart and stop run entirely in user scope (systemd --user / launchd); no sudo is needed. A legacy system-level core unit on a device is reported with the exact sudo commands to remove it (or use `fleet migrate` from the installed binary).
 
 If your SSH alias is not a resolvable HTTP hostname, supply `--url` explicitly. Fleet does not open SSH tunnels for API traffic.
 
@@ -162,7 +162,7 @@ The separate `./fleet uninstall --purge` removes local installation data, not re
    ```
 
 2. Transfer the encrypted file securely; convey its passphrase separately.
-3. On the destination checkout, after `./fleet setup network`, import:
+3. On the destination checkout, after `./fleet install network`, import:
 
    ```sh
    ./fleet network import ./team.fleetbundle

@@ -102,13 +102,15 @@ check('README layout includes .agents/, .fleet/, packs/, docs/, scripts/',
   readme.includes('.agents/') && readme.includes('.fleet/') && readme.includes('packs/') &&
   readme.includes('docs/') && readme.includes('scripts/'));
 
-// 11. Issue #138: macOS install support.
-const launcherSrc = read('fleet');
-check('launcher accepts install all', launcherSrc.includes('[ "${1:-}" = all ]'));
+// 11. Issue #138: macOS install support. The launcher is a thin shim; the
+// checkout behavior now lives in scripts/fleet.mjs, so the behavioral markers
+// are checked there (the shim only defaults env and execs node).
+const launcherSrc = read('fleet') + '\n' + read(join('scripts', 'fleet.mjs'));
+check('launcher accepts install all', launcherSrc.includes("a === 'all'"));
 check('launcher installs the hub via launchd on macOS',
-  launcherSrc.includes('launchctl bootstrap') && launcherSrc.includes('LAUNCHD_PLIST'));
+  launcherSrc.includes("'launchctl'") && launcherSrc.includes("'bootstrap'") && launcherSrc.includes('LAUNCHD_PLIST'));
 check('launcher keeps systemd behavior on Linux',
-  launcherSrc.includes('systemctl --user daemon-reload') && launcherSrc.includes('meall-fleet-ui.service'));
+  launcherSrc.includes("'daemon-reload'") && launcherSrc.includes('meall-fleet-ui.service'));
 check('hub LaunchAgent template exists', existsSync(join(root, 'apps/fleet-web/deploy/fleet-ui.plist')));
 check('install-and-upgrade documents macOS without sudo',
   read('docs/install-and-upgrade.md').includes('macOS'));

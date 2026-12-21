@@ -1,6 +1,6 @@
 # CLI reference
 
-Run `./fleet` from the repository root. Install command dependencies once with `./fleet setup network`. Use `./fleet --help` for the top-level summary; it is not exhaustive subcommand help.
+Run `./fleet` from the repository root. Install command dependencies once with `./fleet install network`. Use `./fleet --help` for the top-level summary; it is not exhaustive subcommand help.
 
 File arguments to launcher-dispatched commands are relative to your invocation directory. Low-level SDK commands run in the SDK package directory unless you set `FLEET_INVOKE_DIR`.
 
@@ -8,9 +8,9 @@ File arguments to launcher-dispatched commands are relative to your invocation d
 
 | Command | Action |
 |---|---|
-| `install [all] [--name CORE]` | Install clients (`setup network`/`ui`/`tui`), create/update one local core via `device ensure-local`, and install+start the Web UI hub. `all` is accepted and identical. Supported on Linux with systemd and on macOS (launchd, no sudo); other platforms are refused with a clear error |
+| `install [all] [--name CORE]` | Install clients (`install network`/`ui`/`tui`), create/update one local core via `device ensure-local`, and install+start the Web UI hub. `all` is accepted and identical. Supported on Linux with systemd and on macOS (launchd, no sudo); other platforms are refused with a clear error |
 | `uninstall [--name CORE] [--purge]` | Remove local components; retain data unless confirmed purge |
-| `setup ui\|tui\|network\|docs\|browser` | Install dependencies; UI also builds, docs uses `.venv-docs`; browser installs the optional companion |
+| `install ui\|tui\|network\|docs\|browser\|packs` | Install one component's dependencies; UI also builds, docs uses `.venv-docs`; browser installs the optional companion |
 | `ui` | Run the Web hub in the foreground |
 | `tui [DEVICE[:SESSION[:AGENT]]] [OPTIONS]` | Open a device or chooser; see [TUI](tui.md) |
 | `docs [OPTIONS]` | Serve Zensical at `127.0.0.1:8000`; options go to `zensical serve` |

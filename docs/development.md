@@ -141,7 +141,7 @@ The alternative `tests/smoke.sh DEVICE` uses a real registered core/model, creat
 The site uses **Zensical** with `mkdocs.yml`. No global MkDocs install is needed.
 
 ```sh
-./fleet setup docs
+./fleet install docs
 ./fleet docs --check
 ```
 

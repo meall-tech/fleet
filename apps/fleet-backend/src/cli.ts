@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { defaultHubGuardDeps, serviceCommands } from "./cli/service.js";
 import { coreServiceCommands, defaultCoreSpec } from "./cli/core-service.js";
 import { runInstall } from "./cli/install.js";
+import { runMigrate } from "./cli/migrate.js";
 import { statusCommand } from "./cli/status.js";
 // #175 hardening: a deployed binary must identify itself (`fleet --version`);
 // the version is read from the bundled package manifest at build time.
@@ -25,6 +26,8 @@ const usage = `Usage: fleet COMMAND
   service install|update|start|stop|restart|status|uninstall  Manage the local Web UI service
   install [--core]   First-run install: token + core service + pack bundle, and (unless
                      --core) the Web UI service, then prints a ready summary
+  migrate [--core]   Adopt a checkout-era install into this binary's services (reports
+                     detected artifacts; never runs sudo)
   uninstall [--purge]  Remove the services; keep data unless --purge (type PURGE to confirm)
   help               Show this help
 
@@ -155,6 +158,10 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
       // Full first-run experience (token, core service, pack bundle, Web UI
       // service, ready summary); --core installs the core only.
       return runInstall(rest);
+    case "migrate":
+      // Adopt a checkout-era install: detect its services, remove the
+      // checkout-owned user units, then run this binary's install.
+      return runMigrate(rest);
     case "uninstall": {
       let purge = false;
       for (const arg of rest) {

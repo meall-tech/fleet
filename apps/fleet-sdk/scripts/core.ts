@@ -46,7 +46,7 @@ export async function coreCommand(args: string[]) {
     if (options.length) throw Error("Usage: fleet core status TARGET");
     if (device.kind === "docker") command = "curl -fsS http://127.0.0.1:4780/healthz";
     else if (device.service === "launchd") command = `launchctl print "gui/$(id -u)/${SERVICE_LABEL}"`;
-    else if (device.service === "systemd") command = `systemctl status ${SYSTEMD_UNIT}.service --no-pager`;
+    else if (device.service === "systemd") command = `systemctl --user status ${SYSTEMD_UNIT}.service --no-pager`;
     else throw Error(`${target} has no managed service`);
   } else {
     const [requested, method] = options;
@@ -56,8 +56,8 @@ export async function coreCommand(args: string[]) {
     interactive = true;
     console.log(`\n== 1/3 · Authenticate ${provider} on ${target} ==`);
     const update = `const fs = require("node:fs"); const p = require("node:path").join(process.env.FLEET_HOME, "backend.env"); const text = fs.readFileSync(p, "utf8"); fs.writeFileSync(p, text.replace(/^FLEET_PROVIDER=.*\\n?/gm, "") + "\\nFLEET_PROVIDER=" + process.argv[1] + "\\n", { mode: 0o600 });`;
-    const restart = device.kind === "docker" ? "" : device.service === "launchd" ? ` && launchctl kickstart -k "gui/$(id -u)/${SERVICE_LABEL}"` : ` && sudo systemctl restart ${SYSTEMD_UNIT}.service`;
-    command = `npm run provider:login -- ${q(provider)}${method ? ` ${q(method)}` : ""} && printf '\\n== 2/3 · Apply provider and restart core ==\\nA sudo prompt may appear.\\n' && node -e ${q(update)} ${q(provider)}${restart}`;
+    const restart = device.kind === "docker" ? "" : device.service === "launchd" ? ` && launchctl kickstart -k "gui/$(id -u)/${SERVICE_LABEL}"` : ` && systemctl --user restart ${SYSTEMD_UNIT}.service`;
+    command = `npm run provider:login -- ${q(provider)}${method ? ` ${q(method)}` : ""} && printf '\\n== 2/3 · Apply provider and restart core ==\\n' && node -e ${q(update)} ${q(provider)}${restart}`;
   }
   const invocation = coreInvocation(config, device, command, interactive);
   await run(invocation.cmd, invocation.args, { interactive: true });
