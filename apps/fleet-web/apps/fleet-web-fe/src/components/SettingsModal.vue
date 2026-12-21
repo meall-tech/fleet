@@ -32,7 +32,7 @@ import {
   type ColorTheme,
 } from "../design/theme";
 import { appIconUrl } from "../design/appIcon";
-import { appVersionInfo } from "../version";
+import { appVersionInfo, fetchRuntimeVersion } from "../version";
 import { installUi, autoSubscribeUi, notificationUi, pushUi, subscriptionModeUi, versionLabel } from "../pwa/settingsModel";
 import {
   currentPushSubscriptionId,
@@ -97,7 +97,13 @@ function show(id: SettingsSection) {
   active.value = id;
 }
 
-const version = computed(() => versionLabel(appVersionInfo().version, appVersionInfo().build));
+// #193: the About section shows the *deployed* Fleet version, fetched at
+// runtime from /healthz, with the build-time identity as the offline fallback.
+const runtimeVersion = ref<string | undefined>(undefined);
+void fetchRuntimeVersion().then((version) => {
+  if (version) runtimeVersion.value = version;
+});
+const version = computed(() => versionLabel(runtimeVersion.value ?? appVersionInfo().version, appVersionInfo().build));
 const installStatus = computed(() => installUi(props.installState));
 const standalone = computed(() => props.installState.installed);
 function openRepo() {

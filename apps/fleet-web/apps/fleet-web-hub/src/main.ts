@@ -18,6 +18,10 @@ import { loadPushRegistrationToken } from "./push-registration.js";
 import { mountPush } from "./push.js";
 import { PushWatcher } from "./push-watcher.js";
 import { mountStaticWeb } from "./web-static.js";
+// #193: the hub reports the same single Fleet release version as the core
+// (`fleet --version`, core /healthz, device payload): the shared
+// fleet-backend/package.json, written only by the release sync script.
+import { FLEET_VERSION } from "../../../../fleet-backend/src/version.js";
 
 const args = process.argv.slice(2);
 const option = (key: string, fallback: string) => {
@@ -96,6 +100,10 @@ const safe =
 
 const app = express();
 app.disable("x-powered-by");
+// #193: open runtime version surface so the Web UI About section shows the
+// deployed Fleet version instead of a stale build-time constant. Same value the
+// core's /healthz reports; the version string is not sensitive.
+app.get("/healthz", (_req, res) => res.json({ ok: true, version: FLEET_VERSION }));
 app.use("/api", guard(allowedHosts), express.json({ limit: "256kb" }));
 
 app.get("/api/network", (_req, res) => res.json({ configFile, devices: monitor.network() }));
