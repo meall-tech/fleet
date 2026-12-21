@@ -203,7 +203,7 @@ test("disabled or inherited-disabled extension selections do not block uninstall
     // Enabled selection blocks — but the operator can force an uninstall
     // explicitly; stale selections on agents are tolerated at runtime.
     await store.selectPackExtensions(row, c, "ref-pack", ["ref-pack.ext"]);
-    await assert.rejects(() => store.packs.uninstall("ref-pack"), /references it/);
+    await assert.rejects(() => store.packs.uninstall("ref-pack"), /reference it/);
     await store.packs.uninstall("ref-pack", true);
     assert.ok(!store.packs.list().some((pack) => pack.id === "ref-pack"));
   } finally {
