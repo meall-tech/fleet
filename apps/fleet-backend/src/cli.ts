@@ -12,10 +12,10 @@ import { runInstall } from "./cli/install.js";
 import { runMigrate } from "./cli/migrate.js";
 import { statusCommand } from "./cli/status.js";
 // #175 hardening: a deployed binary must identify itself (`fleet --version`);
-// the version is read from the bundled package manifest at build time.
-import fleetPackageJson from "../package.json" with { type: "json" };
-
-export const FLEET_VERSION: string = (fleetPackageJson as unknown as { version: string }).version;
+// the version is read from the bundled package manifest at build time, via the
+// shared runtime source (#193: src/version.ts is what /healthz reports too).
+export { FLEET_VERSION } from "./version.js";
+import { FLEET_VERSION } from "./version.js";
 
 const usage = `Usage: fleet COMMAND
   serve              Run the fleet-backend server (explicit subcommand)

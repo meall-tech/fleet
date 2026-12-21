@@ -105,11 +105,18 @@ test("hub: registry from YAML, monitoring, token-injecting proxy, guard, mux, of
       .devices;
   const status = async (id: string) => (await network()).find((d) => d.id === id)?.status;
   try {
+    // #193: the hub serves the single Fleet release version on /healthz, and the
+    // device payload each core reports carries the same value through /api/network.
+    const hubHealth = await (await fetch(`${hub.base}/healthz`)).json();
+    assert.equal(hubHealth.ok, true);
+    assert.match(hubHealth.version, /^\d+\.\d+\.\d+$/);
     await until(
       async () => (await status("box-a")) === "online" && (await status("box-b")) === "online",
       15000,
       "both online",
     );
+    const onlineInfo = (await network()).find((d) => d.id === "box-a")?.info;
+    assert.equal(onlineInfo?.fleetVersion, hubHealth.version, "hub version and core version share one source");
     const all = await (await fetch(`${hub.base}/api/network`)).text();
     assert.equal(
       all.includes(tokenA) || all.includes(tokenB),

@@ -65,6 +65,8 @@ export interface DeviceInfo {
   platform: string;
   apiVersion: typeof API_VERSION;
   durableVersion: string;
+  /** The Fleet release version (#193): matches what `fleet --version` and GET /healthz report. */
+  fleetVersion?: string;
   /** Public Node-side pack runtime contract, when supported by this core. */
   packSdkVersion?: 1;
   startedAt: number;
