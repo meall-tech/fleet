@@ -30,6 +30,7 @@ export const COMMANDS: SlashCommand[] = [
   { name: "archive", description: "archive an agent (stops its work, hides it, deletes nothing)", argumentHint: "[agent]" },
   { name: "unarchive", description: "unarchive an agent from the archived list", argumentHint: "[agent]" },
   { name: "packs", description: "list or activate installed packs", argumentHint: "[enable|disable <pack-id>]" },
+  { name: "version", description: "show the Fleet version of this device" },
   { name: "extend", description: "list or toggle individual agent extensions", argumentHint: "[enable|disable <extension-name>]" },
   { name: "tools", description: "show available tools and access" },
   { name: "readonly", description: "show or change read-only mode", argumentHint: "[on|off|toggle]" },
@@ -303,6 +304,14 @@ export async function runCommand(app: App, text: string): Promise<boolean> {
         lines.push(c.muted("/packs enable|disable <pack-id> · /extend enable|disable <extension-name> · esc close"));
         app.overlay(new Panel(() => lines, () => app.closeOverlay()));
       });
+      break;
+    }
+    // #193: the TUI must show the Fleet version of the device it talks to, from
+    // the same runtime value /healthz and `fleet --version` report (the device
+    // info payload carries fleetVersion alongside durableVersion).
+    case "version": {
+      const fleet = app.info?.fleetVersion ?? "unknown";
+      app.flash(`Fleet ${fleet} · durable ${app.info?.durableVersion ?? "unknown"} · API v${app.info?.apiVersion ?? "?"}`);
       break;
     }
     case "extend": {

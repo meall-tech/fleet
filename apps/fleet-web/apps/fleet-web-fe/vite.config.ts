@@ -10,14 +10,18 @@ import { generateIcons } from "./scripts/generate-pwa-icons";
 const sdk = fileURLToPath(new URL("../../../fleet-sdk/src", import.meta.url));
 
 /**
- * App identity (#93): package.json version plus the short git SHA of the
- * working tree, injected as __APP_VERSION__ / __APP_BUILD__ for the About
- * section. Both fall back gracefully when git or the manifest are unavailable.
+ * App identity (#93): git short SHA of the working tree, injected as
+ * __APP_BUILD__, plus the Fleet release version (#193) as the *offline
+ * fallback* for __APP_VERSION__ — read from the single release-driven source
+ * (apps/fleet-backend/package.json, synced by fleet-release-version.mjs), never
+ * from this app's own manifest. At runtime the About section prefers the
+ * version served by /healthz (see src/version.ts); the define is only a
+ * graceful fallback for tests/offline rendering.
  */
 function appIdentity() {
   let version = "unknown";
   try {
-    version = JSON.parse(readFileSync(resolve(fileURLToPath(new URL(".", import.meta.url)), "package.json"), "utf8")).version ?? version;
+    version = JSON.parse(readFileSync(resolve(fileURLToPath(new URL("../../../fleet-backend/", import.meta.url)), "package.json"), "utf8")).version ?? version;
   } catch {
     /* keep the fallback */
   }

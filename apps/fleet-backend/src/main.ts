@@ -7,6 +7,8 @@ import { Store } from "./store.js";
 import { bearerAuth } from "./auth.js";
 import { errorMiddleware } from "./errors.js";
 import { v1 } from "./routes.js";
+// #193: /healthz reports the same release-train version `fleet --version` prints.
+import { FLEET_VERSION } from "./version.js";
 // #175: the binary runs from systemd/launchd with a minimal PATH; every spawned
 // job worker inherits this process's env, so adopt the user's login-shell PATH
 // (filtered to safe absolute entries) with a static probe as fallback.
@@ -39,7 +41,7 @@ const store = await Store.open({
 
 const app = express();
 app.disable("x-powered-by");
-app.get("/healthz", (_req, res) => res.json({ ok: true }));
+app.get("/healthz", (_req, res) => res.json({ ok: true, version: FLEET_VERSION }));
 const api = v1(store);
 app.use("/v1/packs/install", bearerAuth(config.token), express.raw({ type: ["application/zip", "application/octet-stream"], limit: "64mb" }));
 app.use("/v1", bearerAuth(config.token), express.json({ limit: "256kb" }), api);

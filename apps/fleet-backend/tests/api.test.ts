@@ -12,7 +12,10 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
   const server = await bootServer({ home: join(t.root, "home"), startDirs: t.work, token, name: "api-box" });
   try {
     // Auth: healthz is open, /v1 needs the token in Authorization or X-Fleet-Token.
-    assert.deepEqual(await (await fetch(`${server.base}/healthz`)).json(), { ok: true });
+    // #193: healthz also reports the Fleet release version.
+    const health = await (await fetch(`${server.base}/healthz`)).json();
+    assert.equal(health.ok, true);
+    assert.match(health.version, /^\d+\.\d+\.\d+$/);
     const anon = await fetch(`${server.base}/v1/device`);
     assert.equal(anon.status, 401);
     assert.equal((await anon.json()).error.code, "unauthorized");

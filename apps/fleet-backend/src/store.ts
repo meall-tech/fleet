@@ -1,5 +1,8 @@
 import { completedReplyId } from "./completed-reply.js";
 import { PI_DURABLE_VERSION } from "./pi-durable-version.js";
+// #193: the device payload carries the Fleet release version alongside the
+// durable version, so the hub, the Web UI and the TUI can render it.
+import { FLEET_VERSION } from "./version.js";
 import { SubagentTitle } from "../../fleet-sdk/src/node/agent-runtime.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { SharedState } from "./shared-state.js";
@@ -416,6 +419,7 @@ export class Store {
       platform: `${platform()}-${process.arch} node ${process.version}`,
       apiVersion: 1,
       durableVersion: DURABLE_VERSION,
+      fleetVersion: FLEET_VERSION,
       packSdkVersion: 1,
       startedAt: this.startedAt,
       startDirs: this.startDirs,

@@ -281,6 +281,7 @@ function sessionAgentLabel(session: SessionSummary, agentId: number) {
         <dl class="details">
           <div><dt>Platform</dt><dd>{{ device.info?.platform || 'Unavailable' }}</dd></div>
           <div><dt>Fleet API</dt><dd>{{ device.info ? `v${device.info.apiVersion}` : 'Unavailable' }}</dd></div>
+          <div><dt>Fleet</dt><dd>{{ device.info?.fleetVersion || 'Unavailable' }}</dd></div>
           <div><dt>Durable</dt><dd>{{ device.info?.durableVersion || 'Unavailable' }}</dd></div>
           <div v-if="device.info?.packSdkVersion"><dt>Pack SDK</dt><dd>v{{ device.info.packSdkVersion }}</dd></div>
         </dl>
