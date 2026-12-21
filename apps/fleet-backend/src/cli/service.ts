@@ -297,8 +297,12 @@ export function serviceCommands(
       if (os === "darwin") {
         const uid = userInfo().uid;
         const r = spawnSync("launchctl", ["print", `gui/${uid}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
-        if (r.status !== 0)
+        if (r.status !== 0) {
+          // A disabled agent cannot be bootstrapped (launchctl fails with EIO,
+          // e.g. after an upgrade flow ran `launchctl disable`); re-enable first.
+          spawnSync("launchctl", ["enable", `gui/${uid}/${LAUNCHD_LABEL}`], { stdio: "ignore" });
           spawnSync("launchctl", ["bootstrap", `gui/${uid}`, LAUNCHD_PLIST], { stdio: "inherit" });
+        }
         const k = spawnSync("launchctl", ["kickstart", `gui/${uid}/${LAUNCHD_LABEL}`], { stdio: "inherit" });
         if (k.status !== 0) process.exit(k.status ?? 1);
       } else systemctl("start", UNIT_NAME);
