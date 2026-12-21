@@ -100,10 +100,17 @@ export function removeCheckoutUiUnit(
   run: (cmd: string, args: string[]) => { status: number | null } = (cmd, args) =>
     spawnSync(cmd, args, { stdio: "ignore" }),
 ): { ok: boolean; message: string } {
-  try {
-    run("systemctl", ["--user", "disable", "--now", "meall-fleet-ui.service"]);
-  } catch {
-    /* absent manager: the file removal below still applies */
+  // Scope the manager call to the REAL user unit only. When tests or tooling
+  // pass a sandboxed path (temp XDG_CONFIG_HOME), the process environment can
+  // still point at the real user manager (e.g. the core's own env), and
+  // disabling the live service would be a destructive accident.
+  const scoped = unitFile === UNIT_FILE;
+  if (scoped) {
+    try {
+      run("systemctl", ["--user", "disable", "--now", "meall-fleet-ui.service"]);
+    } catch {
+      /* absent manager: the file removal below still applies */
+    }
   }
   try {
     rmSync(unitFile, { force: true });
