@@ -1164,7 +1164,7 @@ export class Store {
   }
 
   /** Operator-facing detail of what currently references a pack. */
-  private async uninstallBlockers(id: string): Promise<string> {
+  async uninstallBlockers(id: string): Promise<string> {
     const details: string[] = [];
     if ((this.packStarts.get(id) ?? 0) > 0) details.push("admitted tasks this boot");
     for (const [sessionId, opened] of this.opened) {
