@@ -5,7 +5,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { readHidden } from "./secret-prompt.js";
 import type { DeviceKind } from "../api.js";
 import { DpiClient } from "../client.js";
 import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./config.js";
@@ -223,23 +222,38 @@ for i in 1 2 3 4 5; do launchctl bootstrap gui/$(id -u) "$P" 2>/dev/null && brea
 launchctl print gui/$(id -u)/${SERVICE_LABEL} >/dev/null && echo "launchd ok"`,
     );
   } else {
-    const unit = fill(readFileSync(join(deployDir, "fleet-backend.service"), "utf8"), {
+    // Symmetry with the binary install (#issue follow-up): the checkout core
+    // installs as a systemd USER unit — no sudo, same unit name and ownership
+    // rules as the binary's own user service. A legacy system-level unit is
+    // not touched here; see `fleet migrate` / the printed hint.
+    const unit = fill(readFileSync(join(deployDir, "fleet-backend-user.service"), "utf8"), {
       ...values, PATH: commandPath.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%"),
     });
-    const privileged = `cat > /etc/systemd/system/${SYSTEMD_UNIT}.service <<'FLEET_UNIT_EOF'
+    const legacy = await exec(
+      device,
+      `if [ -f /etc/systemd/system/${SYSTEMD_UNIT}.service ]; then echo legacy; fi`,
+      { allowFail: true },
+    );
+    if (legacy.stdout.includes("legacy")) {
+      ctx.log(
+        `service ${device.id}: a legacy system-level unit /etc/systemd/system/${SYSTEMD_UNIT}.service exists. ` +
+          "It will keep running; remove it with `sudo systemctl disable --now meall-fleet-backend.service && sudo rm /etc/systemd/system/meall-fleet-backend.service && sudo systemctl daemon-reload` (or `fleet migrate`), then re-run this command.",
+      );
+    }
+    await exec(
+      device,
+      `UNIT_DIR=\${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+mkdir -p "$UNIT_DIR"
+cat > "$UNIT_DIR/${SYSTEMD_UNIT}.service" <<'FLEET_UNIT_EOF'
 ${unit}
 FLEET_UNIT_EOF
-systemctl daemon-reload
-systemctl enable ${SYSTEMD_UNIT} >/dev/null 2>&1
-systemctl restart ${SYSTEMD_UNIT}
-echo "systemd ok"`;
-    const check = await exec(device, "sudo -n true", { allowFail: true });
-    if (check.code === 0) await exec(device, `sudo -n sh -c ${q(privileged)}`);
-    else {
-      if (ctx.freshOnly) throw Error("Passwordless sudo is required for Web provisioning");
-      const password = await readHidden(`sudo password for ${device.ssh ?? "local user"}: `);
-      await exec(device, `printf '%s\\n' ${q(password)} | sudo -S -p '' sh -c ${q(privileged)}`);
-    }
+# Boot-start without a login session when lingering is permitted; never fatal.
+loginctl enable-linger 2>/dev/null || true
+systemctl --user daemon-reload
+systemctl --user enable ${SYSTEMD_UNIT} >/dev/null 2>&1
+systemctl --user restart ${SYSTEMD_UNIT}
+echo "systemd ok"`,
+    );
   }
   ctx.log(`service ${device.id}: ${device.service} installed and started`);
 }
@@ -253,7 +267,7 @@ async function serviceCommand(device: NetDevice, action: "restart" | "down") {
         : `launchctl bootout gui/$(id -u)/${SERVICE_LABEL} 2>/dev/null || true`,
     );
   if (device.service === "systemd")
-    return exec(device, `sudo -n systemctl ${action === "restart" ? "restart" : "stop"} ${SYSTEMD_UNIT}`);
+    return exec(device, `systemctl --user ${action === "restart" ? "restart" : "stop"} ${SYSTEMD_UNIT}`);
   throw Error(`${device.id} has no service; it runs with \`npm --prefix apps/fleet-backend start\``);
 }
 async function uninstall(device: NetDevice, ctx: DriverContext) {
@@ -261,15 +275,23 @@ async function uninstall(device: NetDevice, ctx: DriverContext) {
     await exec(device, `launchctl bootout gui/$(id -u)/${SERVICE_LABEL} 2>/dev/null || true
 rm -f "$HOME/Library/LaunchAgents/${SERVICE_LABEL}.plist"`);
   } else if (device.service === "systemd") {
-    const privileged = `systemctl disable --now ${SYSTEMD_UNIT} >/dev/null 2>&1 || true
-rm -f /etc/systemd/system/${SYSTEMD_UNIT}.service
-systemctl daemon-reload`;
-    const check = await exec(device, "sudo -n true", { allowFail: true });
-    if (check.code === 0) await exec(device, `sudo -n sh -c ${q(privileged)}`);
-    else {
-      if (ctx.freshOnly) throw Error("Passwordless sudo is required for Web provisioning");
-      const password = await readHidden(`sudo password for ${device.ssh ?? "local user"}: `);
-      await exec(device, `printf '%s\\n' ${q(password)} | sudo -S -p '' sh -c ${q(privileged)}`);
+    // User-scope removal (no sudo), matching the user-unit install. A legacy
+    // system-level unit is only removed when passwordless sudo already works;
+    // otherwise the operator gets the exact commands instead of a prompt.
+    const unitDir = '\${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user';
+    await exec(device, `systemctl --user disable --now ${SYSTEMD_UNIT} >/dev/null 2>&1 || true
+rm -f "$UNIT_DIR/${SYSTEMD_UNIT}.service" "$HOME/.config/systemd/user/${SYSTEMD_UNIT}.service"
+systemctl --user daemon-reload 2>/dev/null || true`);
+    const legacy = await exec(
+      device,
+      `if [ -f /etc/systemd/system/${SYSTEMD_UNIT}.service ]; then sudo -n sh -c "systemctl disable --now ${SYSTEMD_UNIT} >/dev/null 2>&1 || true; rm -f /etc/systemd/system/${SYSTEMD_UNIT}.service; systemctl daemon-reload" 2>/dev/null; if [ -f /etc/systemd/system/${SYSTEMD_UNIT}.service ]; then echo legacy-kept; fi; fi`,
+      { allowFail: true },
+    );
+    if (legacy.stdout.includes("legacy-kept")) {
+      ctx.log(
+        `uninstall ${device.id}: a legacy system-level unit /etc/systemd/system/${SYSTEMD_UNIT}.service needs sudo to remove: ` +
+          "`sudo systemctl disable --now meall-fleet-backend.service && sudo rm /etc/systemd/system/meall-fleet-backend.service && sudo systemctl daemon-reload` (or `fleet migrate`).",
+      );
     }
   } else throw Error(`${device.id} has no installed Fleet service to uninstall`);
   if (device.kind !== "local")

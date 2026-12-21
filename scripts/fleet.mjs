@@ -386,12 +386,14 @@ function uninstallCommand(args) {
 // Delegating commands.
 // ---------------------------------------------------------------------------
 
-function netTool(args) {
+function netTool(args, { silent = false } = {}) {
   if (!existsSync(join(ROOT, 'apps/fleet-sdk/node_modules/.bin/tsx'))) {
     die('Fleet network tools are not installed. Run: ./fleet install network');
   }
   process.env.FLEET_INVOKE_DIR = process.env.FLEET_INVOKE_DIR ?? process.cwd();
-  npm(['run', 'net', '--', ...args], { cwd: join(ROOT, 'apps', 'fleet-sdk') });
+  // `core` subcommands may emit JSON on stdout; --silent keeps npm's banner off it.
+  const npmArgs = silent ? ['--silent', 'run', 'net', '--', ...args] : ['run', 'net', '--', ...args];
+  npm(npmArgs, { cwd: join(ROOT, 'apps', 'fleet-sdk') });
 }
 
 function uiForeground() {
@@ -482,7 +484,9 @@ export function dispatch(argv) {
     case 'core': {
       const action = rest[0];
       if (action === 'pack') return netTool(['pack', ...rest.slice(1)]);
-      if (action === 'login' || action === 'providers' || action === 'status') return netTool(['core', ...rest.slice(1)]);
+      // login/providers/status: keep the subcommand word — the net tool expects
+      // `core providers TARGET ...` (the old launcher shifted once, not twice).
+      if (action === 'login' || action === 'providers' || action === 'status') return netTool(['core', ...rest], { silent: true });
       die(usage);
       return;
     }

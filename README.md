@@ -83,8 +83,8 @@ Linux with systemd or on macOS:
 
 This installs the shared SDK/network, Web UI, and TUI dependencies, builds the Web UI from source, creates or updates one local core, and installs and starts the Web UI service. The default core ID is `workstation`; a single existing local core is reused and **updated**, not duplicated. Conflicting IDs, multiple local cores, or a Web UI service owned by another checkout cause a refusal.
 
-- **Linux:** the hub installs as the user unit `meall-fleet-ui.service`; the core installs as the system unit `meall-fleet-backend.service`, which may request your sudo password (checkout mode only — the single-binary install is entirely user-level and sudo-free).
-- **macOS:** both install as per-user launchd agents (`~/Library/LaunchAgents/meall-fleet-ui.plist` and `com.meall.fleet.backend`), without sudo. See [install-and-upgrade](docs/install-and-upgrade.md), including `fleet migrate` to adopt a checkout-era install into the binary layout.
+- **Linux:** both install as per-user systemd units (`meall-fleet-backend.service`, `meall-fleet-ui.service`) — no sudo.
+- **macOS:** both install as per-user launchd agents (`~/Library/LaunchAgents/`), without sudo. See [install-and-upgrade](docs/install-and-upgrade.md), including `fleet migrate` to adopt a checkout-era install.
 
 `./fleet install` is the same command; `all` is the explicit spelling.
 

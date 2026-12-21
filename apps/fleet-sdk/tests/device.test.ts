@@ -125,7 +125,7 @@ test("Docker edits recreate on desktop changes and keep direct API URLs aligned"
 
 test("local rotation restarts its managed service and stores the replacement token", async () => {
   const directory = await mkdtemp(join(tmpdir(), "fleet-rotate-"));
-  const keys = ["PATH", "HOME", "FLEET_TEST_SUDO_LOG"] as const;
+  const keys = ["PATH", "HOME", "XDG_CONFIG_HOME", "FLEET_TEST_SUDO_LOG"] as const;
   const saved = new Map(keys.map((key) => [key, process.env[key]]));
   const registry = new NetworkRegistry(join(directory, "network.sqlite"));
   try {
@@ -134,12 +134,18 @@ test("local rotation restarts its managed service and stores the replacement tok
     const log = join(directory, "sudo.log");
     await mkdir(bin);
     await mkdir(coreHome);
-    await writeFile(join(bin, "sudo"), `#!/bin/sh
-printf '%s\\n' "$*" > "$FLEET_TEST_SUDO_LOG"
+    // The user-unit restart must be stubbed: a live manager would otherwise
+    // restart the operator's real core during tests.
+    await writeFile(join(bin, "systemctl"), `#!/usr/bin/env node
+require("node:fs").appendFileSync(process.env.FLEET_TEST_SUDO_LOG, process.argv.slice(2).join(" ") + "\\n");
+if (process.argv[2] !== "--user" || !["restart", "enable", "daemon-reload"].includes(process.argv[3] ?? "")) {
+  throw new Error("Unexpected non-user service operation: " + process.argv.slice(2).join(" "));
+}
 `, { mode: 0o700 });
     const originalToken = `fleet_${"c".repeat(43)}`;
     await writeFile(join(coreHome, "backend.env"), `FLEET_TOKEN=${originalToken}\nFLEET_PROVIDER=faux\n`);
     process.env.HOME = directory;
+    process.env.XDG_CONFIG_HOME = join(directory, ".config");
     process.env.PATH = `${bin}:${saved.get("PATH") ?? ""}`;
     process.env.FLEET_TEST_SUDO_LOG = log;
     const config = parseNetworkConfig(`devices:\n  workstation:\n    kind: local\n    service: systemd\n    home_dir: ${coreHome}\n    start_dirs: [${join(directory, "work")}]\n`, join(directory, "fleet-network.yaml"));
@@ -148,7 +154,8 @@ printf '%s\\n' "$*" > "$FLEET_TEST_SUDO_LOG"
     assert.ok(replacement);
     assert.notEqual(replacement, originalToken);
     assert.ok((await readFile(join(coreHome, "backend.env"), "utf8")).includes(`FLEET_TOKEN=${replacement}`));
-    assert.equal((await readFile(log, "utf8")).trim(), "-n systemctl restart meall-fleet-backend");
+    const calls = (await readFile(log, "utf8")).trim().split("\n");
+    assert.ok(calls.some((c) => c === "--user restart meall-fleet-backend"), calls.join(" | "));
   } finally {
     registry.close();
     for (const [key, value] of saved) {
