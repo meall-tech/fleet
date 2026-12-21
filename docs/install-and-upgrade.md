@@ -51,8 +51,8 @@ sudo install -m 0755 fleet-darwin-arm64 /usr/local/bin/fleet   # or ~/.local/bin
 ```
 
 (The checksum file lists all four targets; grep for your platform's asset name.
-`scripts/install-fleet.sh` in the repository remains as the pre-`get-fleet.sh`
-in-checkout variant.)
+There is exactly one installer: `scripts/get-fleet.sh` — it works both from the
+`curl | sh` one-liner and run directly out of a checkout.)
 
 Then, on a machine with **nothing installed**:
 
