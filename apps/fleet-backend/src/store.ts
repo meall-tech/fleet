@@ -1145,18 +1145,28 @@ export class Store {
 
   async packHasReferences(id: string) {
     if (await this.packHasLiveWork(id)) return true;
-    if (this.packStarts.get(id) ?? 0 > 0) return true;
     for (const opened of this.opened.values()) {
       if (Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}).some((item) => item.packId === id)) return true;
       const names = new Set([...(opened.packs.bundles.get(id)?.extensions.map(({ extension }) => extension.name) ?? []),
         ...((await opened.harness.snapshot(PackMembers, ctx))?.items[id]?.extensions ?? []),
         ...(this.packs.list().find((pack) => pack.id === id)?.components.extensions.map((member) => member.id) ?? []), `${id}.tools`]);
+      // Live conversations only: a task-owned conversation whose owner task has
+      // settled can never execute again, so its inherited extension config must
+      // not block uninstall. Root conversations always count: they can receive
+      // new work even when idle.
+      const inspection = await opened.harness.inspect(ctx);
+      const liveTasks = new Set(inspection.tasks.map(({ record }) => String(record.id)));
+      const live = new Set([...inspection.tasks.map(({ record }) => record.conversationId as number),
+        ...inspection.submissions.map((submission) => submission.conversationId as number)]);
       for (const record of await this.scanAll(opened.harness)) {
+        // Roots always count (they can receive new work). A task-owned
+        // conversation whose owner task has settled can never execute again, so
+        // its inherited extension config must not block uninstall forever.
+        if (record.owner?.taskId !== undefined && !liveTasks.has(String(record.owner.taskId as unknown as string))) continue;
         // Effective config, not the stored delta: derived workers inherit the
         // parent's extension delta in their AgentDoc, and a selection the agent
         // does not actually run (inherited but disabled, or removed) must not
-        // block uninstall forever. Matches the UI's enabled semantics, which
-        // reads the conversation agent's effective extensions.
+        // block uninstall forever.
         if (await this.agentSelectsExtension(opened.harness, record.id, names)) return true;
       }
     }
@@ -1171,15 +1181,19 @@ export class Store {
       if (!opened.packs.bundles.has(id)) continue;
       const inspection = await opened.harness.inspect(ctx);
       for (const { record } of inspection.tasks) {
-        if (record.kind !== "pi.tool" && record.kind !== `${id}`) continue;
-        details.push(`live task ${record.id} (${record.kind}) in session ${sessionId}`);
+        if (record.kind !== "pi.tool" && !String(record.kind).includes(id)) continue;
+        details.push(`live task ${String(record.id)} (${String(record.kind)}) in session ${sessionId}`);
       }
       for (const managed of Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}) as Array<{ packId: string; agentId: number | string }>) {
         if (managed.packId === id) details.push(`managed agent ${managed.agentId} in session ${sessionId}`);
       }
       const names = new Set([...(opened.packs.bundles.get(id)?.extensions.map(({ extension }: { extension: { name: string } }) => extension.name) ?? []),
         ...((await opened.harness.snapshot(PackMembers, ctx))?.items[id]?.extensions ?? []), `${id}.tools`]);
+      const liveTasks = new Set(inspection.tasks.map(({ record }) => String(record.id)));
+      const live = new Set([...inspection.tasks.map(({ record }) => record.conversationId as number),
+        ...inspection.submissions.map((submission) => submission.conversationId as number)]);
       for (const record of await this.scanAll(opened.harness)) {
+        if (record.owner?.taskId !== undefined && !liveTasks.has(String(record.owner.taskId as unknown as string))) continue;
         if (await this.agentSelectsExtension(opened.harness, record.id, names)) details.push(`agent ${record.id} in session ${sessionId} selects its extensions`);
       }
     }

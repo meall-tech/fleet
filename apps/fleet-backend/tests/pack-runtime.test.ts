@@ -220,7 +220,7 @@ test("draining persists both session and private service work and closes harness
     assert.equal(store.packs.list()[0].lifecycle, "draining");
     assert.ok(!store.deviceInfo().jobs?.some((job) => job.id === "drain-proof-job"));
     await assert.rejects(() => store.startJob(target.row, target.h, target.c, { job: "drain-proof-job" }), /job must be/);
-    await assert.rejects(() => store.packs.uninstall(fixture.manifest.id), /durable work/);
+    await assert.rejects(() => store.packs.uninstall(fixture.manifest.id), /still draining|references it/);
     const boundary = (await target.h.snapshot(PackDrain, ctx))!.items[fixture.manifest.id];
     assert.ok(boundary.tasks.includes(taskId));
     const callTool = async (owner?: TaskId) => {
