@@ -8,7 +8,7 @@ File arguments to launcher-dispatched commands are relative to your invocation d
 
 | Command | Action |
 |---|---|
-| `install [all] [--name CORE]` | Install clients (`setup network`/`ui`/`tui`), create/update one local core via `device ensure-local`, and install+start the Web UI hub. `all` is accepted and identical. Supported on Linux with systemd and on macOS (launchd, no sudo); other platforms are refused with a clear error |
+| `install [all] [--name CORE]` | Install clients (`install network`/`ui`/`tui`), create/update one local core via `device ensure-local`, and install+start the Web UI hub. `all` is accepted and identical. Supported on Linux with systemd and on macOS (launchd, no sudo); other platforms are refused with a clear error |
 | `uninstall [--name CORE] [--purge]` | Remove local components; retain data unless confirmed purge |
 | `install ui\|tui\|network\|docs\|browser\|packs` | Install one component's dependencies; UI also builds, docs uses `.venv-docs`; browser installs the optional companion |
 | `ui` | Run the Web hub in the foreground |
