@@ -1145,6 +1145,7 @@ export class Store {
 
   async packHasReferences(id: string) {
     if (await this.packHasLiveWork(id)) return true;
+    if (this.packStarts.get(id) ?? 0 > 0) return true;
     for (const opened of this.opened.values()) {
       if (Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}).some((item) => item.packId === id)) return true;
       const names = new Set([...(opened.packs.bundles.get(id)?.extensions.map(({ extension }) => extension.name) ?? []),
@@ -1160,6 +1161,29 @@ export class Store {
       }
     }
     return false;
+  }
+
+  /** Operator-facing detail of what currently references a pack. */
+  private async uninstallBlockers(id: string): Promise<string> {
+    const details: string[] = [];
+    if ((this.packStarts.get(id) ?? 0) > 0) details.push("admitted tasks this boot");
+    for (const [sessionId, opened] of this.opened) {
+      if (!opened.packs.bundles.has(id)) continue;
+      const inspection = await opened.harness.inspect(ctx);
+      for (const { record } of inspection.tasks) {
+        if (record.kind !== "pi.tool" && record.kind !== `${id}`) continue;
+        details.push(`live task ${record.id} (${record.kind}) in session ${sessionId}`);
+      }
+      for (const managed of Object.values((await opened.harness.snapshot(ManagedAgents, ctx))?.items ?? {}) as Array<{ packId: string; agentId: number | string }>) {
+        if (managed.packId === id) details.push(`managed agent ${managed.agentId} in session ${sessionId}`);
+      }
+      const names = new Set([...(opened.packs.bundles.get(id)?.extensions.map(({ extension }: { extension: { name: string } }) => extension.name) ?? []),
+        ...((await opened.harness.snapshot(PackMembers, ctx))?.items[id]?.extensions ?? []), `${id}.tools`]);
+      for (const record of await this.scanAll(opened.harness)) {
+        if (await this.agentSelectsExtension(opened.harness, record.id, names)) details.push(`agent ${record.id} in session ${sessionId} selects its extensions`);
+      }
+    }
+    return details.length ? ` (${details.slice(0, 8).join("; ")})` : "";
   }
 
   /** True when the agent's effective extension config selects any of `names`. */
