@@ -258,7 +258,12 @@ export function coreServiceCommands(
       if (os === "darwin") {
         const uid = userInfo().uid;
         const r = spawnStatus(launchctl(deps, ["print", `gui/${uid}/${CORE_LAUNCHD_LABEL}`]));
-        if (!r) launchctl(deps, ["bootstrap", `gui/${uid}`, CORE_LAUNCHD_PLIST]);
+        if (!r) {
+          // A disabled agent cannot be bootstrapped (launchctl fails with EIO,
+          // e.g. after an upgrade flow ran `launchctl disable`); re-enable first.
+          launchctl(deps, ["enable", `gui/${uid}/${CORE_LAUNCHD_LABEL}`]);
+          launchctl(deps, ["bootstrap", `gui/${uid}`, CORE_LAUNCHD_PLIST]);
+        }
         const k = launchctl(deps, ["kickstart", `gui/${uid}/${CORE_LAUNCHD_LABEL}`]);
         return k.status === 0 ? { ok: true } : { ok: false, reason: "external", message: `launchctl kickstart exited ${k.status}` };
       }
