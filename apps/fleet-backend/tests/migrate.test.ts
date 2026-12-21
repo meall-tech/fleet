@@ -18,7 +18,7 @@ ExecStart=~/.local/bin/fleet ui
 `;
 
 test("detect: linux system core unit is reported", () => {
-  const artifacts = detectCheckoutArtifacts("linux", "/x/unit", "/etc/systemd/system/meall-fleet-backend.service", "/x/plist",
+  const artifacts = detectCheckoutArtifacts("linux", "/x/unit", "/etc/systemd/system/meall-fleet-backend.service", "/x/plist", "/x/core",
     (p: string) => p === "/etc/systemd/system/meall-fleet-backend.service",
     () => { throw new Error("unused"); });
   assert.equal(artifacts.length, 1);
@@ -26,7 +26,7 @@ test("detect: linux system core unit is reported", () => {
 });
 
 test("detect: checkout-owned user UI unit (fleet ui ExecStart) is reported", () => {
-  const artifacts = detectCheckoutArtifacts("linux", "/x/unit", "/etc/systemd/system/meall-fleet-backend.service", "/x/plist",
+  const artifacts = detectCheckoutArtifacts("linux", "/x/unit", "/etc/systemd/system/meall-fleet-backend.service", "/x/plist", "/x/core",
     (p: string) => p === "/x/unit",
     (p: string) => (p === "/x/unit" ? CHECKOUT_UNIT : ""));
   assert.equal(artifacts.length, 1);
@@ -34,7 +34,7 @@ test("detect: checkout-owned user UI unit (fleet ui ExecStart) is reported", () 
 });
 
 test("detect: binary-owned user UI unit is NOT reported", () => {
-  const artifacts = detectCheckoutArtifacts("linux", "/x/unit", "/etc/systemd/system/meall-fleet-backend.service", "/x/plist",
+  const artifacts = detectCheckoutArtifacts("linux", "/x/unit", "/etc/systemd/system/meall-fleet-backend.service", "/x/plist", "/x/core",
     (p: string) => p === "/x/unit",
     (p: string) => (p === "/x/unit" ? BINARY_UNIT : ""));
   assert.deepEqual(artifacts, []);
@@ -42,11 +42,31 @@ test("detect: binary-owned user UI unit is NOT reported", () => {
 
 test("detect: darwin core plist pointing into a checkout is reported", () => {
   const plist = "<string>/Users/jpt/fleet/apps/fleet-backend/node_modules/tsx/dist/cli.mjs</string>";
-  const artifacts = detectCheckoutArtifacts("darwin", "/x/unit", "/x/system", "/x/plist",
+  const artifacts = detectCheckoutArtifacts("darwin", "/x/unit", "/x/system", "/x/plist", "/x/core",
     (p: string) => p === "/x/plist",
     () => plist);
   assert.equal(artifacts.length, 1);
   assert.equal(artifacts[0].kind, "core-launchd-plist");
+});
+
+test("detect: checkout user core unit (tsx ExecStart) is reported", () => {
+  const unit = `[Service]
+WorkingDirectory=/srv/checkout/apps/fleet-backend
+ExecStart=/usr/bin/node /srv/checkout/apps/fleet-backend/node_modules/tsx/dist/cli.mjs src/main.ts
+`;
+  const artifacts = detectCheckoutArtifacts("linux", "/x/ui", "/x/system", "/x/plist", "/x/core",
+    (p: string) => p === "/x/core",
+    (p: string) => (p === "/x/core" ? unit : ""));
+  assert.equal(artifacts.length, 1);
+  assert.equal(artifacts[0].kind, "user-core-unit");
+});
+
+test("detect: binary user core unit is NOT reported", () => {
+  const unit = "[Service]\nExecStart=/home/operator/.local/bin/fleet serve\n";
+  const artifacts = detectCheckoutArtifacts("linux", "/x/ui", "/x/system", "/x/plist", "/x/core",
+    (p: string) => p === "/x/core",
+    (p: string) => (p === "/x/core" ? unit : ""));
+  assert.deepEqual(artifacts, []);
 });
 
 test("plan: a system core unit blocks and prescribes the exact sudo commands", () => {

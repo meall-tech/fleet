@@ -17,13 +17,14 @@
 // foreground-run instructions instead of failing with a stack trace.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { homedir } from "node:os";
-import { CORE_LAUNCHD_PLIST, SYSTEM_UNIT_FILE } from "./core-service.js";
+import { CORE_LAUNCHD_PLIST, CORE_UNIT_NAME, SYSTEM_UNIT_FILE, userUnitDir } from "./core-service.js";
 import { UNIT_FILE, serviceCommands, defaultHubGuardDeps } from "./service.js";
 import { runInstall } from "./install.js";
 
 export interface CheckoutArtifact {
-  kind: "system-core-unit" | "user-ui-unit" | "core-launchd-plist";
+  kind: "system-core-unit" | "user-core-unit" | "user-ui-unit" | "core-launchd-plist";
   path: string;
   /** Short human description of who owns it and why it matters. */
   detail: string;
@@ -35,6 +36,7 @@ export function detectCheckoutArtifacts(
   unitFile: string = UNIT_FILE,
   systemUnitFile: string = SYSTEM_UNIT_FILE,
   corePlist: string = CORE_LAUNCHD_PLIST,
+  coreUnitFile: string = join(userUnitDir(), CORE_UNIT_NAME),
   exists: (p: string) => boolean = existsSync,
   readFile: (p: string) => string = (p) => readFileSync(p, "utf8"),
 ): CheckoutArtifact[] {
@@ -59,6 +61,18 @@ export function detectCheckoutArtifacts(
       });
     }
   }
+  if (os === "linux" && exists(coreUnitFile)) {
+    const text = readFile(coreUnitFile);
+    // Checkout-era core units exec tsx (or node) against the checkout's
+    // fleet-backend sources; binary units exec the installed binary directly.
+    if (/ExecStart=.*(tsx|node).*fleet-backend.*main\.ts/.test(text)) {
+      found.push({
+        kind: "user-core-unit",
+        path: coreUnitFile,
+        detail: "user core unit running the core from a source checkout (tsx/node)",
+      });
+    }
+  }
   if (os === "darwin" && exists(corePlist)) {
     const text = readFile(corePlist);
     if (!/fleet serve|fleet-backend/.test(text) || /fleet-backend\/node_modules|\/fleet\/apps/.test(text)) {
@@ -77,6 +91,11 @@ export function migrationPlan(artifacts: readonly CheckoutArtifact[]): { blocked
   const systemUnit = artifacts.find((a) => a.kind === "system-core-unit");
   const steps: string[] = [];
   const sudoCommands: string[] = [];
+  if (artifacts.some((a) => a.kind === "user-core-unit")) {
+    steps.push(
+      "Stop the checkout-era user core service and remove its unit (the binary core will take over the same name).",
+    );
+  }
   if (systemUnit) {
     sudoCommands.push(`sudo systemctl disable --now meall-fleet-backend.service`);
     sudoCommands.push(`sudo rm ${systemUnit.path}`);
@@ -120,6 +139,35 @@ export function removeCheckoutUiUnit(
   return { ok: true, message: `Removed ${unitFile}.` };
 }
 
+/** Stop and remove a checkout-owned user CORE unit (user scope only; never sudo). */
+export function removeCheckoutCoreUnit(
+  unitFile: string = join(userUnitDir(), CORE_UNIT_NAME),
+  run: (cmd: string, args: string[]) => { status: number | null } = (cmd, args) =>
+    spawnSync(cmd, args, { stdio: "ignore" }),
+): { ok: boolean; message: string } {
+  // Same scoping rule as removeCheckoutUiUnit: only call the manager for the
+  // real unit path, never for a sandboxed test path.
+  const real = join(userUnitDir(), CORE_UNIT_NAME);
+  if (unitFile === real) {
+    try {
+      run("systemctl", ["--user", "disable", "--now", CORE_UNIT_NAME]);
+    } catch {
+      /* absent manager: file removal still applies */
+    }
+  }
+  try {
+    rmSync(unitFile, { force: true });
+  } catch {
+    /* nothing to remove */
+  }
+  try {
+    run("systemctl", ["--user", "daemon-reload"]);
+  } catch {
+    /* absent manager */
+  }
+  return { ok: true, message: `Removed ${unitFile}; the binary core takes over.` };
+}
+
 export async function runMigrate(argv: readonly string[]): Promise<void> {
   const coreOnly = argv.includes("--core");
   for (const arg of argv) {
@@ -143,6 +191,11 @@ export async function runMigrate(argv: readonly string[]): Promise<void> {
     console.log("(Removing the old core stops the checkout-era Fleet core and its sessions.)");
     process.exitCode = 1;
     return;
+  }
+  const coreUnit = artifacts.find((a) => a.kind === "user-core-unit");
+  if (coreUnit && existsSync(coreUnit.path)) {
+    const r = removeCheckoutCoreUnit(coreUnit.path);
+    console.log(r.message);
   }
   const uiUnit = artifacts.find((a) => a.kind === "user-ui-unit");
   if (uiUnit && existsSync(uiUnit.path)) {
