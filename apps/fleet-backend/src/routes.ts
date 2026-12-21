@@ -77,8 +77,12 @@ export function v1(store: Store) {
     res.json({ id, active: store.packs.isActive(id) });
   }));
   r.delete("/packs/:id", route(async (req, res) => {
-    await store.packs.uninstall(param(req, "id"));
-    res.json({ id: param(req, "id"), uninstalled: true });
+    // `?force=1` is the operator-explicit override: stale selections on agents
+    // (inherited tool groups from retired packs) are tolerated at runtime, so
+    // the reference check advises but must not have the final word.
+    const force = ["1", "true"].includes(String(req.query.force ?? "").toLowerCase());
+    await store.packs.uninstall(param(req, "id"), force);
+    res.json({ id: param(req, "id"), uninstalled: true, forced: force });
   }));
   r.get("/packs/:id/assets/*asset", route(async (req, res) => {
     const asset = Array.isArray(req.params.asset) ? req.params.asset.join("/") : String(req.params.asset ?? "");
