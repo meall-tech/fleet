@@ -14,7 +14,7 @@ import { createPackArchive } from "../src/pack-validation.js";
 import { PackDrain } from "../src/pack-contributions.js";
 import { faux, installSafetyPack, tempStore, until } from "./helpers.js";
 
-function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean; legacyTool?: boolean; legacyDoc?: boolean; toolText?: string } = {}) {
+export function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean; legacyTool?: boolean; legacyDoc?: boolean; toolText?: string; failSession?: string } = {}) {
   const managedName = id === "fleet-proactive-ops" ? "proactive-ops-desk" : `${id}.managed`;
   const prefix = id.replaceAll("-", "_");
   const manifest: FleetPackManifest = {
@@ -73,7 +73,8 @@ export async function register(host, context) {
     },context);
   }
   return {
-    session:async()=>{
+    session:async(target)=>{
+      if (${JSON.stringify(options.failSession ?? null)} === target.id) throw Error('refresh fixture failure');
       if (${options.definitionsGate === true}) await readFile(join(host.dataDir,'definitions-ready'));
       return {extensions:[{extension:a,selection:'optional',title:'A',description:'A'},{extension:b,selection:'optional',title:'B',description:'B'},...(${options.managed === true}?[{extension:managed,selection:'managed',title:'Managed',description:'Managed'}]:[])],tasks:[Hold,{...Hold}],readOnlyTools:[${JSON.stringify(`${prefix}_read`)}],documents:[{token:State,expose:'agent'}],jobs:[{definition,task:Hold,start:(tx,input)=>startJobRun(tx,{...input,definition,task:Hold})}]};
     },
@@ -412,4 +413,106 @@ test("an agent discovers its job's pack and reviews a same-ID update without los
     const finished = await target.h.waitForTask(taskId as TaskId, ctx);
     assert.equal(finished.state.outcome.status, "completed");
   } finally { delete process.env.FLEET_PACK_UPGRADE_DRAIN_TIMEOUT_MS; await store.close(); await t.cleanup(); }
+});
+
+// #191: hot pack upgrades must refresh already-open sessions without a core restart.
+type PackTarget = Awaited<ReturnType<Store["resolveAgent"]>>;
+import type { Store } from "../src/store.js";
+
+const callPackTool = async (target: PackTarget, name: string) => {
+  const toolCall = { type: "toolCall" as const, id: randomUUID(), name, arguments: {} };
+  const message = fauxAssistantMessage(toolCall, { stopReason: "toolUse" });
+  const taskId = await target.c.commit(async (tx) => {
+    const entry = await tx.appendEntry(AssistantEntry, target.c.id, { model: [message] });
+    return tx.createTask(ToolTask, { kind: "model", assistant: entry.id, callId: toolCall.id }, { ownership: { kind: "conversation" } });
+  }, ctx);
+  const receipt = await target.h.waitForTask(taskId, ctx);
+  const result = receipt.state.outcome.result;
+  assert.ok(result?.kind === "model");
+  const entry = await target.h.commit((tx) => tx.entry(result.entryId), ctx);
+  const output = entry?.model?.[0];
+  assert.ok(output?.role === "toolResult");
+  assert.equal(output.isError, false, JSON.stringify(output.content));
+  return output.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("\n");
+};
+
+test("an explicit bundle refresh points an already-open session at the new module with no core restart", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const v1 = runtimeFixture("hot-upgrade", { version: "1.0.0", toolText: "old implementation" });
+    const v2 = runtimeFixture("hot-upgrade", { version: "1.0.1", toolText: "new implementation" });
+    const session = await store.create({ name: "Long-lived", cwd: t.work, model: faux });
+    await store.packs.install(v1.archive);
+    await store.packs.activate(v1.manifest.id);
+    let target = await store.resolveAgent(session.id, "main");
+    await store.selectPackExtensions(target.row, target.c, v1.manifest.id, ["hot-upgrade.a"], "hot-selection");
+    assert.equal(await callPackTool(target, "hot_upgrade_read"), "old implementation");
+    const upgraded = await store.packs.upgrade(v2.archive);
+    assert.equal(upgraded.version, "1.0.1");
+    assert.equal(store.packs.isActive("hot-upgrade"), true);
+    assert.equal(store.packs.list().find((pack) => pack.id === "hot-upgrade")?.error, undefined);
+    assert.equal(target.c.id, (await store.resolveAgent(session.id, "main")).c.id, "the session was never reopened");
+    target = await store.resolveAgent(session.id, "main");
+    assert.equal(await callPackTool(target, "hot_upgrade_read"), "new implementation");
+    const registry = store.opened.get(session.id)!.registry.snapshot();
+    assert.equal(registry.tasks().filter((task) => task.definition.name === "hot-upgrade.hold").length, 1, "no duplicate task admission");
+    assert.equal(registry.tools().filter(({ tool }) => tool.name === "hot_upgrade_read").length, 2, "a and b share one guarded identity");
+    assert.ok(registry.extension("hot-upgrade.a")?.tools?.[0] === registry.extension("hot-upgrade.b")?.tools?.[0]);
+    await store.selectPackExtensions(target.row, target.c, v2.manifest.id, ["hot-upgrade.a"], "hot-selection-2");
+    const detail = await store.agentDetail(target.row, target.c);
+    assert.equal(detail.tools.find((tool) => tool.name === "hot_upgrade_read")?.offered, true);
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+test("an in-flight pack task keeps running during a hot upgrade, gets the deferral notice and auto-refreshes when it settles", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const v1 = runtimeFixture("busy-upgrade", { version: "1.0.0", toolText: "old implementation" });
+    const v2 = runtimeFixture("busy-upgrade", { version: "1.0.1", toolText: "new implementation" });
+    const session = await store.create({ name: "Busy", cwd: t.work, model: faux });
+    await store.packs.install(v1.archive);
+    await store.packs.activate(v1.manifest.id);
+    const target = await store.resolveAgent(session.id, "main");
+    await store.selectPackExtensions(target.row, target.c, v1.manifest.id, ["busy-upgrade.a"], "busy-selection");
+    const { taskId } = await store.startJob(target.row, target.h, target.c, { job: "busy-upgrade-job" });
+    await until(async () => (await target.h.getTask(taskId as TaskId, ctx))?.state.status === "sleeping", 5000, "pack job in flight");
+    const upgraded = await store.packs.upgrade(v2.archive);
+    assert.equal(upgraded.version, "1.0.1", "the upgrade itself still succeeds over live work");
+    const summary = await store.sessionSummary(store.row(session.id));
+    assert.match(summary.notices?.[0] ?? "", /busy-upgrade.*1\.0\.1/, "an honest persisted notice names the upgrade");
+    assert.equal(await callPackTool(target, "busy_upgrade_read"), "old implementation", "the in-flight session keeps the old module");
+    await writeFile(join(t.options.dataDir, "pack-data", "busy-upgrade", "release"), "continue");
+    await until(async () => (await target.h.snapshot(JobRuns, target.c.id, ctx))?.items[String(taskId)]?.status === "completed", 5000, "the job finishes on the old code");
+    await until(async () => (await callPackTool(target, "busy_upgrade_read")) === "new implementation", 10000, "the settled session auto-refreshes onto the new module");
+    assert.equal((await store.sessionSummary(store.row(session.id))).notices, undefined, "the notice clears once the refresh completes");
+    const finished = await target.h.waitForTask(taskId as TaskId, ctx);
+    assert.equal(finished.state.outcome.status, "completed", "in-flight work was never disrupted");
+  } finally { await store.close(); await t.cleanup(); }
+});
+
+test("a per-session refresh failure is isolated: the upgrade succeeds, other sessions refresh, the failed session keeps the old version", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    const v1 = runtimeFixture("iso-refresh", { version: "1.0.0", toolText: "old implementation" });
+    const sessionA = await store.create({ name: "Broken", cwd: t.work, model: faux });
+    const sessionB = await store.create({ name: "Healthy", cwd: t.work, model: faux });
+    await store.packs.install(v1.archive);
+    await store.packs.activate(v1.manifest.id);
+    const targetA = await store.resolveAgent(sessionA.id, "main");
+    const targetB = await store.resolveAgent(sessionB.id, "main");
+    await store.selectPackExtensions(targetA.row, targetA.c, v1.manifest.id, ["iso-refresh.a"], "iso-a");
+    await store.selectPackExtensions(targetB.row, targetB.c, v1.manifest.id, ["iso-refresh.a"], "iso-b");
+    const v2 = runtimeFixture("iso-refresh", { version: "1.0.1", toolText: "new implementation", failSession: sessionA.id });
+    const upgraded = await store.packs.upgrade(v2.archive);
+    assert.equal(upgraded.version, "1.0.1", "one session's refresh failure does not fail the upgrade");
+    assert.equal(store.packs.isActive("iso-refresh"), true);
+    const noticesA = (await store.sessionSummary(store.row(sessionA.id))).notices ?? [];
+    assert.match(noticesA[0] ?? "", /could not be refreshed.*keeps running the previous version/s, "the failure is surfaced per session");
+    assert.equal((await store.sessionSummary(store.row(sessionB.id))).notices, undefined, "the healthy session carries no notice");
+    assert.equal(await callPackTool(targetA, "iso_refresh_read"), "old implementation", "the failed session keeps the previous version");
+    assert.equal(await callPackTool(targetB, "iso_refresh_read"), "new implementation", "the other session still refreshes");
+  } finally { await store.close(); await t.cleanup(); }
 });

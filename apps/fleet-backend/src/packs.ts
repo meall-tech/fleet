@@ -58,12 +58,33 @@ export class PackRegistry {
   private quarantinedIds = new Set<string>();
   private recoveryFailures = new Map<string, string>();
   private stoppedRouters = new Set<string>();
+  /** Packs whose hot runtime refresh deferred because live pack work was in flight (#191). */
+  private pendingRefresh = new Map<string, boolean>();
+  private refreshRetryTimer?: NodeJS.Timeout;
   private operation = Promise.resolve();
   revision = 0;
   private changed() { ++this.revision; this.store.notify(); }
   constructor(private readonly root: string, private readonly dataDir: string, private readonly store: Store,
     /** Test hook and operator override for the upgrade drain window. */
-    private readonly drainTimeoutMs = readDrainTimeout()) {}
+    private readonly drainTimeoutMs = readDrainTimeout()) {
+    // Live work settling re-runs deferred hot refreshes without a core restart (#191).
+    this.store.subscribe(() => this.scheduleDeferredRefresh());
+  }
+  private scheduleDeferredRefresh() {
+    if (!this.pendingRefresh.size || this.refreshRetryTimer) return;
+    const timer = setTimeout(() => {
+      this.refreshRetryTimer = undefined;
+      void this.retryDeferredRefreshes();
+    }, 250);
+    timer.unref?.();
+    this.refreshRetryTimer = timer;
+  }
+  private async retryDeferredRefreshes() {
+    for (const id of [...this.pendingRefresh.keys()]) {
+      try { await this.serialize(async () => { await this.retryDeferredRefresh(id); }); }
+      catch (error) { console.error(`[pack upgrade] ${id}: deferred runtime refresh retry failed: ${String(error)}`); }
+    }
+  }
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     const result = this.operation.then(work, work);
     this.operation = result.then(() => undefined, () => undefined);
@@ -363,12 +384,14 @@ export class PackRegistry {
         if (range && (!validRange(range) || !satisfies(manifest.version, range)))
           throw new ApiFault("conflict", `Cannot update ${manifest.id}; pack ${item.manifest.id} requires ${range}`);
       }
-      await this.drainForReplacement(manifest.id);
+      // The refresh proceeds even over durable work: the bytes swap now, and the live runtime refresh
+      // defers per session with an honest persisted notice instead of failing the upgrade (#191).
     }
     const dir = join(this.root, manifest.id), temp = `${dir}.${randomUUID()}.tmp`;
     let previous: string | undefined;
     let journalWritten = false;
     let swapped = false;
+    let hotRefreshed = false;
     await mkdir(temp, { recursive: true, mode: 0o700 });
     try {
       for (const [name, data] of files) {
@@ -440,8 +463,18 @@ export class PackRegistry {
       } else await rename(temp, dir);
       swapped = true;
       this.installed.set(manifest.id, { manifest, dir, active: false, lifecycle: "inactive", diagnostics, archiveSha256 });
+      if (existing && existing.runtime !== undefined) {
+        // Hot upgrade over a loaded runtime: force already-open sessions onto the new module (#191).
+        hotRefreshed = true;
+        try { await this.refreshLoadedRuntime(this.installed.get(manifest.id)!, existing, wasActive); }
+        catch (error) {
+          this.recoveryFailures.set(manifest.id, error instanceof Error ? error.message : String(error));
+          if (previous) await this.rollbackReplacement(manifest.id, dir, previous, existing, wasActive, false).catch(() => {});
+          throw error;
+        }
+      }
       // Agent-scope packs become available immediately after installation; reviewed updates reload them too.
-      try { await this.loadAgentRuntime(this.installed.get(manifest.id)!); }
+      else try { await this.loadAgentRuntime(this.installed.get(manifest.id)!); }
       catch (error) {
         this.recoveryFailures.set(manifest.id, error instanceof Error ? error.message : String(error));
         if (existing) await this.rollbackReplacement(manifest.id, dir, previous!, existing, wasActive, hadAgentRuntime);
@@ -466,13 +499,94 @@ export class PackRegistry {
     await this.store.recoverPackSessions();
     if (journalWritten) await this.clearReplacementJournal(manifest.id);
     // A previously active pack resumes on the new version; a failing reactivation stays surfaced as
-    // "inactive due to error" without failing the completed upgrade (#166).
-    if (existing && wasActive) {
+    // "inactive due to error" without failing the completed upgrade (#166). The hot-refresh path
+    // already activated in place, so its per-session failures stay surfaced there (#191).
+    if (existing && wasActive && !hotRefreshed) {
       try { await this.activateInner(manifest.id); }
       catch (error) { console.error(`[pack upgrade] ${manifest.id} replaced, but reactivation failed: ${String(error)}`); }
     }
     this.changed();
     return installedEntry();
+  }
+
+  /** Build a fresh runtime module instance (with cache-busting import) for the given directory. */
+  private async buildRuntime(item: { manifest: FleetPackManifest; dir: string; archiveSha256?: string }) {
+    const router = Router(), recoveryRouter = Router();
+    const backendEntry = item.manifest.runtime?.backendEntry;
+    if (!backendEntry) throw invalid("Pack has no backend runtime entry");
+    const mod = await import(`${pathToFileURL(join(item.dir, backendEntry)).href}?sha256=${item.archiveSha256 ?? randomUUID()}`) as FleetPackModule;
+    if (typeof mod.register !== "function") throw invalid("Backend pack must export register(host, context)");
+    const host: PackHost = this.store.createPackHost(item.manifest, item.dir, router, recoveryRouter);
+    const runtime = await mod.register(host, context);
+    if (!runtime || typeof runtime.session !== "function" || typeof runtime.quiesce !== "function" || typeof runtime.dispose !== "function")
+      throw invalid("register() must return a PackRuntime");
+    return { runtime, router, recoveryRouter };
+  }
+
+  /** Hot-upgrade path: replace a runtime that is already loaded in the live process and force
+   *  already-open sessions that contribute the pack onto the new module without a core restart (#191). */
+  private async refreshLoadedRuntime(item: Installed, existing: Installed, wasActive: boolean): Promise<boolean> {
+    const id = item.manifest.id;
+    const prior = this.store.packRuntime(id);
+    if (!prior) {
+      // The previous runtime was already unloaded (e.g. the reviewed-replace drain): load normally.
+      await this.loadAgentRuntime(item);
+      return false;
+    }
+    // Swap safety FIRST: building the new module runs its register() side effects, which must never
+    // happen while a session still has pack work in flight (#191).
+    const busy = await this.store.packBusySessions(id);
+    if (busy.length) {
+      item.active = existing.active; item.lifecycle = existing.lifecycle;
+      item.runtime = existing.runtime; item.router = existing.router; item.recoveryRouter = existing.recoveryRouter;
+      this.pendingRefresh.set(id, wasActive);
+      this.store.notePackUpgradeDeferral(id, busy.length,
+        `Pack ${id} was upgraded to ${item.manifest.version}, but a session has in-flight pack work; the session keeps running ${existing.manifest.version} until the work settles and the runtime reloads, or the session is restarted`);
+      this.changed();
+      return true;
+    }
+    const built = await this.buildRuntime(item);
+    // Restore the lifecycle pointers first: the store consults isActive() for admission boundaries.
+    item.active = existing.active; item.lifecycle = existing.lifecycle;
+    const result = await this.store.refreshPackRuntime(id, built.runtime);
+    if (result.deferred.length) {
+      // Swap safety: keep the previous module serving; retry automatically once live work settles (#191).
+      item.runtime = existing.runtime; item.router = existing.router; item.recoveryRouter = existing.recoveryRouter;
+      this.pendingRefresh.set(id, wasActive);
+      this.store.notePackUpgradeDeferral(id, result.deferred.length,
+        `Pack ${id} was upgraded to ${item.manifest.version}, but a session has in-flight pack work; the session keeps running ${existing.manifest.version} until the work settles and the runtime reloads, or the session is restarted`);
+      this.changed();
+      return true;
+    }
+    item.runtime = built.runtime; item.router = built.router; item.recoveryRouter = built.recoveryRouter;
+    this.store.resumePackServices(id);
+    this.changed();
+    return false;
+  }
+
+  /** Retry a deferred hot refresh once the pack's live work has settled (#191). */
+  private async retryDeferredRefresh(id: string) {
+    const wasActive = this.pendingRefresh.get(id);
+    if (wasActive === undefined) return;
+    if (await this.store.packHasLiveWork(id)) return;
+    const item = this.installed.get(id);
+    if (!item) { this.pendingRefresh.delete(id); this.store.clearPackUpgradeDeferral(id); return; }
+    if (item.manifest.activation === "agent") {
+      await this.unloadAgentRuntime(item);
+      try { await this.loadAgentRuntime(item); }
+      catch (error) { this.pendingRefresh.set(id, wasActive); throw error; }
+    } else {
+      if (item.lifecycle === "draining") await this.finishDrainingNow();
+      else if (item.lifecycle === "active" || item.runtime) await this.deactivateNow(id);
+      if (item.lifecycle !== "inactive" || item.runtime) return;
+      if (wasActive || this.activeIds.has(id)) {
+        try { await this.activateInner(id); }
+        catch (error) { this.pendingRefresh.set(id, wasActive); throw error; }
+      }
+    }
+    this.pendingRefresh.delete(id);
+    this.store.clearPackUpgradeDeferral(id);
+    this.changed();
   }
 
   /** Import the staged backend entry at activation level before any teardown (#166). */
@@ -687,6 +801,8 @@ export class PackRegistry {
   /** Store closes every session/service harness before releasing pack resources. */
   async close() {
     await this.operation;
+    this.pendingRefresh.clear();
+    if (this.refreshRetryTimer) { clearTimeout(this.refreshRetryTimer); this.refreshRetryTimer = undefined; }
     const errors: unknown[] = [];
     for (const id of [...this.loadedOrder].reverse()) {
       const item = this.installed.get(id)!;
