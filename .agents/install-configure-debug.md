@@ -30,14 +30,14 @@ authoritative.
   installs per-user under launchd.
 - Other platforms (Windows, non-systemd Linux): `./fleet install` refuses
   with a clear error; install components individually with
-  `./fleet setup network|ui|tui`.
+  `./fleet install network|ui|tui`.
 - Default local core ID is `workstation`; an existing single local core is
   updated, not duplicated. Conflicting IDs, multiple local cores, or a UI
   service owned by another checkout cause a refusal — resolve, don't force.
 
-Component-only setup: `./fleet setup network` (SDK deps), `./fleet setup ui`
+Component-only setup: `./fleet install network` (SDK deps), `./fleet install ui`
 (hub deps + build, or service update if this checkout's hub service is
-installed), `./fleet setup tui`. Foreground run without a service:
+installed), `./fleet install tui`. Foreground run without a service:
 `./fleet ui` (hub) and `./fleet tui [device]`.
 
 New cores default to provider `faux`. Configure a real provider before real

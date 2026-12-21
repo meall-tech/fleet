@@ -133,6 +133,8 @@ From the repository root:
 
 This installs SDK/network and TUI dependencies, builds the Web UI, creates or updates one local core, then enables and starts the Web UI service. `./fleet install all` is the same command under its explicit spelling.
 
+Checkout-mode provisioning differs from the binary install in one important way: the **core installs as a system-level unit** (`/etc/systemd/system/meall-fleet-backend.service`), and provisioning asks for your sudo password. If you later want the sudo-free binary layout on the same machine, see [Adopt a checkout-era install](#adopt-a-checkout-era-install-fleet-migrate).
+
 The default core ID is `workstation`. To choose it explicitly, use `./fleet install --name workstation` **instead of** the command above. An existing single local core is reused and **updated**, not merely attached. Multiple local cores, a conflicting ID, or a Web UI service owned by another checkout cause a refusal.
 
 Open **http://127.0.0.1:14781/**. Check the hub and start the TUI:
