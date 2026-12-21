@@ -8,6 +8,7 @@ import { inspectPack, isPrivatePackPath, MAX_PACK_ARCHIVE, type PackCompatibilit
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { PackDecisionInput, PackProposal, PackProposalInput, PackValidation } from "../../fleet-sdk/src/pack-workflow.js";
 import { ApiFault, invalid, notFound } from "./errors.js";
+import { embeddedBundle, embeddedFiles } from "./cli/embedded-bundle.js";
 
 export interface PackTarget { sessionId: string; agentId: string }
 export interface PackWorkflowAdapter {
@@ -133,42 +134,59 @@ export class PackWorkflow {
       }
     });
   }
-  async guide(): Promise<string> {
-    const shipped = await readFile(join(this.adapter.codeDir, "prompts/pack-authoring.md"), "utf8");
-    const installed = await Promise.all(this.adapter.packs.list().map(async pack => {
-      const packageDirectory = join(this.adapter.dataDir, "packs", pack.id);
-      let editableSourceDirectory: string | null = null;
-      let editableSourceDiagnostic: string | undefined;
-      if (packageDirectory) {
-        const directory = join(packageDirectory, "assets/fleet-source");
-        try {
-          const sourceManifest = JSON.parse(await readFile(join(directory, "fleet-pack.json"), "utf8"));
-          if (sourceManifest?.id === pack.id && sourceManifest?.version === pack.version) editableSourceDirectory = directory;
-          else editableSourceDiagnostic = "Editable source manifest does not match the installed pack";
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") editableSourceDiagnostic = message(error);
-        }
+  /**
+   * The shipped pack-authoring guide. Compiled binaries embed
+   * `apps/fleet-backend/prompts/` with a `--asset` staging dir (see
+   * build-fleet-bun.mjs, marker `fleet-prompts/`); checkout installs read the
+   * same canonical file from disk. Never duplicate the guide text in source.
+   */
+  private async shippedGuide(): Promise<string> {
+    const embedded = embeddedBundle(embeddedFiles(), "fleet-prompts/")?.files["prompts/pack-authoring.md"];
+    if (embedded) return Buffer.from(await embedded.arrayBuffer()).toString("utf8");
+    try { return await readFile(join(this.adapter.codeDir, "prompts/pack-authoring.md"), "utf8"); }
+    catch (error) {
+      throw new ApiFault("unavailable", `The pack SDK guide (prompts/pack-authoring.md) is not available in this install: neither embedded in the binary nor on disk at ${join(this.adapter.codeDir, "prompts/pack-authoring.md")}. (${message(error)})`);
+    }
+  }
+
+  private async collectInstalledPack(pack: FleetPackManifest & { archiveSha256?: string; active?: boolean }) {
+    const packageDirectory = join(this.adapter.dataDir, "packs", pack.id);
+    let editableSourceDirectory: string | null = null;
+    let editableSourceDiagnostic: string | undefined;
+    if (packageDirectory) {
+      const directory = join(packageDirectory, "assets/fleet-source");
+      try {
+        const sourceManifest = JSON.parse(await readFile(join(directory, "fleet-pack.json"), "utf8"));
+        if (sourceManifest?.id === pack.id && sourceManifest?.version === pack.version) editableSourceDirectory = directory;
+        else editableSourceDiagnostic = "Editable source manifest does not match the installed pack";
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") editableSourceDiagnostic = message(error);
       }
-      return {
-        id: pack.id,
-        version: pack.version,
-        archiveSha256: pack.archiveSha256 ?? null,
-        builtIn: false,
-        packageDirectory,
-        editableSourceDirectory,
-        ...(editableSourceDiagnostic ? { editableSourceDiagnostic } : {}),
-        components: {
-          extensions: pack.components.extensions.map(component => component.id),
-          tools: pack.components.tools.map(component => component.id),
-          jobs: pack.components.jobs.map(component => component.id),
-          ui: pack.components.ui.map(component => component.id),
-          triggers: pack.components.triggers.map(component => component.id),
-        },
-      };
-    }));
+    }
+    return {
+      id: pack.id,
+      version: pack.version,
+      archiveSha256: pack.archiveSha256 ?? null,
+      builtIn: false,
+      packageDirectory,
+      editableSourceDirectory,
+      ...(editableSourceDiagnostic ? { editableSourceDiagnostic } : {}),
+      components: {
+        extensions: pack.components.extensions.map(component => component.id),
+        tools: pack.components.tools.map(component => component.id),
+        jobs: pack.components.jobs.map(component => component.id),
+        ui: pack.components.ui.map(component => component.id),
+        triggers: pack.components.triggers.map(component => component.id),
+      },
+    };
+  }
+  async guide(): Promise<string> {
+    const shipped = await this.shippedGuide();
+    const installed = await Promise.all(this.adapter.packs.list().map(pack => this.collectInstalledPack(pack)));
     const browserContract = resolve(this.adapter.codeDir, "../fleet-sdk/src/packs.ts");
     const agentContract = resolve(this.adapter.codeDir, "../fleet-sdk/src/node/agent-runtime.ts");
-    return `Fleet backend source: ${this.adapter.codeDir}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}\nAgent orchestration: ${agentContract} (startSubagent, waitForSubagent). Persistent visible agents: PackSession.ensureAgent + conversation.submit. Independent sessions: host.sessions.start with replay-stable keys. PackSession.harness exposes the public pi-durable Harness/Conversation APIs; a private helper in Fleet jobs.ts is NOT the only way to delegate. Read the orchestration cookbook below before claiming a capability is unavailable.\nBrowser pack contract: ${browserContract} (PackUiModule). Web UI panels use manifest components.ui + runtime.uiEntry and browser custom elements, NOT PackHost methods. TUI does not execute browser modules.\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${JSON.stringify(installed)}\npackageDirectory contains the installed runtime; editableSourceDirectory contains its original authoring files when supplied. Both are read-only references. Copy the complete package into your workspace, then overlay the editable source files onto that workspace copy. Keep its root assets for rebuilding. Never edit, delete or write into an installed package directory. Pack component ownership is listed above.\n\nTo update an installed pack, retain its pack ID, increase its semver version, make the requested changes in your workspace copy, and package the complete pack as a ZIP. Validate it and submit it through request_pack_install; Fleet captures the installed version and archive hash in the proposal. Never approve your own proposal or install, replace or activate a candidate on a live/user core. Isolated disposable-core tests are permitted before review; they are not approval to modify a live installation. An operator must approve the exact candidate archive SHA256 for the live core. A changed installed baseline requires a fresh proposal.\n\n${shipped}`;
+    const checkoutOnly = " (checkout installs only; a compiled binary has no backend/SDK source tree)";
+    return `Fleet backend source: ${this.adapter.codeDir}${checkoutOnly}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}${checkoutOnly}\nAgent orchestration: ${agentContract}${checkoutOnly} (startSubagent, waitForSubagent). Persistent visible agents: PackSession.ensureAgent + conversation.submit. Independent sessions: host.sessions.start with replay-stable keys. PackSession.harness exposes the public pi-durable Harness/Conversation APIs; a private helper in Fleet jobs.ts is NOT the only way to delegate. Read the orchestration cookbook below before claiming a capability is unavailable.\nBrowser pack contract: ${browserContract}${checkoutOnly} (PackUiModule). Web UI panels use manifest components.ui + runtime.uiEntry and browser custom elements, NOT PackHost methods. TUI does not execute browser modules.\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${JSON.stringify(installed)}\npackageDirectory contains the installed runtime; editableSourceDirectory contains its original authoring files when supplied. Both are read-only references. Copy the complete package into your workspace, then overlay the editable source files onto that workspace copy. Keep its root assets for rebuilding. Never edit, delete or write into an installed package directory. Pack component ownership is listed above.\n\nTo update an installed pack, retain its pack ID, increase its semver version, make the requested changes in your workspace copy, and package the complete pack as a ZIP. Validate it and submit it through request_pack_install; Fleet captures the installed version and archive hash in the proposal. Never approve your own proposal or install, replace or activate a candidate on a live/user core. Isolated disposable-core tests are permitted before review; they are not approval to modify a live installation. An operator must approve the exact candidate archive SHA256 for the live core. A changed installed baseline requires a fresh proposal.\n\n${shipped}`;
   }
   list(target?: PackTarget): PackProposal[] { return structuredClone(this.ledger.proposals.filter(p => !target || p.sessionId === target.sessionId && p.agentId === target.agentId)); }
   get(id: string, target?: PackTarget): PackProposal {

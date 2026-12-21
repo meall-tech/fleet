@@ -422,3 +422,66 @@ test("receipt repair defers unavailable recovery targets, retries later, and doe
     assert.equal((await restarted.propose({ path: f.path, activate: false, runtimeValidation: false }, f.target, "held-task")).id, proposal.id);
   } finally { await f.cleanup(); }
 });
+
+// #187: pack_authoring_guide must work on the compiled binary, where
+// import.meta.dirname resolves into /$bunfs and no on-disk prompts/ exists.
+// The binary embeds apps/fleet-backend/prompts/ via a third --asset staging dir
+// (dist/fleet-prompts, marker "fleet-prompts/"); tests inject Bun.embeddedFiles
+// to simulate that. Checkout mode keeps reading the canonical file from disk.
+test("guide() reads the shipped pack-authoring.md from codeDir on checkout installs", async () => {
+  const f = await fixture();
+  const savedBun = (globalThis as { Bun?: unknown }).Bun;
+  delete (globalThis as { Bun?: unknown }).Bun;
+  try {
+    const workflow = await f.open();
+    const guide = await workflow.guide();
+    const shipped = await readFile(resolve(import.meta.dirname, "..", "prompts", "pack-authoring.md"), "utf8");
+    assert(guide.endsWith(shipped), "guide text ends with the canonical shipped markdown");
+    assert(guide.includes("Installed packs (authoritative):"));
+    assert(guide.includes("checkout installs only"), "source-path references are qualified for binary installs");
+  } finally {
+    if (savedBun !== undefined) (globalThis as { Bun?: unknown }).Bun = savedBun;
+    await f.cleanup();
+  }
+});
+
+test("guide() serves the embedded prompt when codeDir lacks prompts/pack-authoring.md (binary simulation)", async () => {
+  const f = await fixture();
+  const shipped = await readFile(resolve(import.meta.dirname, "..", "prompts", "pack-authoring.md"), "utf8");
+  f.adapter.codeDir = f.dataDir; // binary VFS: no prompts/ directory here
+  await rm(join(f.dataDir, "prompts"), { recursive: true, force: true });
+  const savedBun = (globalThis as { Bun?: unknown }).Bun;
+  const embeddedBytes = Buffer.from(shipped);
+  (globalThis as { Bun?: unknown }).Bun = { embeddedFiles: [{
+    name: "/$bunfs/../fleet-prompts/prompts/pack-authoring.md",
+    arrayBuffer: async () => embeddedBytes.buffer.slice(embeddedBytes.byteOffset, embeddedBytes.byteOffset + embeddedBytes.byteLength),
+  }] };
+  try {
+    const workflow = await f.open();
+    const guide = await workflow.guide();
+    assert(guide.endsWith(shipped), "guide text is the embedded copy of the shipped markdown");
+    assert(guide.includes("Installed packs (authoritative):"));
+  } finally {
+    (globalThis as { Bun?: unknown }).Bun = savedBun;
+    await f.cleanup();
+  }
+});
+
+test("guide() fails gracefully naming the missing prompt when neither embedded nor on-disk copy exists", async () => {
+  const f = await fixture();
+  f.adapter.codeDir = f.dataDir; // no prompts/ here
+  const savedBun = (globalThis as { Bun?: unknown }).Bun;
+  delete (globalThis as { Bun?: unknown }).Bun;
+  try {
+    const workflow = await f.open();
+    await assert.rejects(workflow.guide(), (error: unknown) => {
+      assert.ok(error instanceof ApiFault);
+      assert.equal(error.code, "unavailable");
+      assert.match(error.message, /pack-authoring\.md/);
+      return true;
+    });
+  } finally {
+    if (savedBun !== undefined) (globalThis as { Bun?: unknown }).Bun = savedBun;
+    await f.cleanup();
+  }
+});

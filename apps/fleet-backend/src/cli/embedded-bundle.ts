@@ -8,6 +8,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+/** Bun.embeddedFiles, typed loosely so tests can inject their own lists. */
+export function embeddedFiles(): readonly EmbeddedBlob[] | undefined {
+  return (globalThis as { Bun?: { embeddedFiles?: readonly EmbeddedBlob[] } }).Bun?.embeddedFiles;
+}
+
 export interface EmbeddedBlob {
   name: string;
   arrayBuffer(): Promise<ArrayBuffer>;

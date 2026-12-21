@@ -359,9 +359,13 @@ test("ci.yml job names match the documented branch-protection required checks", 
 test("release workflow smoke uses a temporary FLEET_HOME and non-default ports", async () => {
   const yaml = await readFile(new URL("../../../.github/workflows/release-assets.yml", import.meta.url), "utf8");
   assert.match(yaml, /FLEET_HOME: \$\{\{ runner\.temp \}\}\/fleet-home/);
-  // Dynamic, run-scoped ports (never the operator's live 14781/14780 defaults).
-  assert.match(yaml, /FLEET_PORT: \$\{\{ 1\d{4} \+ github\.run_id/);
-  assert.match(yaml, /FLEET_HUB_PORT: \$\{\{ 2\d{4} \+ github\.run_id/);
+  // Fixed high ports, never the operator's live 14781/14780 defaults. The old
+  // run-scoped `1xxxx + github.run_id` expression overflowed the 16-bit port
+  // range (run_id is a large monotonically increasing number), so the workflow
+  // pins fixed high ports instead (see #184-#186).
+  assert.match(yaml, /FLEET_PORT: 4[6-9]\d\d/);
+  assert.match(yaml, /FLEET_HUB_PORT: 14\d\d\d/);
+  assert.doesNotMatch(yaml, /FLEET_PORT: 14781|FLEET_HUB_PORT: 14780/);
 });
 
 test("fleet status degrades gracefully with no hub running (no raw fetch stack trace)", async () => {
