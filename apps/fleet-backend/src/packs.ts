@@ -711,8 +711,10 @@ export class PackRegistry {
   uninstall(id: string) { return this.serialize(async () => {
     const item = this.installed.get(id);
     if (!item) throw notFound(`Installed pack ${id} not found`);
-    if (await this.store.packHasReferences(id) || item.lifecycle === "draining")
-      throw new ApiFault("conflict", `Cannot uninstall ${id}; durable work or managed agents still reference it`);
+    if (item.lifecycle === "draining")
+      throw new ApiFault("conflict", `Cannot uninstall ${id}; it is still draining live work; retry once it settles`);
+    if (await this.store.packHasReferences(id))
+      throw new ApiFault("conflict", `Cannot uninstall ${id}; durable work or managed agents still reference it${await this.store.uninstallBlockers(id)}`);
     const dependents = [...this.installed.values()].filter((other) => other.manifest.requires?.includes(id));
     if (dependents.length) throw new ApiFault("conflict", `Cannot uninstall ${id}; required by ${dependents.map((other) => other.manifest.id).join(", ")}`);
     if (item.active || this.activeIds.has(id)) await this.deactivateNow(id);
