@@ -8,6 +8,7 @@ import {
   installedUiServiceTarget,
   serviceCommands,
   systemdUnitText,
+  UNIT_FILE,
   type UiServiceSpec,
 } from "../src/cli/service.js";
 
@@ -109,7 +110,12 @@ function withExit(fn: () => void): { code: number } {
 
 test("binary uninstall refuses to remove a service from another checkout", () => {
   const foreign = systemdUnitText({ ...spec, binaryPath: "/home/user/other-checkout/fleet" });
-  const commands = serviceCommands(spec, "linux", (p) => (p === "/unit/fleet.service" ? foreign : undefined), undefined);
+  // The guard reads the unit via the injected reader using the REAL UNIT_FILE
+  // path (uninstall's readUnitTextForOs), so the reader must intercept that
+  // exact path. Returning undefined there made the guard pass on machines with
+  // a live unit and the test then ran real `systemctl --user disable --now`
+  // plus unlinkSync(UNIT_FILE) — deleting the operator's installed service.
+  const commands = serviceCommands(spec, "linux", (p) => (p === UNIT_FILE ? foreign : undefined), undefined);
   const { code } = withExit(() => commands.uninstall());
   assert.equal(code, 1);
 });
