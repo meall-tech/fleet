@@ -1151,12 +1151,23 @@ export class Store {
         ...((await opened.harness.snapshot(PackMembers, ctx))?.items[id]?.extensions ?? []),
         ...(this.packs.list().find((pack) => pack.id === id)?.components.extensions.map((member) => member.id) ?? []), `${id}.tools`]);
       for (const record of await this.scanAll(opened.harness)) {
-        const state = await opened.harness.snapshot(AgentDoc, record.id, ctx);
-        const selected = Array.isArray(state?.extensions) ? state.extensions : state?.extensions?.add ?? [];
-        if (selected.some((name) => names.has(name))) return true;
+        // Effective config, not the stored delta: derived workers inherit the
+        // parent's extension delta in their AgentDoc, and a selection the agent
+        // does not actually run (inherited but disabled, or removed) must not
+        // block uninstall forever. Matches the UI's enabled semantics, which
+        // reads the conversation agent's effective extensions.
+        if (await this.agentSelectsExtension(opened.harness, record.id, names)) return true;
       }
     }
     return false;
+  }
+
+  /** True when the agent's effective extension config selects any of `names`. */
+  async agentSelectsExtension(harness: Harness, conversationId: number, names: Set<string>): Promise<boolean> {
+    const conversation = await harness.conversation(conversationId as ConversationId, ctx);
+    if (!conversation) return false;
+    const agent = await conversation.agent(ctx);
+    return (agent?.extensions ?? []).some((extension) => names.has(extension.name));
   }
 
 

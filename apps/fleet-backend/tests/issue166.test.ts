@@ -5,7 +5,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import type { Conversation } from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
 import type { Harness } from "@earendil-works/pi-durable";
 import { ApiFault } from "../src/errors.js";
 import { PackRegistry } from "../src/packs.js";
@@ -179,6 +179,30 @@ test("session errors unrelated to a pack do not make its live work or references
       ["fleet-pack.json", Buffer.from(JSON.stringify(manifest("scoped-pack", "1.1.0")))],
     ])));
     assert.equal(store.packs.list().find((pack) => pack.id === "scoped-pack")?.version, "1.1.0");
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("disabled or inherited-disabled extension selections do not block uninstall (#cleanup)", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  try {
+    await store.packs.install(holdPack("ref-pack"));
+    await store.packs.activate("ref-pack");
+    const session = await store.create({ name: "Refs", cwd: t.work, model: faux });
+    const target = await store.resolveAgent(session.id, "main") as ConversationTarget;
+    const { row, c } = target;
+    // Enabled selection: uninstall must be blocked.
+    await store.selectPackExtensions(row, c, "ref-pack", ["ref-pack.ext"]);
+    assert.equal(await store.packHasReferences("ref-pack"), true, "an enabled selection blocks uninstall");
+    // Disabled selection: the pack must be uninstallable again.
+    await store.selectPackExtensions(row, c, "ref-pack", []);
+    assert.equal(await store.packHasReferences("ref-pack"), false, "a disabled selection does not block uninstall");
+    // And uninstall actually succeeds now.
+    await store.packs.uninstall("ref-pack");
+    assert.ok(!store.packs.list().some((pack) => pack.id === "ref-pack"));
   } finally {
     await store.close();
     await t.cleanup();
