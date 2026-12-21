@@ -48,7 +48,7 @@ The page must be reachable from the **core**, not necessarily from your laptop. 
 A pack on a remote core cannot control your workstation's browser by itself. Run the opt-in companion on the machine that owns the browser:
 
 ```sh
-./fleet setup browser
+./fleet install browser
 ./fleet browser bridge \
   --profile /absolute/path/to/dedicated-profile \
   --consent-profile \

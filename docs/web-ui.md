@@ -9,7 +9,7 @@ The local **hub** serves the Vue frontend, remembers your view, and connects it 
 From the checkout root:
 
 ```sh
-./fleet setup ui
+./fleet install ui
 ./fleet ui
 ```
 

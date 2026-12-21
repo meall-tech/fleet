@@ -1,6 +1,6 @@
 # CLI reference
 
-Run `./fleet` from the repository root. Install command dependencies once with `./fleet setup network`. Use `./fleet --help` for the top-level summary; it is not exhaustive subcommand help.
+Run `./fleet` from the repository root. Install command dependencies once with `./fleet install network`. Use `./fleet --help` for the top-level summary; it is not exhaustive subcommand help.
 
 File arguments to launcher-dispatched commands are relative to your invocation directory. Low-level SDK commands run in the SDK package directory unless you set `FLEET_INVOKE_DIR`.
 

@@ -7,7 +7,7 @@ Start with read-only diagnostics. `device start`, `device update`, rotation, and
 ### Network tools are not installed
 
 ```sh
-./fleet setup network
+./fleet install network
 ```
 
 This runs SDK `npm ci`. Use Node 26.13.1 LTS and ensure npm can reach its registry. The backend pins 26.13.1 and requires at least 22.19; there is no root `.nvmrc`.
@@ -22,10 +22,10 @@ runbook `.agents/install-configure-debug.md`.
 
 ### Documentation setup fails
 
-`./fleet setup docs` needs Python 3 with venv/pip support and network access to install `docs/requirements.txt`. The documentation tool is **Zensical**, not a global MkDocs installation.
+`./fleet install docs` needs Python 3 with venv/pip support and network access to install `docs/requirements.txt`. The documentation tool is **Zensical**, not a global MkDocs installation.
 
 ```sh
-./fleet setup docs
+./fleet install docs
 ./fleet docs --check
 ```
 

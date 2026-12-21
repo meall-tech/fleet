@@ -20,7 +20,7 @@ than reporting successful deletion.
 
 ## Add a device
 
-First run `./fleet setup network`. Choose **one** example below and replace its host/path as needed.
+First run `./fleet install network`. Choose **one** example below and replace its host/path as needed.
 
 ### This machine
 
@@ -162,7 +162,7 @@ The separate `./fleet uninstall --purge` removes local installation data, not re
    ```
 
 2. Transfer the encrypted file securely; convey its passphrase separately.
-3. On the destination checkout, after `./fleet setup network`, import:
+3. On the destination checkout, after `./fleet install network`, import:
 
    ```sh
    ./fleet network import ./team.fleetbundle

@@ -77,6 +77,28 @@ fleet install --core
 
 That sets up the token, the core service, and the pack bundle only. Run `fleet service install && fleet service start` later if you add the hub. `fleet serve` alone (no install) keeps working for ad-hoc/headless use.
 
+### Adopt a checkout-era install (`fleet migrate`)
+
+A machine can end up with a *checkout-era* install (services running from a
+source checkout, historically including a system-level core unit) alongside a
+binary install. `fleet migrate` (run from the installed binary) makes that
+transition explicit and safe:
+
+```sh
+fleet migrate
+```
+
+- It reports every checkout-owned service artifact it detects (user units
+  owned by a checkout, checkout-pointing launchd plists, and the old
+  system-level core unit).
+- If a checkout-era **system** core unit exists, migrate prints the exact
+  sudo commands to remove it and stops — Fleet never runs sudo itself, and
+  the running checkout core must be stopped before the binary core can take
+  over. Re-run `fleet migrate` after removing it.
+- Otherwise it removes the checkout-owned user units, then runs the normal
+  binary first-run install (token, data, and pack bundle are kept).
+- `fleet migrate --core` adopts the core only (no Web UI service).
+
 ### Upgrade the binary
 
 Replace the binary on `PATH` (or point the services at the new path), then:
@@ -122,17 +144,17 @@ Open **http://127.0.0.1:14781/**. Check the hub and start the TUI:
 
 Newly provisioned cores default to the test provider `faux` unless configured otherwise. Set up a real provider using [provider authentication](configuration.md#authenticate-providers).
 
-Every install also builds the [core pack bundle](extensions.md#the-core-pack-bundle) and installs its packs **inactive**: nothing is enabled until you switch a pack on in the **Extend** panel. Re-run `./fleet setup packs` after pulling newer pack sources to rebuild the archives.
+Every install also builds the [core pack bundle](extensions.md#the-core-pack-bundle) and installs its packs **inactive**: nothing is enabled until you switch a pack on in the **Extend** panel. Re-run `./fleet install packs` after pulling newer pack sources to rebuild the archives.
 
 ## Install only what you need
 
 These commands are independent component setup steps:
 
 ```sh
-./fleet setup network
-./fleet setup ui
-./fleet setup tui
-./fleet setup packs
+./fleet install network
+./fleet install ui
+./fleet install tui
+./fleet install packs
 ```
 
 - `network` installs the SDK command dependencies.
@@ -142,7 +164,7 @@ These commands are independent component setup steps:
 
 Run `./fleet ui` in the foreground, or `./fleet tui` to choose a saved device. A client does not need to host a local core: [add a remote or URL device](devices-and-network.md).
 
-For documentation, `./fleet setup docs` creates `.venv-docs` and installs the Zensical requirements. `./fleet docs` serves the site on `127.0.0.1:8000` and bootstraps that environment when needed. Python 3 with venv/pip support is required.
+For documentation, `./fleet install docs` creates `.venv-docs` and installs the Zensical requirements. `./fleet docs` serves the site on `127.0.0.1:8000` and bootstraps that environment when needed. Python 3 with venv/pip support is required.
 
 ## Manage the Web UI service
 
