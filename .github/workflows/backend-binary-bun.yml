@@ -97,6 +97,12 @@ jobs:
           npm --prefix packs/kanban ci --ignore-scripts
           npm --prefix apps/fleet-backend run build:full
 
+      - name: "Regression: compiled providers, previews and standalone artifact"
+        run: |
+          npm --prefix apps/fleet-backend run test:binary
+          npm --prefix apps/fleet-tui run test:binary
+          npm --prefix apps/fleet-backend run test:artifact
+
       - name: Typecheck and unit tests
         run: |
           npm --prefix apps/fleet-backend run check

@@ -246,13 +246,6 @@ test("the full-distribution build path is wired up (#175)", async () => {
   for (const cmd of ["serve", "ui", "tui", "status", "service", "install", "uninstall"]) {
     assert.match(cli, new RegExp(`"${cmd}"`));
   }
-  // sharp is loaded lazily so the TUI works in the binary without its native addon.
-  const artifacts = await readFile(
-    new URL("../../../apps/fleet-tui/src/artifacts.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(artifacts, /await import\("sharp"\)/);
-  assert.doesNotMatch(artifacts, /^import sharp from "sharp";$/m);
 });
 
 async function withServer(app: express.Express, run: (base: string) => Promise<void>) {

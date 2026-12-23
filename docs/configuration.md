@@ -14,7 +14,7 @@ Its `network.sqlite` stores device definitions, bearer tokens, last-known device
 
 Network tooling searches upward from the invocation directory for `fleet-network.yaml`. `FLEET_NETWORK_FILE` selects another file. The hub searches from its app directory at startup; TUI startup also syncs a found file. Restart the hub after YAML changes to reseed its definitions.
 
-Config sync upserts YAML devices and removes registry entries previously sourced from YAML when their IDs disappear. TUI-saved URL entries are retained separately. The Web UI does not provision or edit devices.
+Config sync upserts YAML devices and removes registry entries previously sourced from YAML when their IDs disappear. TUI-saved URL entries are retained separately. The Web UI can attach existing cores and provision Docker or exe.dev devices.
 
 ## Network YAML
 
@@ -86,7 +86,9 @@ A device with no icon, or with an unrecognized (legacy) value, renders with the 
 
 `FLEET_TOKEN`, device name, listener host/port, and start directories have dedicated fields; do not duplicate them in `env`. Literal environment values must be single-line strings, numbers, or booleans. A name cannot appear in both `env` and `env_keys`.
 
-The deployment source root is the directory containing the network file. Keep an alternate network file beside the source tree's `apps/` and launcher when using deployment commands.
+For CLI deployment commands, the deployment source root is the directory containing the network file. Keep an alternate network file beside the source tree's `apps/` and launcher.
+
+The Web hub finds deployment sources by searching ancestors of its app directory (the invocation directory for `fleet ui`), then ancestors of the network file's directory. Set `FLEET_CHECKOUT_ROOT` to a checkout root to override this search; relative paths resolve from that app/invocation directory. Network configuration and client storage stay in their configured locations. Docker provisioning requires the complete sandbox build inputs, including `vendor/tuxee`; exe.dev provisioning requires the backend/SDK sources, mock workspace, and service template. A standalone executable does not replace these source deployments: missing inputs fail before creating provider resources or saving device definitions or secrets. Attaching existing cores does not require a checkout.
 
 For local/SSH/exe.dev, the environment writer retains an existing token and unrelated environment entries; absent provider configuration gets `FLEET_PROVIDER=faux`. Docker uses its fixed container paths and a volume-backed environment file; it does not apply the generic YAML `env`/`env_keys` writer.
 
@@ -136,6 +138,7 @@ Provider tools load backend configuration too, so they need an existing valid Fl
 | `FLEET_HOME` | Client registry root; also the default home for a manually run backend |
 | `XDG_DATA_HOME` | Base data directory when `FLEET_HOME` is unset |
 | `FLEET_NETWORK_FILE` | Explicit network YAML file |
+| `FLEET_CHECKOUT_ROOT` | Web hub deployment source checkout root; overrides launch/config ancestor discovery |
 | `FLEET_HUB_HOST` | Hub bind host; default `127.0.0.1` |
 | `FLEET_HUB_PORT` | Hub port: launcher 14781; direct Web app 4781 |
 | `FLEET_URL`, `FLEET_TOKEN` | TUI direct endpoint and bearer token |

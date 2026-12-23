@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { hostname, networkInterfaces } from "node:os";
 import { NetworkRegistry } from "../../../../fleet-sdk/src/node/registry.js";
+import { resolveCheckoutRoot } from "../../../../fleet-sdk/src/node/source-checkout.js";
 import { DeviceMonitor } from "./monitor.js";
 import { StreamMux } from "./mux.js";
 import { proxy } from "./proxy.js";
@@ -41,6 +42,7 @@ const registry = new NetworkRegistry();
 const configFile = seedFromConfig(registry, appDir);
 const managementFile =
   configFile ?? resolve(process.env.FLEET_NETWORK_FILE ?? "fleet-network.yaml");
+const checkoutRoot = resolveCheckoutRoot(appDir, managementFile, process.env.FLEET_CHECKOUT_ROOT);
 const monitor = new DeviceMonitor(registry, (id) => dockerIsPaused(managementFile, id));
 monitor.start();
 const mux = new StreamMux(registry, monitor);
@@ -113,7 +115,7 @@ mountManagement(
   host,
   registry,
   monitor,
-  resolve(appDir, "../.."),
+  checkoutRoot ?? appDir,
   authorization,
 );
 mountPush(app, {

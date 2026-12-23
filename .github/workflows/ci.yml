@@ -142,6 +142,12 @@ jobs:
       - name: Build the full single binary (fleet-linux-x64)
         run: npm --prefix apps/fleet-backend run build:full
 
+      - name: "Regression: compiled providers, previews and standalone artifact"
+        run: |
+          npm --prefix apps/fleet-backend run test:binary
+          npm --prefix apps/fleet-tui run test:binary
+          npm --prefix apps/fleet-backend run test:artifact
+
       - name: "Smoke: backend, embedded Web UI, TUI, --version"
         run: |
           export FLEET_HOME="$PWD/.tmp-fleet-home"

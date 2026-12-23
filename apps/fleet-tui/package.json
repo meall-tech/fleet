@@ -2,21 +2,31 @@
   "name": "fleet-tui",
   "private": true,
   "type": "module",
-  "bin": { "fleet-tui": "./bin/fleet-tui.mjs" },
+  "bin": {
+    "fleet-tui": "./bin/fleet-tui.mjs"
+  },
   "scripts": {
     "start": "tsx src/main.ts",
     "check": "tsc --noEmit -p .",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:binary": "tsx --test tests/binary/*.test.ts"
   },
   "dependencies": {
     "@earendil-works/pi-tui": "1.9.1",
+    "@jsquash/avif": "2.1.1",
+    "@jsquash/jpeg": "1.6.0",
+    "@jsquash/png": "3.1.1",
+    "@jsquash/webp": "1.5.0",
+    "image-size": "2.4.0",
     "marked": "18.2.1",
-    "sharp": "0.35.5",
+    "omggif": "1.0.10",
     "tsx": "4.23.15",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "26.6.6",
+    "@types/omggif": "1.0.5",
+    "sharp": "0.35.5",
     "typescript": "7.0.2"
   }
 }

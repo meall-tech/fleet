@@ -63,6 +63,8 @@ Video/audio controls do not autoplay. PDF viewing depends on the browser's nativ
 
 Inline images depend on the terminal protocol, not just the model or Fleet configuration. Fleet uses pi-tui's image support and bounded raster conversion. Its alternate-screen layout does not support every protocol that a terminal might support in other applications.
 
+PNG, JPEG, GIF, WebP and AVIF previews work in both checkout and standalone installations, without installing native image libraries. Previews decode only the first animation frame, accept at most 12 MiB of image bytes and 24 million decoded pixels, and fit within 1600 × 1200 pixels without enlargement. The declared image type must match the bytes; active document formats are never rasterized.
+
 Unsupported terminals show file metadata and save/open instructions instead of pretending an image was rendered. Opening a remote artifact first downloads authenticated bytes to a private local file. Fleet does not give an external application a remote URL and assume it can supply the device token.
 
 Image previews are fetched asynchronously. Changing device or agent cancels obsolete work, and cached images are scoped to their original connection. Large files are not loaded into the terminal preview cache simply because they appeared in history.

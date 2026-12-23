@@ -49,6 +49,8 @@ import { randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT as ctx, withAbortSignal } from "@earendil-works/chord/context";
 import { createModels, type MutableModels } from "@earendil-works/pi-ai/models";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
+import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
+import { registerLazyBedrockProvider } from "@earendil-works/pi-ai/lazy-bedrock-provider";
 import { curatedModels, defaultModelId } from "./model-catalog.js";
 import { SqliteCredentialStore } from "./credential-store.js";
 import { fauxModels, installFaux } from "./faux.js";
@@ -97,6 +99,14 @@ import { OperatorInputs } from "./operator-inputs.js";
 import type { OperatorInputSpec, OperatorInputRequest } from "../../fleet-sdk/src/operator-input.js";
 import { PackReviewReceipts, appendPackReview } from "./pack-review.js";
 
+
+// pi-ai's default OAuth and Bedrock loaders use variable file imports, which
+// cannot resolve inside Bun's standalone filesystem. Register bundle-visible
+// loaders before constructing providers in both backend-only and full binaries.
+if (process.versions.bun) {
+  registerBunOAuthFlows();
+  registerLazyBedrockProvider();
+}
 
 /** The installed @earendil-works/pi-durable version, read from its package manifest (#123).
  *  #175: resolved via the shared helper (bundled static JSON import) so the compiled single

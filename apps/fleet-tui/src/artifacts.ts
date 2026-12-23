@@ -10,13 +10,10 @@ import { isArtifactId, parseArtifactUri, type ArtifactMetadata } from "../../fle
 import type { WireImage } from "../../fleet-sdk/src/api.ts";
 import type { TranscriptItem } from "../../fleet-sdk/src/transcript.ts";
 import { c } from "./theme.ts";
+import { IMAGE_BYTES, rasterPng } from "./raster.ts";
 
-const IMAGE_BYTES = 12 * 1024 * 1024;
 const CACHE_BYTES = 32 * 1024 * 1024;
-const PIXELS = 24_000_000;
 const FILE_BYTES = 512 * 1024 * 1024;
-const RASTERS = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
-const RASTER_FORMATS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp", "image/avif": "heif" };
 export function artifactId(value: string): string | undefined {
   return parseArtifactUri(value) ?? (isArtifactId(value) ? value : undefined);
 }
@@ -30,20 +27,6 @@ export function artifactReferences(text: string): string[] {
     }
   });
   return [...found];
-}
-// #175: sharp's native bindings cannot be embedded by `bun build --compile`
-// (the single binary), so it loads lazily: checkout mode keeps raster image
-// previews; the compiled binary surfaces a clear per-artifact error instead.
-type SharpFactory = import("sharp").SharpConstructor;
-let sharpModule: SharpFactory | undefined;
-async function loadSharp(): Promise<SharpFactory | undefined> {
-  if (sharpModule) return sharpModule;
-  try {
-    sharpModule = (await import("sharp")).default;
-    return sharpModule;
-  } catch {
-    return undefined;
-  }
 }
 /** Untrusted metadata and candidate output must never issue terminal control sequences. */
 export function terminalText(value: string): string {
@@ -81,26 +64,10 @@ async function readBytes(response: Response, limit: number, signal: AbortSignal)
 }
 
 export async function rasterPreview(bytes: Buffer, mimeType: string): Promise<{ image: Component; cost: number }> {
-  if (!RASTERS.has(mimeType)) throw new Error("Unsupported image type; use /artifact save");
-  if (bytes.length > IMAGE_BYTES) throw new Error("Image exceeds preview byte limit; use /artifact save");
-  const sharp = await loadSharp();
-  if (!sharp) throw new Error("Raster image previews need the sharp native addon, unavailable in the single binary; use /artifact save");
-  // First frame only; decoded input and output dimensions are bounded, including animated files.
-  const pipeline = sharp(bytes, { limitInputPixels: PIXELS, animated: false, sequentialRead: true });
-  const metadata = await pipeline.metadata();
-  if (metadata.format !== RASTER_FORMATS[mimeType]) throw new Error("Image bytes do not match the declared raster type");
-  if (!metadata.width || !metadata.height || metadata.width * metadata.height > PIXELS)
-    throw new Error("Image exceeds decoded pixel limit; use /artifact save");
-  // pi-tui natively consumes PNG. Keep small PNGs byte-for-byte; sharp converts
-  // common raster formats (and downsizes oversized PNGs), never SVG/HTML.
-  const native = mimeType === "image/png" && metadata.format === "png" && metadata.width <= 1600 && metadata.height <= 1200;
-  const { data, info } = native
-    ? { data: bytes, info: { width: metadata.width, height: metadata.height } }
-    : await pipeline.resize({ width: 1600, height: 1200, fit: "inside", withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
-  if (data.length > IMAGE_BYTES) throw new Error("Converted image exceeds preview limit; use /artifact save");
+  const { data, width, height } = await rasterPng(bytes, mimeType);
   return {
-    image: new Image(data.toString("base64"), "image/png", { fallbackColor: c.muted }, { maxWidthCells: 100, maxHeightCells: 30 }, { widthPx: info.width, heightPx: info.height }),
-    cost: Math.ceil(data.length * 4 / 3) + info.width * info.height * 4,
+    image: new Image(data.toString("base64"), "image/png", { fallbackColor: c.muted }, { maxWidthCells: 100, maxHeightCells: 30 }, { widthPx: width, heightPx: height }),
+    cost: Math.ceil(data.length * 4 / 3) + width * height * 4,
   };
 }
 
