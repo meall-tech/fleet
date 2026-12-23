@@ -11,6 +11,7 @@
     "build:binary": "bun scripts/build-backend-bun.mjs",
     "test": "tsx --test tests/*.test.ts",
     "test:binary": "tsx --test tests/binary/*.test.ts",
+    "test:artifact": "tsx --test tests/artifact/*.test.ts",
     "token": "tsx scripts/token.ts",
     "provider:login": "tsx scripts/provider-login.ts",
     "provider:status": "tsx scripts/provider-status.ts",

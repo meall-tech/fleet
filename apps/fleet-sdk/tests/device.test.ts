@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { deviceCommand } from "../scripts/device.js";
 import { drivers, runDeviceAdd } from "../src/node/drivers.js";
@@ -89,6 +89,58 @@ esac
   }
 });
 
+test("missing checkout inputs leave CLI Docker/exe.dev additions and Docker recreation unchanged", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "fleet-device-preflight-"));
+  const keys = ["PATH", "FLEET_HOME", "FLEET_NETWORK_FILE", "FLEET_INVOKE_DIR"] as const;
+  const saved = new Map(keys.map((key) => [key, process.env[key]]));
+  const server = createServer((_request, response) => { response.writeHead(404).end(); });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const bin = join(directory, "bin");
+    const calls = join(directory, "calls");
+    await mkdir(bin);
+    await writeFile(calls, "");
+    for (const command of ["docker", "ssh"])
+      await writeFile(join(bin, command), `#!/bin/sh\nprintf '${command} %s\\n' "$*" >> '${calls}'\nexit 1\n`, { mode: 0o700 });
+    process.env.PATH = `${bin}:${saved.get("PATH") ?? ""}`;
+    process.env.FLEET_HOME = join(directory, "home");
+    process.env.FLEET_NETWORK_FILE = join(directory, "fleet-network.yaml");
+    process.env.FLEET_INVOKE_DIR = directory;
+    await writeFile(process.env.FLEET_NETWORK_FILE, "devices: {}\n");
+    for (const kind of ["docker", "exe-dev"]) {
+      await assert.rejects(deviceCommand([
+        "add", kind, `new-${kind}`, "--port", "4780", "--desktop-port", "4783",
+        "--url", `http://127.0.0.1:${address.port}`,
+      ]), /files are missing/);
+      assert.equal(await readFile(process.env.FLEET_NETWORK_FILE, "utf8"), "devices: {}\n");
+      await assert.rejects(access(join(process.env.FLEET_HOME, "network.sqlite")), { code: "ENOENT" });
+      await assert.rejects(access(join(process.env.FLEET_HOME, "desktop-secrets")), { code: "ENOENT" });
+    }
+    const original = "devices:\n  sandbox:\n    kind: docker\n    port: 4782\n    desktop_port: 4783\n";
+    await writeFile(process.env.FLEET_NETWORK_FILE, original);
+    await assert.rejects(deviceCommand(["edit", "sandbox", "--desktop-port", "4784"]), /build files are missing/);
+    assert.equal(await readFile(process.env.FLEET_NETWORK_FILE, "utf8"), original);
+    const registry = new NetworkRegistry(join(process.env.FLEET_HOME, "network.sqlite"));
+    try {
+      assert.deepEqual(registry.list(), []);
+    } finally {
+      registry.close();
+    }
+    assert.ok(!(await readdir(directory)).some((name) => name.includes(".backup-")));
+    const commands = (await readFile(calls, "utf8")).trim().split("\n");
+    assert.ok(commands.every((line) => line.startsWith("docker inspect ")));
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    await promisify(server.close.bind(server))();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("Docker edits recreate on desktop changes and keep direct API URLs aligned", async () => {
   const directory = await mkdtemp(join(tmpdir(), "fleet-edit-"));
   const saved = { FLEET_HOME: process.env.FLEET_HOME, FLEET_NETWORK_FILE: process.env.FLEET_NETWORK_FILE };
@@ -97,6 +149,9 @@ test("Docker edits recreate on desktop changes and keep direct API URLs aligned"
   try {
     process.env.FLEET_HOME = join(directory, "home");
     process.env.FLEET_NETWORK_FILE = join(directory, "fleet-network.yaml");
+    // The edit recreates a sandbox, so its isolated config needs checkout inputs.
+    for (const path of ["apps", "vendor", ".dockerignore"])
+      await symlink(resolve(import.meta.dirname, "../../..", path), join(directory, path));
     await writeFile(process.env.FLEET_NETWORK_FILE, "devices:\n  sandbox:\n    kind: docker\n    port: 4782\n    desktop_port: 4783\n    url: http://127.0.0.1:4782\n");
     drivers.docker.destroy = async (_device, context) => {
       assert.deepEqual(context.args, []);

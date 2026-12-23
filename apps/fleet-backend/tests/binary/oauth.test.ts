@@ -11,7 +11,7 @@ const backendDir = fileURLToPath(new URL("../..", import.meta.url));
 
 // Deliberately separate from npm test: this must compile and execute a native
 // binary, not import the source with tsx (which can resolve OAuth files on disk).
-test("standalone backend resolves Codex OAuth without source files or node_modules", async (t) => {
+test("standalone backend resolves OAuth, Bedrock inference, and bundled metadata without source files or node_modules", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "fleet-binary-oauth-"));
   try {
     const binary = join(root, "fleet-oauth");
@@ -21,7 +21,7 @@ test("standalone backend resolves Codex OAuth without source files or node_modul
     });
     const sandbox = join(root, "empty");
     await mkdir(sandbox);
-    for (const scenario of ["fresh", "expired", "near-expiry", "failed-refresh", "login"]) {
+    for (const scenario of ["fresh", "expired", "near-expiry", "failed-refresh", "login", "bedrock", "bedrock-error", "pack-metadata"]) {
       await t.test(scenario, async () => {
         // No real credentials, provider env, checkout cwd, or node_modules.
         await exec(binary, [scenario], {

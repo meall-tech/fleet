@@ -61,8 +61,7 @@ export function v1(store: Store) {
     res.status(201).json(await refresh ? await store.packs.upgrade(req.body) : await store.packs.install(req.body));
   }));
   r.get("/packs", route(async (_req, res) => {
-    let bundled: Set<string>;
-    try { bundled = await bundledPackIds(); } catch { bundled = new Set(); }
+    const bundled = await bundledPackIds();
     res.json(store.packs.list().map((pack) => ({ ...pack, ...(bundled.has(pack.id) ? { bundled: true } : {}) })));
   }));
   r.post("/packs/:id/activate", route(async (req, res) => {

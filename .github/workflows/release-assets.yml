@@ -59,9 +59,12 @@ jobs:
         # output dist/fleet-<os>-<arch> (#179).
         run: npm --prefix apps/fleet-backend run build:full -- ${{ matrix.target }}
 
-      - name: "Regression: compiled OAuth login and token refresh (offline)"
+      - name: "Regression: compiled providers, previews and standalone artifact"
         if: matrix.target == 'linux-x64'
-        run: npm --prefix apps/fleet-backend run test:binary
+        run: |
+          npm --prefix apps/fleet-backend run test:binary
+          npm --prefix apps/fleet-tui run test:binary
+          npm --prefix apps/fleet-backend run test:artifact
 
       - name: "Smoke test (linux-x64 only): boot, /healthz, embedded UI, TUI"
         if: matrix.target == 'linux-x64'

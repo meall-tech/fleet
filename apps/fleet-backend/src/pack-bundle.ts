@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Store } from "./store.js";
+import shippedManifest from "../../../packs/bundle.json" with { type: "json" };
 
 /**
  * Core pack bundle (#154): the pack set shipped with every Fleet install,
@@ -59,11 +60,11 @@ export async function loadBundle(dir?: string): Promise<{ dir: string; manifest:
   return { dir: root, manifest };
 }
 
-/** The shipped bundle definition from the checkout root, cached; used to mark bundled packs in pack listings. */
+/** The canonical shipped manifest is embedded by bundlers, independent of the checkout and install overrides. */
 let shippedBundle: Promise<Set<string>> | undefined;
 export function bundledPackIds(): Promise<Set<string>> {
-  shippedBundle ??= loadBundle(repoRoot).then(({ manifest }) => new Set(manifest.packs.map((pack) => pack.id)))
-    .catch((error) => { shippedBundle = undefined; throw error; });
+  shippedBundle ??= Promise.resolve().then(() =>
+    new Set(parseBundleManifest(shippedManifest).packs.map((pack) => pack.id)));
   return shippedBundle;
 }
 

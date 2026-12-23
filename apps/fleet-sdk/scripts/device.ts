@@ -7,6 +7,8 @@ import { detachNetworkDevice, readNetworkDocument, withNetworkMutation, writeNet
 import { NetworkRegistry } from "../src/node/registry.js";
 import { desktopSecretPath } from "../src/node/docker-device.js";
 import { drivers, runDeviceAdd } from "../src/node/drivers.js";
+import { requireDockerBuildInputs } from "../src/node/docker-build.js";
+import { requireSourceDeployInputs } from "../src/node/source-checkout.js";
 import { readHidden } from "../src/node/secret-prompt.js";
 import { run, SSH_OPTS } from "../src/node/ops.js";
 
@@ -138,6 +140,10 @@ async function add(id: string, type: string, parsed: ParsedArgs) {
     throw Error(`${id}: cannot attach this device kind`);
   if (attach && !reachable && type !== "url" && !dockerManaged && !forceAttach)
     throw Error(`${id}: endpoint is not responding; refusing to overwrite. Use --attach to attempt attachment or verify the URL.`);
+  if (!attach) {
+    if (device.kind === "docker") requireDockerBuildInputs(config.root);
+    else if (device.kind === "exe-dev") requireSourceDeployInputs(config.root, device.service);
+  }
   const backup = writeNetworkDocument(file, next);
   const registry = new NetworkRegistry();
   try {
@@ -236,12 +242,15 @@ async function edit(id: string, parsed: ParsedArgs) {
     }
     const text = stringify(document, { lineWidth: 110 });
     const config = parseNetworkConfig(text, file);
+    const updated = config.devices[id]!;
+    const recreateDocker = updated.kind === "docker"
+      && ["docker-bind", "port", "desktop-port"].some((key) => parsed.values.has(key));
+    if (recreateDocker) requireDockerBuildInputs(config.root);
     const backup = writeNetworkDocument(file, document);
     syncConfigToRegistry(config, registry);
-    const updated = config.devices[id]!;
     const tokenFile = parsed.values.get("token-file");
     if (updated.kind === "url" && tokenFile) registry.setToken(id, readFileSync(callerPath(tokenFile), "utf8").trim());
-    if (updated.kind === "docker" && ["docker-bind", "port", "desktop-port"].some((key) => parsed.values.has(key))) {
+    if (recreateDocker) {
       await drivers.docker.destroy!(updated, { config, registry, args: [], log: console.log });
       await drivers.docker.up!(updated, { config, registry, args: [], log: console.log });
     }

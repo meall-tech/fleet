@@ -4,7 +4,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   bootServer,
   freePort,
@@ -40,6 +40,8 @@ async function bootHub(home: string, networkFile: string, env: Record<string, st
         ...process.env,
         FLEET_HUB_HOST: "127.0.0.1",
         FLEET_HUB_OPERATOR_KEY: undefined,
+        FLEET_HUB_APP_DIR: undefined,
+        FLEET_CHECKOUT_ROOT: undefined,
         ...env,
         FLEET_HOME: home,
         FLEET_NETWORK_FILE: networkFile,
@@ -491,28 +493,123 @@ test("malformed explicit operator keys fail closed", async () => {
   }
 });
 
-test("missing sandbox build inputs fail before saving a device or desktop secret", async () => {
+test("missing Docker or exe.dev checkout inputs fail before provider calls, definitions or secrets", async () => {
   const t = await tempStore();
   const home = join(t.root, "hub");
   const file = join(t.root, "fleet-network.yaml");
-  const previous = process.env.FLEET_HOME;
+  const previous = { FLEET_HOME: process.env.FLEET_HOME, PATH: process.env.PATH };
   const registry = new NetworkRegistry(join(t.root, "network.sqlite"));
   try {
     process.env.FLEET_HOME = home;
+    const bin = join(t.root, "bin");
+    const calls = join(t.root, "provider-calls");
+    mkdirSync(bin);
+    writeFileSync(calls, "");
+    for (const command of ["docker", "ssh"])
+      writeFileSync(join(bin, command), `#!/bin/sh\nprintf '${command} %s\\n' "$*" >> '${calls}'\nexit 1\n`, { mode: 0o700 });
+    process.env.PATH = `${bin}:${previous.PATH}`;
     writeFileSync(file, "devices: {}\n");
-    const operation = crypto.randomUUID();
-    const monitor = { check() { assert.fail("Missing build inputs must not register a core"); } } as unknown as DeviceMonitor;
-    submitProvision(operation, { id: "missing-inputs", kind: "docker" }, file,
-      join(t.root, "incomplete-install"), registry, monitor);
-    await until(async () => readProvision(operation)?.state === "failed");
-    const result = readProvision(operation)!;
-    assert.equal(result.definitionSaved, false);
-    assert.match(result.message ?? "", /build files are missing:.*vendor\/tuxee\/go\.mod/);
-    assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
-    assert.equal(existsSync(join(home, "desktop-secrets", "missing-inputs.password")), false);
+    const incomplete = join(t.root, "incomplete-install");
+    const noTemplate = join(t.root, "without-service-template");
+    for (const path of [
+      "apps/fleet-backend/package.json", "apps/fleet-backend/package-lock.json",
+      "apps/fleet-backend/src/main.ts", "apps/fleet-sdk/package.json", "apps/fleet-sdk/package-lock.json",
+    ]) {
+      mkdirSync(dirname(join(noTemplate, path)), { recursive: true });
+      writeFileSync(join(noTemplate, path), "{}");
+    }
+    mkdirSync(join(noTemplate, "apps/fleet-sdk/src"), { recursive: true });
+    mkdirSync(join(noTemplate, "apps/proactive-dpi-demo/mock-repo-template"), { recursive: true });
+    const monitor = { check() { assert.fail("Missing inputs must not register a core"); } } as unknown as DeviceMonitor;
+    for (const [kind, root, missing] of [
+      ["docker", incomplete, /build files are missing:.*vendor\/tuxee\/go\.mod/],
+      ["exe-dev", incomplete, /source deployment files are missing:.*apps\/fleet-backend\/src/],
+      ["exe-dev", noTemplate, /source deployment files are missing:.*fleet-backend-user\.service/],
+    ] as const) {
+      const operation = crypto.randomUUID();
+      const id = `missing-${operation.slice(0, 20)}`;
+      submitProvision(operation, { id, kind }, file, root, registry, monitor);
+      await until(async () => readProvision(operation)?.state === "failed");
+      const result = readProvision(operation)!;
+      assert.equal(result.definitionSaved, false);
+      assert.match(result.message ?? "", missing);
+      assert.match(result.message ?? "", /FLEET_CHECKOUT_ROOT/);
+      assert.equal(readFileSync(file, "utf8"), "devices: {}\n");
+      assert.equal(registry.get(id), undefined);
+      assert.equal(existsSync(join(home, "desktop-secrets")), false);
+    }
+    assert.equal(readFileSync(calls, "utf8"), "");
   } finally {
-    if (previous === undefined) delete process.env.FLEET_HOME; else process.env.FLEET_HOME = previous;
+    for (const name of ["FLEET_HOME", "PATH"] as const) {
+      if (previous[name] === undefined) delete process.env[name]; else process.env[name] = previous[name];
+    }
     registry.close();
+    await t.cleanup();
+  }
+});
+
+test("binary-style hub launch resolves checkout sources independently of the network directory", async () => {
+  const t = await tempStore();
+  const key = "d".repeat(64);
+  const repository = resolve(import.meta.dirname, "../../..");
+  const outside = join(t.root, "invocation");
+  const checkout = join(t.root, "checkout");
+  const bin = join(t.root, "bin");
+  mkdirSync(outside);
+  mkdirSync(bin);
+  for (const command of ["ssh", "docker"])
+    writeFileSync(join(bin, command), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  for (const path of [
+    "apps/fleet-backend/package.json", "apps/fleet-backend/package-lock.json", "apps/fleet-backend/src/main.ts",
+    "apps/fleet-backend/deploy/fleet-backend-user.service", "apps/fleet-sdk/package.json", "apps/fleet-sdk/package-lock.json",
+  ]) {
+    mkdirSync(dirname(join(checkout, path)), { recursive: true });
+    writeFileSync(join(checkout, path), "{}");
+  }
+  mkdirSync(join(checkout, "apps/fleet-sdk/src"), { recursive: true });
+  mkdirSync(join(checkout, "apps/proactive-dpi-demo/mock-repo-template"), { recursive: true });
+  try {
+    const cases = [
+      { app: repository, file: join(outside, "root.yaml") },
+      { app: join(repository, "apps/fleet-sdk/src"), file: join(outside, "nested.yaml") },
+      { app: outside, file: join(checkout, "config/network.yaml") },
+      { app: outside, file: join(outside, "override.yaml"), override: "../checkout" },
+    ];
+    for (const [index, scenario] of cases.entries()) {
+      mkdirSync(dirname(scenario.file), { recursive: true });
+      writeFileSync(scenario.file, "devices: {}\n");
+      const home = join(t.root, `hub-${index}`);
+      const hub = await bootHub(home, scenario.file, {
+        FLEET_HUB_OPERATOR_KEY: key,
+        FLEET_HUB_APP_DIR: scenario.app,
+        ...(scenario.override ? { FLEET_CHECKOUT_ROOT: scenario.override } : {}),
+        PATH: `${bin}:${process.env.PATH}`,
+      });
+      try {
+        const post = (path: string, body: unknown) => fetch(`${hub.base}/api/network/management/${path}`, {
+          ...json(body),
+          headers: { "content-type": "application/json", authorization: `Bearer ${key}`, origin: hub.base },
+        });
+        const kinds = scenario.app === outside ? ["exe-dev"] as const : ["docker", "exe-dev"] as const;
+        for (const kind of kinds) {
+          const operation = crypto.randomUUID();
+          assert.equal((await post("provision", { operation, id: `source-check-${kind}`, kind })).status, 202);
+          let result: { state?: string; definitionSaved?: boolean; message?: string } = {};
+          await until(async () => {
+            result = await (await post("provision-status", { operation })).json();
+            return result.state === "failed";
+          });
+          // Reaching inventory proves preflight used the checkout, not config dirname or appDir/../...
+          assert.match(result.message ?? "", kind === "docker" ? /Docker access/ : /exe\.dev access is unavailable/);
+          assert.equal(result.definitionSaved, false);
+          assert.equal(readFileSync(scenario.file, "utf8"), "devices: {}\n");
+          assert.equal(existsSync(join(home, "desktop-secrets")), false);
+        }
+      } finally {
+        await hub.stop();
+      }
+    }
+  } finally {
     await t.cleanup();
   }
 });

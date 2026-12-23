@@ -11,6 +11,7 @@ import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./conf
 import { NetworkRegistry } from "./registry.js";
 import { exeDev, q, remote, rsync, run, shPath, sleep } from "./ops.js";
 import { requireDockerBuildInputs } from "./docker-build.js";
+import { requireSourceDeployInputs } from "./source-checkout.js";
 import { desktopPasswordMount } from "./docker-device.js";
 
 export interface DriverContext {
@@ -99,6 +100,7 @@ echo "node: $(nvm which ${device.node})"`,
 }
 
 async function deploy(device: NetDevice, ctx: DriverContext) {
+  requireSourceDeployInputs(ctx.config.root, device.service);
   const code = device.codeDir.replace(/^~\//, "");
   ctx.log(`deploy ${device.id}: sync apps/fleet-backend + apps/fleet-sdk + proactive mock workspace → ${device.codeDir}/apps`);
   await exec(
@@ -364,6 +366,7 @@ const sshDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async update(d, ctx) {
+    requireSourceDeployInputs(ctx.config.root, d.service);
     await provision(d, ctx);
     await deploy(d, ctx);
     await writeEnv(d, ctx);
@@ -372,6 +375,7 @@ const sshDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async up(d, ctx) {
+    requireSourceDeployInputs(ctx.config.root, d.service);
     await provision(d, ctx);
     await deploy(d, ctx);
     await writeEnv(d, ctx);
@@ -443,6 +447,7 @@ const exeDevDriver: Driver = {
   expose: exeExpose,
   destroy: exeDestroy,
   async up(d, ctx) {
+    requireSourceDeployInputs(ctx.config.root, d.service);
     await exeCreate(d, ctx);
     await provision(d, ctx);
     await deploy(d, ctx);
