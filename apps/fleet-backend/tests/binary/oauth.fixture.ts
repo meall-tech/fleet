@@ -172,14 +172,14 @@ try {
       const result = await store.models.complete({ ...catalogModel, baseUrl }, {
         messages: [{ role: "user", content: "binary inference", timestamp: Date.now() }],
       }, { signal: AbortSignal.timeout(5_000), maxTokens: 16, cacheRetention: "none" });
-      assert.equal(inferenceRequests, 1, result.errorMessage);
+      assert.equal(inferenceRequests, 1, result.errorMessage ?? "Bedrock request must reach the endpoint");
       assert.equal(requestPath, `/model/${encodeURIComponent(catalogModel.id)}/converse-stream`);
       assert.deepEqual(JSON.parse(requestBody).messages, [{ role: "user", content: [{ text: "binary inference" }] }]);
       if (scenario === "bedrock-error") {
         assert.equal(result.stopReason, "error");
         assert.match(result.errorMessage ?? "", /deterministic Bedrock rejection/);
       } else {
-        assert.equal(result.stopReason, "stop", result.errorMessage);
+        assert.equal(result.stopReason, "stop", result.errorMessage ?? "Bedrock inference must complete");
         assert.deepEqual(result.content, [{ type: "text", text: "bundled Bedrock works" }]);
         assert.equal(result.usage.input, 3);
         assert.equal(result.usage.output, 4);
