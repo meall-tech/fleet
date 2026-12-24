@@ -7,7 +7,7 @@ import { bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { configure, defineDoc, defineExtension, defineTask, defineTool, Harness, section, hook, ToolTask, type Conversation, type Extension, type Task, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import type { PackContributions, PackHost, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
-import type { ProactiveOps } from "./proactive.js";
+import type { FleetWatcher } from "./watcher.js";
 import { JobRuns, startJobRun } from "../../../apps/fleet-sdk/src/node/job-runtime.js";
 import type { JobDef } from "../../../apps/fleet-sdk/src/jobs.js";
 import type { ConversationId, TaskId, Tx } from "@earendil-works/pi-durable";
@@ -54,7 +54,7 @@ export const IncidentReviewCards = defineDoc({
 type IncidentExtensions = { opsDesk: Extension; incidentAgent: Extension };
 const STAGES = ["starting", "investigating", "root_cause_found", "fix_in_progress", "ready_for_review", "deployed"];
 export const DeployJob: JobDef = {
-  id: "ops.deploy", version: 1, packId: "fleet-proactive-ops", title: "Simulated incident deployment",
+  id: "ops.deploy", version: 1, packId: "fleet-watcher", title: "Simulated incident deployment",
   summary: "Approval, simulated rollout, and verification with durable checkpoints.",
   phases: [
     { id: "approval", label: "Approval", summary: "Wait for explicit human approval", kind: "approval" },
@@ -121,10 +121,10 @@ function runTests(cwd: string, files: string[] = []) {
   return { ok: result.status === 0, summary: [counts.join(", "), ...failed].filter(Boolean).join("\n") };
 }
 
-export class ProactiveHarness {
+export class WatcherHarness {
   private readonly pendingBriefs = new Map<string, { incident: OpsIncident; conversation: Conversation }>();
-  private constructor(readonly harness: Harness, readonly root: Conversation, private readonly host: PackHost, readonly repo: string, readonly worktrees: string, private readonly ops: ProactiveOps, private readonly extension: IncidentExtensions, private readonly deployTask: DeployTask) {}
-  static async open(host: PackHost, ops: ProactiveOps, template: string, rootDir: string) {
+  private constructor(readonly harness: Harness, readonly root: Conversation, private readonly host: PackHost, readonly repo: string, readonly worktrees: string, private readonly ops: FleetWatcher, private readonly extension: IncidentExtensions, private readonly deployTask: DeployTask) {}
+  static async open(host: PackHost, ops: FleetWatcher, template: string, rootDir: string) {
     mkdirSync(rootDir, { recursive: true, mode: 0o700 });
     const repo = join(rootDir, "repo");
     const worktrees = join(rootDir, "worktrees");
@@ -138,7 +138,7 @@ export class ProactiveHarness {
       ...(existsSync(legacyPath) ? { legacyPath } : {}),
     }, ctx);
     const root = await harness.root(ctx, { agent: { model: host.models.resolve(), cwd: repo, extensions: [extension.opsDesk] } });
-    const service = new ProactiveHarness(harness, root, host, repo, worktrees, ops, extension, deployTask);
+    const service = new WatcherHarness(harness, root, host, repo, worktrees, ops, extension, deployTask);
     await service.recover();
     return service;
   }
@@ -335,7 +335,7 @@ export class ProactiveHarness {
 }
 
 async function createDeployRun(
-  tx: Tx, ops: ProactiveOps, task: DeployTask, incident: OpsIncident,
+  tx: Tx, ops: FleetWatcher, task: DeployTask, incident: OpsIncident,
   input: { conversationId: ConversationId; summary: string; startedBy: "agent" | "you"; owner?: TaskId; toolCallId?: string; now: number; replace?: boolean },
 ): Promise<TaskId<DeployResult>> {
   const doc = await tx.doc(Deploys);
@@ -378,7 +378,7 @@ async function setDeployJobState(
   if (status === "completed" || status === "declined" || status === "aborted") run.endedAt = now;
 }
 
-export function createDeployTask(ops: ProactiveOps) {
+export function createDeployTask(ops: FleetWatcher) {
   return defineTask<DeployInput, DeployCheckpoint, DeployResult>({
     name: "ops.deploy", version: 1, initial: () => ({ phase: "approval" }),
     phases: {
@@ -470,7 +470,7 @@ export function createDeployTask(ops: ProactiveOps) {
 }
 
 function createIncidentExtension(
-  ops: ProactiveOps,
+  ops: FleetWatcher,
   deployTask: DeployTask,
   resolveIncident: (conversationId: number) => OpsIncident = (conversationId) => ops.incidentByConversation(conversationId),
 ): IncidentExtensions {

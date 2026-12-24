@@ -74,8 +74,8 @@ Older executable archives may lack the new SDK compatibility declaration. Fleet 
 For an incompatible, inactive and unloaded legacy archive, an operator can install a compatible archive with the same ID. Fleet retains the previous extracted code as migration backup and preserves databases and managed identities. New bytes remain inactive: a saved activation of old code does not authorize its replacement.
 
 ```sh
-./fleet core pack install TARGET ./dist/fleet-proactive-ops.zip
-./fleet core pack activate TARGET fleet-proactive-ops
+./fleet core pack install TARGET ./dist/fleet-watcher.zip
+./fleet core pack activate TARGET fleet-watcher
 ```
 
 Explicit activation supplies compatible definitions before held work resumes. Do not erase the data directory or create a new core identity to work around the warning.

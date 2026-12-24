@@ -13,7 +13,7 @@ test("pack cache clears stale results and reports cores without the pack API", a
   const originalFetch = globalThis.fetch;
   const packs = [
     {
-      id: "fleet-proactive-ops",
+      id: "fleet-watcher",
       version: "1.0.0",
       title: "Fleet Proactive Ops",
       description: "Test pack",
@@ -29,7 +29,7 @@ test("pack cache clears stale results and reports cores without the pack API", a
     assert.deepEqual(await loadDevicePacks(deviceId), packs);
     assert.equal(devicePacksLoaded(deviceId), true);
     assert.equal(devicePackError(deviceId), undefined);
-    assert.equal(devicePacks(deviceId)[0]?.id, "fleet-proactive-ops");
+    assert.equal(devicePacks(deviceId)[0]?.id, "fleet-watcher");
 
     response = new Response(JSON.stringify({ error: { code: "not_found" } }), { status: 404 });
     assert.deepEqual(await loadDevicePacks(deviceId), []);

@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { NextFunction, Request, Response } from "express";
 import type { PackHost, PackRuntime } from "../../../apps/fleet-sdk/src/node/pack-host.js";
-import { ProactiveOps } from "./proactive.js";
+import { FleetWatcher } from "./watcher.js";
 import { invalid } from "./errors.js";
 
 type PackRequest = Request<Record<string, string>, unknown, unknown>;
@@ -12,7 +12,7 @@ const route = (fn: (req: PackRequest, res: Response) => unknown | Promise<unknow
   (req, res, next) => { void Promise.resolve().then(() => fn(req, res)).catch(next); };
 
 export async function register(host: PackHost, context: Context): Promise<PackRuntime> {
-  const proactive = await ProactiveOps.open(host);
+  const proactive = await FleetWatcher.open(host);
   const streams = new Set<Response>();
   const notify = () => host.events.notify();
   proactive.on("log", notify);
@@ -53,7 +53,7 @@ export async function register(host: PackHost, context: Context): Promise<PackRu
     res.json(await proactive.decideManaged(session, req.params.id, body.approved, body.note));
   }));
   host.router.post("/proactive/logs", route(async (req, res) => res.json(await proactive.ingest(object(req.body).entries))));
-  host.router.patch("/packs/proactive-ops", route(async (req, res) => res.json(await proactive.activate(object(req.body).enabled))));
+  host.router.patch("/packs/watcher", route(async (req, res) => res.json(await proactive.activate(object(req.body).enabled))));
   host.router.post("/sessions/:s/proactive/agents", route(async (req, res) => {
     const body = object(req.body);
     if (body.kind !== "ops-desk" && body.kind !== "incident") throw invalid('kind must be "ops-desk" or "incident"');

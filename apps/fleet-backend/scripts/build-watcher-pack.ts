@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(scriptDir, "../../..");
-const source = join(root, "packs/proactive-ops");
-const staging = join(root, "dist/fleet-proactive-ops");
-const archive = join(root, "dist/fleet-proactive-ops.zip");
+const source = join(root, "packs/watcher");
+const staging = join(root, "dist/fleet-watcher");
+const archive = join(root, "dist/fleet-watcher.zip");
 const backendEntry = join(staging, "backend/index.mjs");
 
 rmSync(staging, { recursive: true, force: true });

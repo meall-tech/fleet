@@ -12,15 +12,15 @@ import { configure } from "@earendil-works/pi-durable";
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { PackHost, PackRuntime } from "../../fleet-sdk/src/node/pack-host.js";
 import type { Store } from "../src/store.js";
-import type { JevAnswer } from "../../../packs/proactive-ops/backend/jev.js";
-import { register } from "../../../packs/proactive-ops/backend/index.js";
-import { ProactiveOps } from "../../../packs/proactive-ops/backend/proactive.js";
-import { Deploys, IncidentConversations } from "../../../packs/proactive-ops/backend/proactive-harness.js";
-import { migrateLegacyState } from "../../../packs/proactive-ops/backend/migration.js";
+import type { JevAnswer } from "../../../packs/watcher/backend/jev.js";
+import { register } from "../../../packs/watcher/backend/index.js";
+import { FleetWatcher } from "../../../packs/watcher/backend/watcher.js";
+import { Deploys, IncidentConversations } from "../../../packs/watcher/backend/watcher-harness.js";
+import { migrateLegacyState } from "../../../packs/watcher/backend/migration.js";
 import { SqliteCredentialStore } from "../src/credential-store.js";
 import { faux, tempStore, until } from "./helpers.js";
 
-const packDir = resolve(import.meta.dirname, "../../../packs/proactive-ops");
+const packDir = resolve(import.meta.dirname, "../../../packs/watcher");
 const manifest = JSON.parse(readFileSync(join(packDir, "fleet-pack.json"), "utf8")) as FleetPackManifest;
 const answer = async (): Promise<Record<string, JevAnswer>> => ({
   verdict: { type: "choice", choice: "normal", confidence: 1, probabilities: { normal: 1, suspicious: 0, incident: 0 } },
@@ -45,7 +45,7 @@ async function installStandaloneArchive(store: Store, root: string) {
     banner: { js: 'import { createRequire as __fleetCreateRequire } from "node:module"; const require = __fleetCreateRequire(import.meta.url);' },
     outfile: join(staging, "backend/index.mjs"), sourcemap: false, legalComments: "none",
   });
-  const archive = join(root, "fleet-proactive-ops.zip");
+  const archive = join(root, "fleet-watcher.zip");
   execFileSync("zip", ["-q", "-r", archive, "fleet-pack.json", "backend", "ui", "assets"], { cwd: staging });
   await store.packs.install(readFileSync(archive));
   await store.packs.activate(manifest.id);
@@ -53,14 +53,14 @@ async function installStandaloneArchive(store: Store, root: string) {
 
 interface OpenOps {
   host: PackHost;
-  ops: ProactiveOps;
+  ops: FleetWatcher;
   close(): Promise<void>;
 }
 
 // Use the actual core adapter and contribution registry; only external Jev inference is injected.
 async function openOps(store: Store): Promise<OpenOps> {
   const host = store.createPackHost(manifest, packDir);
-  const ops = await ProactiveOps.open(host, answer);
+  const ops = await FleetWatcher.open(host, answer);
   const runtime: PackRuntime = {
     session: async (session) => ops.contributions(session),
     ready: async (session) => ops.ready(session),
@@ -299,10 +299,10 @@ test("legacy service conversation IDs and absolute cwd survive the actual pack c
       ...options, legacyPath: join(host.legacyDataDir, `${key}.sqlite`),
     }, context) },
   };
-  let legacy: ProactiveOps | undefined;
+  let legacy: FleetWatcher | undefined;
   let migrated: OpenOps | undefined;
   try {
-    legacy = await ProactiveOps.open(legacyHost, answer);
+    legacy = await FleetWatcher.open(legacyHost, answer);
     await legacy.ingest([logEntry]);
     await legacy.openIncident({ fingerprint: "legacy incident", decision: "incident", logIds: [1] });
     const incident = legacy.incidentRecords()[0];

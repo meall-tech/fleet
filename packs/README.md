@@ -4,7 +4,7 @@ Packs are versioned ZIPs containing their backend implementation, runtime Web UI
 
 ## Core pack bundle
 
-Fleet ships a default bundle of five core capability packs, defined in [`packs/bundle.json`](packs/bundle.json): `fleet-agent-safety` ([source](agent-safety)), `fleet-project-github-issues` ([source](github-issues)), `fleet-kanban` ([source](kanban)), `fleet-browser` ([source](browser)) and `fleet-proactive-ops` ([source](proactive-ops)) — all real archive packs built from source.
+Fleet ships a default bundle of five core capability packs, defined in [`packs/bundle.json`](packs/bundle.json): `fleet-agent-safety` ([source](agent-safety)), `fleet-project-github-issues` ([source](github-issues)), `fleet-kanban` ([source](kanban)), `fleet-browser` ([source](browser)) and `fleet-watcher` ([source](proactive-ops)) — all real archive packs built from source.
 
 Provisioning builds every bundle archive and installs them **inactive**:
 
@@ -28,7 +28,7 @@ npm --prefix apps/fleet-backend run pack:agent-safety
 
 ## Proactive Ops
 
-Source: [`packs/proactive-ops`](packs/proactive-ops). It uses the public Pack SDK, not private Fleet Store imports.
+Source: [`packs/watcher`](packs/watcher). It uses the public Pack SDK, not private Fleet Store imports.
 
 This is an optional advanced example, not installed by `fleet install` or device provisioning. Build and install it explicitly. Core upgrades do not replace independently installed pack archives; rebuild and upgrade this pack separately when moving to a new Pi Durable version. The current example targets Pi Durable 1.6.
 
@@ -38,13 +38,13 @@ This is an optional advanced example, not installed by `fleet install` or device
 - `assets/mock-repo-template`: self-contained demo repository.
 
 ```sh
-npm ci --prefix packs/proactive-ops --ignore-scripts
-npm --prefix apps/fleet-backend run pack:proactive
-./fleet core pack install TARGET dist/fleet-proactive-ops.zip
-./fleet core pack activate TARGET fleet-proactive-ops
+npm ci --prefix packs/watcher --ignore-scripts
+npm --prefix apps/fleet-backend run pack:watcher
+./fleet core pack install TARGET dist/fleet-watcher.zip
+./fleet core pack activate TARGET fleet-watcher
 ```
 
-The demo analyzes mock logs and simulates rollout; it does not deploy a real service. See [the walkthrough](../docs/proactive-ops-example.md).
+The demo analyzes mock logs and simulates rollout; it does not deploy a real service. See [the walkthrough](../docs/watcher-example.md).
 
 ## Browser
 

@@ -57,7 +57,7 @@ class FleetProactiveDashboard extends HTMLElement {
     this.#render();
     try {
       if (button.dataset.action === "automation") {
-        await this.#request("packs/proactive-ops", {
+        await this.#request("packs/watcher", {
           method: "PATCH",
           body: JSON.stringify({ enabled: !this.#state?.enabled }),
         });

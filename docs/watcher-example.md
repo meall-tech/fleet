@@ -1,8 +1,8 @@
 # Proactive Ops pack example
 
-Use `fleet-proactive-ops` to explore mock logs, investigate an incident in an isolated worktree, review a proposed fix, and approve a **simulated** rollout. It does not monitor or deploy a real service.
+Use `fleet-watcher` to explore mock logs, investigate an incident in an isolated worktree, review a proposed fix, and approve a **simulated** rollout. It does not monitor or deploy a real service.
 
-The example includes a backend module, a dashboard, a transcript review card, and a mock repository template. Its source is `packs/proactive-ops/`; the builder is `apps/fleet-backend/scripts/build-proactive-pack.ts`.
+The example includes a backend module, a dashboard, a transcript review card, and a mock repository template. Its source is `packs/watcher/`; the builder is `apps/fleet-backend/scripts/build-watcher-pack.ts`.
 
 It is **not installed by default**. The source is included as a complete advanced example; installing or updating Fleet core does not automatically install or upgrade this archive. Version 1.1.1 targets Pi Durable 1.6. An older installed pack pinned to 1.0.3 must be replaced with this build, not made compatible by editing its manifest.
 
@@ -20,12 +20,12 @@ From the checkout root:
 
 ```sh
 npm --prefix apps/fleet-backend ci
-npm ci --prefix packs/proactive-ops --ignore-scripts
-npm --prefix apps/fleet-backend run pack:proactive
-unzip -l dist/fleet-proactive-ops.zip
+npm ci --prefix packs/watcher --ignore-scripts
+npm --prefix apps/fleet-backend run pack:watcher
+unzip -l dist/fleet-watcher.zip
 ```
 
-The builder replaces `dist/fleet-proactive-ops`, copies the manifest/UI/template, bundles the backend as Node 22 ESM, and creates `dist/fleet-proactive-ops.zip`. The manifest sits at archive root.
+The builder replaces `dist/fleet-watcher`, copies the manifest/UI/template, bundles the backend as Node 22 ESM, and creates `dist/fleet-watcher.zip`. The manifest sits at archive root.
 
 These are source-derived instructions, not a claim that this walkthrough was executed. A successful build verifies packaging, not activation or incident handling.
 
@@ -35,9 +35,9 @@ Replace `TARGET` with the disposable device:
 
 ```sh
 ./fleet core pack list TARGET
-./fleet core pack install TARGET dist/fleet-proactive-ops.zip
+./fleet core pack install TARGET dist/fleet-watcher.zip
 # Review the manifest, bundled backend, browser code, and assets.
-./fleet core pack activate TARGET fleet-proactive-ops
+./fleet core pack activate TARGET fleet-watcher
 ```
 
 Installing leaves the pack inactive. Activating starts its backend services; watcher automation has a separate switch. On later activation, a saved enabled setting can resume automation if credentials are available.
@@ -84,14 +84,14 @@ The current manifest is version `1.1.0`, core-scoped, with no `requires` depende
 
 ## Backend behavior and routes
 
-The pack calls its own `ProactiveOps.open()` using the public host's session, model, credential and durable-service interfaces. Its business implementation lives inside the archive, not the core. It registers these routes beneath authenticated `/v1`:
+The pack calls its own `FleetWatcher.open()` using the public host's session, model, credential and durable-service interfaces. Its business implementation lives inside the archive, not the core. It registers these routes beneath authenticated `/v1`:
 
 | Method and path | Purpose/body |
 |---|---|
 | `GET /v1/proactive/state` | Automation status, latest 200 logs, verdicts, incidents |
 | `GET /v1/proactive/events` | SSE: initial snapshot, log/verdict/incident/state updates; 15-second keepalive |
 | `POST /v1/proactive/logs` | `{ "entries": [...] }`, 1–100 bounded mock log records |
-| `PATCH /v1/packs/proactive-ops` | `{ "enabled": boolean }`, watcher switch—not core activation |
+| `PATCH /v1/packs/watcher` | `{ "enabled": boolean }`, watcher switch—not core activation |
 | `GET /v1/proactive/incidents/:id` | Incident record |
 | `GET /v1/proactive/incidents/:id/review` | Branch/review details |
 | `POST /v1/proactive/incidents/:id/decision` | `{ "approved": boolean, "note"?: string }`, internal-harness decision |
@@ -109,7 +109,7 @@ curl --fail-with-body -H "Authorization: Bearer $FLEET_TOKEN" \
   "$FLEET_URL/v1/proactive/state"
 curl --fail-with-body -X PATCH \
   -H "Authorization: Bearer $FLEET_TOKEN" -H 'Content-Type: application/json' \
-  --data '{"enabled":true}' "$FLEET_URL/v1/packs/proactive-ops"
+  --data '{"enabled":true}' "$FLEET_URL/v1/packs/watcher"
 ```
 
 For manual ingestion, each entry needs `insertId`, a parseable `timestamp`, a recognized uppercase log `severity`, and `resource: { type, labels }`. Optional `jsonPayload`, `labels`, and `httpRequest` must be objects. Records are limited to 32,000 serialized characters; duplicate `insertId` values are ignored. Logs older than 15 minutes are skipped by the watcher.
@@ -121,8 +121,8 @@ Pause automation in the dashboard or with TUI `/proactive disable`. This keeps t
 To stop the pack itself and remove its archive:
 
 ```sh
-./fleet core pack deactivate TARGET fleet-proactive-ops
-./fleet core pack uninstall TARGET fleet-proactive-ops
+./fleet core pack deactivate TARGET fleet-watcher
+./fleet core pack uninstall TARGET fleet-watcher
 ```
 
 Deactivation quiesces producers first. Existing deployment decisions and recovery UI remain usable while work drains; unsafe uninstall is refused while durable work or managed agents reference the pack. Refresh browser pages after replacing a package version.

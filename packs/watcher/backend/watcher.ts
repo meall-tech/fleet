@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { askJev, type JevCredentialResolver } from "./jev.js";
 import { ApiFault, invalid, notFound } from "./errors.js";
 import { migrateLegacyState } from "./migration.js";
-import { IncidentReviewCards, ProactiveHarness, incidentPlaybook, type OpsIncident } from "./proactive-harness.js";
+import { IncidentReviewCards, WatcherHarness, incidentPlaybook, type OpsIncident } from "./watcher-harness.js";
 
 export type LogEntry = {
   insertId: string;
@@ -65,7 +65,7 @@ const SEVERITIES = new Set(["DEBUG", "INFO", "NOTICE", "WARNING", "ERROR", "CRIT
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const clipped = (value: string, max: number) => value.length > max ? value.slice(0, max) : value;
 
-export class ProactiveOps extends EventEmitter {
+export class FleetWatcher extends EventEmitter {
   private readonly db: DatabaseSync;
   private jevAvailable = false;
   private readonly ask: Ask;
@@ -73,7 +73,7 @@ export class ProactiveOps extends EventEmitter {
   private readonly triggering = new Set<string>();
   private closedState = false;
   private admitting = true;
-  private opsHarness?: ProactiveHarness;
+  private opsHarness?: WatcherHarness;
   private pollTimer?: NodeJS.Timeout;
   private demoTimer?: NodeJS.Timeout;
   private running = false;
@@ -112,10 +112,10 @@ export class ProactiveOps extends EventEmitter {
 
   static async open(host: PackHost, ask: Ask = askJev, templateDir = join(host.packDir, "assets/mock-repo-template")) {
     const migration = await migrateLegacyState(host);
-    const service = new ProactiveOps(host, host.dataDir, ask, (provider) => host.credentials.read(provider, ctx));
+    const service = new FleetWatcher(host, host.dataDir, ask, (provider) => host.credentials.read(provider, ctx));
     try {
       service.jevAvailable = await service.hasJevCredentials();
-      service.opsHarness = await ProactiveHarness.open(host, service, templateDir, migration.root);
+      service.opsHarness = await WatcherHarness.open(host, service, templateDir, migration.root);
       if (service.enabled && service.jevAvailable) service.start();
       return service;
     } catch (error) {

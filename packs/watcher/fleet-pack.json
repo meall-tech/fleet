@@ -11,10 +11,10 @@
     { "kind": "filesystem", "description": "Persist incident state and maintain isolated mock repository worktrees, retaining legacy paths during migration." },
     { "kind": "process", "description": "Run local Git and Node regression tests inside the mock repository; all rollouts are simulated.", "targets": ["git", "node", "tar"] }
   ],
-  "id": "fleet-proactive-ops",
-  "version": "1.1.1",
-  "title": "Fleet Proactive Ops",
-  "description": "Jev-reviewed mock production logs, incident investigation, and approval-gated simulated rollout.",
+  "id": "fleet-watcher",
+  "version": "2.0.0",
+  "title": "Fleet Watcher",
+  "description": "Configurable Jev log watcher over any configured stream, durable incident agents, and approval-gated simulated rollout.",
   "activation": "core",
   "installed": true,
   "runtime": {

@@ -270,7 +270,7 @@ Install through the review/approval flow on a core:
 ./fleet core pack activate sandbox fleet-my-pack
 ```
 
-The public, versioned Pack SDK adds routes, tools, durable definitions, and runtime Web Components without rebuilding Fleet Web, and can orchestrate task-owned subagents, persistent named agents, and independent sessions through the public orchestration SDK. The [Browser pack](docs/browser-pack.md) provides real Chromium tools with explicit companion pairing. Proactive Ops (built with `(cd apps/fleet-backend && npm run pack:proactive)`) is the shipped example. See [`docs/packs.md`](docs/packs.md), [`docs/pack-development.md`](docs/pack-development.md), and [`docs/agent-authored-packs.md`](docs/agent-authored-packs.md).
+The public, versioned Pack SDK adds routes, tools, durable definitions, and runtime Web Components without rebuilding Fleet Web, and can orchestrate task-owned subagents, persistent named agents, and independent sessions through the public orchestration SDK. The [Browser pack](docs/browser-pack.md) provides real Chromium tools with explicit companion pairing. Proactive Ops (built with `(cd apps/fleet-backend && npm run pack:watcher)`) is the shipped example. See [`docs/packs.md`](docs/packs.md), [`docs/pack-development.md`](docs/pack-development.md), and [`docs/agent-authored-packs.md`](docs/agent-authored-packs.md).
 
 ## Development and verification
 
