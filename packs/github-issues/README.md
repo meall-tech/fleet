@@ -124,3 +124,45 @@ sections from the collected commits and PR titles, never inventing content; the 
 publishes with `gh release create --target <main-head-sha>` and confirms via the API,
 including the target SHA. Publication ambiguity is never blind-retried; check GitHub
 first. Do not run concurrent release jobs for the same repository.
+
+### Inspector panel and panel jobs (1.9.0)
+The pack now contributes a **GitHub** tab to the Fleet Web inspector
+(`components.ui`, `runtime.uiEntry: ui/index.js`, custom element
+`fleet-github-overview`). The browser module renders only from two exposed
+session documents and never runs `gh` or imports Node modules:
+
+- `fleet-project-github-issues.github-overview` — repository title/description
+  and URL, at-a-glance counts (issues open/closed, PRs draft/ready/closed), the
+  last 5 commit titles with links, and compact issue/PR list rows. Counts cover
+  the most recently updated 500 items per list; list rows are capped at 100.
+- `fleet-project-github-issues.github-detail` — one issue/PR at a time: state,
+  truncated body, up to 50 comments (bodies truncated), and whether the item is
+  open (commentable).
+
+New durable jobs feed and act on these documents:
+
+- `github-refresh` — collects the overview with `gh` on the core. The default
+  repository is resolved from the selected agent's checkout `origin`
+  (GitHub HTTPS/SSH remotes), falling back to `meall-tech/fleet`; a repository
+  input overrides it.
+- `github-detail` — on-demand fetch per opened item (issue vs pull request is
+  detected from the GitHub API).
+- `github-comment` — posts a comment to an **open** issue or pull request. The
+  panel supplies a fresh random `idempotencyKey` per click; the job verifies the
+  target, checks for an existing `fleet-panel-comment:<key>` marker before
+  posting, and recovers the receipt from the comment list when the POST response
+  fails. This is a non-idempotent external write, guarded by the marker.
+- `github-issue-create-implement` — chains the existing workflows: it reuses the
+  `github-issue-create` flow verbatim (overlap scan, read-only investigation,
+  publish with the same receipt marker and memo/recovery semantics) and, once
+  the issue receipt is confirmed as freshly published, atomically admits a
+  `github-issue-implement` run for the new issue number (recorded in the chain
+  document and result). Duplicate receipts and possible-overlap outcomes stop
+  and report without implementing. Restarts reuse the memoized create steps, so
+  a replay never re-publishes or double-implements.
+
+The panel polls the two documents every ~3 seconds while mounted and starts jobs
+through the standard authenticated jobs endpoint with an `Idempotency-Key`.
+External GitHub links are restricted to HTTPS `github.com` URLs and always use
+`rel="noopener noreferrer"`. Out of scope: TUI panel rendering, editing issues,
+merging PRs, and any GitHub write other than comments.
