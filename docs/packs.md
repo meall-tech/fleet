@@ -121,7 +121,7 @@ The core job catalog uses `JobDef`. Its optional `packId` identifies an owning o
 
 The backend exports `register(host, context)` and returns a `PackRuntime`. It contributes session definitions through the public host instead of receiving private `Store` internals.
 
-The host manages canonical agents, service harness storage, model resolution, declared credential access, events and artifact delivery. Packs own their domain logic and resource lifecycle. Proactive Ops and Fleet Browser use the same contract available to other packs.
+The host manages canonical agents, service harness storage, model resolution, declared credential access, events and artifact delivery. Packs own their domain logic and resource lifecycle. Fleet Watcher and Fleet Browser use the same contract available to other packs.
 
 Browser modules register custom elements and export panel/transcript mappings. Fleet discovers them from the active or draining core at runtime. The local Web UI does not need a rebuild for each installed pack.
 

@@ -36,7 +36,7 @@ Every new Fleet install ships a default bundle of five core capability packs, **
 | `fleet-project-github-issues` | Core | GitHub issue create/implement durable jobs |
 | `fleet-kanban` | Core | Shared Kanban board panel and optional agent extension |
 | `fleet-browser` | Core | Real Chromium navigation, inspection and captures |
-| `fleet-watcher` | Core | Watcher, managed agents and rollout dashboard |
+| `fleet-watcher` | Core | Jev log watcher, incident agents and rollout dashboard |
 
 Provisioning (`fleet install all`, device provisioning) builds the bundle with `./fleet install packs`, installs every archive inactive and leaves the choice to the operator. Re-run `./fleet core pack bundle-install TARGET` to install a rebuilt bundle on an existing core; provisioning never replaces archives an operator already has. Passing `--refresh` is the one documented replacement path: the bundled archive replaces the installed bytes with the same drain-then-validate-then-swap semantics as a reviewed upgrade, so live work is drained and preserved data is never destroyed. Without `--refresh`, an installed pack with different archive bytes is left untouched.
 
@@ -51,11 +51,11 @@ In Fleet Web, select an agent, open the Inspector, then **Extend** (**Packs & ex
 
 The extensions are independent. You can use prompt guidance without Jev review, or Jev review without prompt guidance. Enabling Jev review does not supply missing provider credentials; see [Configuration](configuration.md).
 
-## Proactive Ops is not an agent pack
+## Fleet Watcher is not an agent pack
 
 `fleet-watcher` is an optional core ZIP. Its backend assigns Proactive extensions to its managed Ops desk and incident agents; they are not general-purpose agent toggles. Fleet rejects assigning them to arbitrary agents or disabling the managed role extension.
 
-The watcher uses the core's Jev credential resolver, not the `jev-damage-control` extension. Its dashboard and incident review cards come from its browser module. See [Proactive Ops](watcher-example.md) for the mock-log and simulated-rollout workflow.
+The watcher uses the core's Jev credential resolver, not the `jev-damage-control` extension. Its dashboard and incident review cards come from its browser module. See the [Fleet Watcher example](watcher-example.md) for the configurable stream and simulated-rollout workflow.
 
 ## Toggle a bundle or one extension
 
@@ -101,7 +101,7 @@ For authors, each manifest group has a separate implementation obligation:
 | `ui` panel | Registered custom element; `panels[componentId]` mapping or manifest `element` fallback |
 | `ui` transcript renderer | Declared `entryKinds`, registered custom element, and `transcriptRenderers[eventKind]` export |
 
-Backend entries receive the public `PackHost` and return per-session contributions through `PackRuntime`. Tools, jobs and document exposure use that contract; they do not import private `Store` implementation. Proactive Ops and Fleet Browser are complete examples. See [the backend contract](pack-development.md#backend-entry-contract).
+Backend entries receive the public `PackHost` and return per-session contributions through `PackRuntime`. Tools, jobs and document exposure use that contract; they do not import private `Store` implementation. Fleet Watcher and Fleet Browser are complete examples. See [the backend contract](pack-development.md#backend-entry-contract).
 
 ## Declaring UI contracts
 

@@ -47,6 +47,12 @@ export async function register(host: PackHost, context: Context): Promise<PackRu
   }));
   recovery.get("/proactive/incidents/:id", route(async (req, res) => res.json(proactive.incident(req.params.id))));
   recovery.get("/proactive/incidents/:id/review", route(async (req, res) => res.json(proactive.review(req.params.id))));
+  recovery.get("/watcher/settings", (_req, res) => res.json({ settings: proactive.getSettings(), pendingStreamCommand: proactive.pendingStreamCommand() }));
+  recovery.post("/watcher/settings", route(async (req, res) => res.json(proactive.applySettings(req.body))));
+  recovery.post("/watcher/settings/pending/decision", route(async (req, res) => {
+    const body = object(req.body);
+    res.json(proactive.decidePendingStreamCommand(body.approved, body.note));
+  }));
   recovery.post("/sessions/:s/proactive/incidents/:id/decision", route(async (req, res) => {
     const body = object(req.body);
     const session = await host.sessions.resolve(req.params.s, context);

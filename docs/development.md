@@ -132,7 +132,7 @@ With backend and TUI dependencies installed, plus `tmux`, `curl`, and OpenSSL:
 apps/fleet-tui/tests/smoke.sh faux
 ```
 
-This launches an isolated faux backend, drives the TUI in tmux, and builds/installs the Proactive Ops pack. It writes generated pack output under `dist/`.
+This launches an isolated faux backend, drives the TUI in tmux, and builds/installs the Fleet Watcher pack. It writes generated pack output under `dist/`.
 
 The alternative `tests/smoke.sh DEVICE` uses a real registered core/model, creates a session, sends prompts, and runs a shell tool. It is not read-only and may incur provider costs. Its cleanup attempts an archive through a hub hardcoded at `localhost:4781`; do not assume it cleans up a launcher-port or remote-hub session.
 

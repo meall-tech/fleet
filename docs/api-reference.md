@@ -188,7 +188,7 @@ ZIP install supports core-scoped runtimes. Compatibility, dependency ranges and 
 
 See [Packs](packs.md) for install/build workflows and [Security](security.md) before loading backend code.
 
-### Optional Proactive Ops routes
+### Optional Fleet Watcher routes
 
 These require the separately installed `fleet-watcher` pack. Read/decision routes remain available while draining; ingestion and new managed-agent work require active admission. All paths below use `/v1` and normal device authentication.
 
@@ -203,8 +203,11 @@ These require the separately installed `fleet-watcher` pack. Read/decision route
 | `POST /proactive/incidents/:id/decision` | `{approved:boolean,note?}`; note string, truncated to 2000 characters | Updated `ProactiveIncident` |
 | `POST /sessions/:s/proactive/agents` | `{kind:"ops-desk"}` or `{kind:"incident",incidentId}` | `AgentSummary` of persistent managed agent |
 | `POST /sessions/:s/proactive/incidents/:id/decision` | `{approved:boolean,note?}` | Updated `ProactiveIncident` |
+| `GET /watcher/settings` | — | Watcher settings and any pending stream-command edit |
+| `POST /watcher/settings` | Validated settings patch (`streamCommand`, `questions`, `provider`, `model`, `thresholds`, `playbook`, `toolAllowlist`) | Applied settings; a changed `streamCommand` is returned as pending |
+| `POST /watcher/settings/pending/decision` | `{approved:boolean,note?}` | Settings after applying or rejecting the pending stream command |
 
-The watcher toggle deliberately uses `proactive-ops`, not the pack ID `fleet-watcher`. See [Proactive Ops example](watcher-example.md) for log fields, credentials and the simulated rollout.
+See the [Fleet Watcher example](watcher-example.md) for log fields, credentials, the configurable stream and the simulated rollout.
 
 ## Artifacts and file streams
 

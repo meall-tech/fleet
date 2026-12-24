@@ -1,13 +1,16 @@
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { EventEmitter } from "node:events";
+import type { ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { PackHost, PackSession } from "../../../apps/fleet-sdk/src/node/pack-host.js";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { askJev, type JevCredentialResolver } from "./jev.js";
+import { askJev, type JevCredentialResolver, type JevQuestion } from "./jev.js";
 import { ApiFault, invalid, notFound } from "./errors.js";
 import { migrateLegacyState } from "./migration.js";
+import { DEFAULT_SETTINGS, parseStreamLine, toolAllowed, validateSettingsPatch, type WatcherSettings } from "./settings.js";
 import { IncidentReviewCards, WatcherHarness, incidentPlaybook, type OpsIncident } from "./watcher-harness.js";
 
 export type LogEntry = {
@@ -49,18 +52,6 @@ type StreamRow = {
 };
 type Trigger = { fingerprint: string; decision: Decision; logIds: number[] };
 type Ask = typeof askJev;
-const QUESTIONS = {
-  verdict: {
-    type: "choice" as const,
-    instructions: "Classify this production log from Lumen Market for an on-call engineer.",
-    criteria: {
-      normal: "Routine expected output or expected client failures.",
-      suspicious: "Unusual warning, slow query, or recoverable upstream issue.",
-      incident: "Our code is failing real customers: exceptions, data loss, or core-flow 5xx.",
-    },
-  },
-  impact: { type: "noul" as const, instructions: "Score customer impact from 0 (none) to 1 (severe)." },
-};
 const SEVERITIES = new Set(["DEBUG", "INFO", "NOTICE", "WARNING", "ERROR", "CRITICAL"]);
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const clipped = (value: string, max: number) => value.length > max ? value.slice(0, max) : value;
@@ -76,11 +67,87 @@ export class FleetWatcher extends EventEmitter {
   private opsHarness?: WatcherHarness;
   private pollTimer?: NodeJS.Timeout;
   private demoTimer?: NodeJS.Timeout;
+  private streamChild?: ChildProcess;
+  private streamRestartTimer?: NodeJS.Timeout;
+  private streamRestartAttempts = 0;
+  private streamLines = 0;
   private running = false;
   private cursor = 0;
   private activeJudgments = 0;
   private queue: StreamRow[] = [];
   private demoSequence = Date.now();
+
+  private setting(key: string): string | undefined {
+    return (this.db.prepare("SELECT value FROM settings WHERE key=?").get(key) as { value: string } | undefined)?.value;
+  }
+  private putSetting(key: string, value: string) {
+    this.db.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
+  }
+
+  getSettings(): WatcherSettings {
+    const read = <T>(key: string, fallback: T, parse: (value: string) => T): T => {
+      const raw = this.setting(key);
+      if (raw === undefined) return fallback;
+      try { return parse(raw); } catch { return fallback; }
+    };
+    return {
+      streamCommand: read("streamCommand", DEFAULT_SETTINGS.streamCommand, (value) => JSON.parse(value) as string | null),
+      questions: read("questions", DEFAULT_SETTINGS.questions, (value) => JSON.parse(value)),
+      provider: read("provider", DEFAULT_SETTINGS.provider, (value) => JSON.parse(value)),
+      model: read("model", DEFAULT_SETTINGS.model, (value) => JSON.parse(value)),
+      thresholds: read("thresholds", DEFAULT_SETTINGS.thresholds, (value) => JSON.parse(value)),
+      playbook: read("playbook", DEFAULT_SETTINGS.playbook, (value) => JSON.parse(value)),
+      toolAllowlist: read("toolAllowlist", DEFAULT_SETTINGS.toolAllowlist, (value) => JSON.parse(value)),
+    };
+  }
+
+  pendingStreamCommand(): { value: string; requestedAt: number } | null {
+    const value = this.setting("pendingStreamCommand");
+    if (!value) return null;
+    return { value: JSON.parse(value) as string, requestedAt: Number(this.setting("pendingRequestedAt") ?? 0) };
+  }
+
+  /** Hard, per-call tool gate read from the live allowlist (pack-layer enforcement). */
+  toolAllowed(tool: string): boolean { return toolAllowed(this.getSettings().toolAllowlist, tool); }
+
+  /** Validate and persist a settings patch. Stream-command changes always land as pending human approval. */
+  applySettings(patch: unknown): { settings: WatcherSettings; pendingStreamCommand: { value: string; requestedAt: number } | null } {
+    const { settings, streamCommandChanged } = validateSettingsPatch(patch, this.getSettings());
+    // The stream command is never applied here: a changed command is stored pending until a human approves it.
+    if (!streamCommandChanged) this.putSetting("streamCommand", JSON.stringify(settings.streamCommand));
+    this.putSetting("questions", JSON.stringify(settings.questions));
+    this.putSetting("provider", JSON.stringify(settings.provider));
+    this.putSetting("model", JSON.stringify(settings.model));
+    this.putSetting("thresholds", JSON.stringify(settings.thresholds));
+    this.putSetting("playbook", JSON.stringify(settings.playbook));
+    this.putSetting("toolAllowlist", JSON.stringify(settings.toolAllowlist));
+    if (streamCommandChanged) {
+      this.putSetting("pendingStreamCommand", JSON.stringify(settings.streamCommand));
+      this.putSetting("pendingRequestedAt", String(Date.now()));
+    }
+    this.emit("state");
+    return { settings, pendingStreamCommand: this.pendingStreamCommand() };
+  }
+
+  /** Human decision on the pending stream-command edit. Returns the resulting settings. */
+  decidePendingStreamCommand(approved: unknown, note?: unknown): WatcherSettings {
+    if (typeof approved !== "boolean" || (note !== undefined && typeof note !== "string"))
+      throw invalid("approved must be a boolean and note must be a string");
+    const pending = this.pendingStreamCommand();
+    if (!pending) throw new ApiFault("conflict", "No pending stream-command edit");
+    if (!approved) {
+      this.putSetting("pendingStreamCommand", "");
+      this.putSetting("pendingRequestedAt", "");
+      this.emit("state");
+      return this.getSettings();
+    }
+    this.putSetting("pendingStreamCommand", "");
+    this.putSetting("pendingRequestedAt", "");
+    this.putSetting("streamCommand", JSON.stringify(pending.value));
+    this.emit("state");
+    if (this.enabled && this.running) this.rearmStream();
+    return this.getSettings();
+  }
 
   private constructor(
     private readonly host: PackHost,
@@ -178,18 +245,108 @@ export class FleetWatcher extends EventEmitter {
     this.cursor = Math.max(0, judged - 500);
     this.pollTimer = setInterval(() => this.poll(), 300);
     this.pollTimer.unref();
-    this.demoTimer = setInterval(() => this.emitDemoLog(), 2500);
-    this.demoTimer.unref();
+    if (this.getSettings().streamCommand) this.startStream();
+    else {
+      this.demoTimer = setInterval(() => this.emitDemoLog(), 2500);
+      this.demoTimer.unref();
+    }
     this.poll();
   }
 
   private stop() {
     clearInterval(this.pollTimer);
     clearInterval(this.demoTimer);
+    clearTimeout(this.streamRestartTimer);
     this.pollTimer = undefined;
     this.demoTimer = undefined;
+    this.streamRestartTimer = undefined;
     this.running = false;
     this.queue = [];
+    this.stopStream();
+  }
+
+  private stopStream() {
+    const child = this.streamChild;
+    this.streamChild = undefined;
+    if (child) { try { child.kill("SIGTERM"); } catch { /* already gone */ } }
+  }
+
+  /** Apply settings and re-arm the input source (external stream or demo generator). */
+  rearmStream() {
+    this.stopStream();
+    clearTimeout(this.demoTimer);
+    this.demoTimer = undefined;
+    if (!this.running) return;
+    if (this.getSettings().streamCommand) this.startStream();
+    else {
+      this.demoTimer = setInterval(() => this.emitDemoLog(), 2500);
+      this.demoTimer.unref();
+    }
+  }
+
+  private startStream() {
+    const command = this.getSettings().streamCommand;
+    if (!command || this.streamChild || this.streamRestartTimer) return;
+    let child: ChildProcess;
+    try {
+      child = spawn("/bin/sh", ["-c", command], { stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      console.error("[watcher stream]", error);
+      this.scheduleStreamRestart();
+      return;
+    }
+    this.streamChild = child;
+    this.streamLines = 0;
+    child.stdout?.setEncoding("utf8");
+    let buffer = "";
+    child.stdout?.on("data", (chunk: string) => {
+      buffer += chunk;
+      for (let index = buffer.indexOf("\n"); index >= 0; index = buffer.indexOf("\n")) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        this.ingestStreamLine(line);
+      }
+    });
+    child.stderr?.resume();
+    child.on("error", (error) => {
+      if (this.streamChild === child) this.streamChild = undefined;
+      console.error("[watcher stream]", error);
+    });
+    child.on("close", () => {
+      if (this.streamChild === child) this.streamChild = undefined;
+      this.scheduleStreamRestart();
+    });
+  }
+
+  /** Restart an exited stream with bounded backoff while the watcher stays enabled. */
+  private scheduleStreamRestart() {
+    if (!this.running || !this.getSettings().streamCommand || this.streamRestartTimer) return;
+    const delay = Math.min(30_000, 1000 * 2 ** this.streamRestartAttempts);
+    this.streamRestartAttempts++;
+    const timer = setTimeout(() => {
+      if (this.streamRestartTimer === timer) this.streamRestartTimer = undefined;
+      if (this.running && this.getSettings().streamCommand && !this.streamChild) this.startStream();
+    }, delay);
+    timer.unref();
+    this.streamRestartTimer = timer;
+  }
+
+  private ingestStreamLine(line: string) {
+    if (!line.trim()) return;
+    this.streamLines++;
+    this.streamRestartAttempts = 0;
+    const parsed = parseStreamLine(line, new Date());
+    const entry: LogEntry = {
+      insertId: parsed.insertId,
+      timestamp: parsed.timestamp,
+      severity: parsed.severity,
+      resource: { type: "stream", labels: { service_name: parsed.service, revision_name: "stream" } },
+      ...(parsed.method || parsed.status !== null
+        ? { httpRequest: { ...(parsed.method ? { requestMethod: parsed.method } : {}), ...(parsed.route ? { requestUrl: parsed.route } : {}), ...(parsed.status !== null ? { status: parsed.status } : {}) } }
+        : {}),
+      jsonPayload: { message: parsed.message, ...(parsed.errorType ? { errorType: parsed.errorType } : {}) },
+    };
+    void this.ingest([entry]).catch((error) => console.error("[watcher stream]", error));
   }
 
   private emitDemoLog() {
@@ -216,14 +373,14 @@ export class FleetWatcher extends EventEmitter {
       const row = this.toRow(record);
       this.cursor = row.id;
       this.emit("log", row);
-      if (Date.now() - Date.parse(row.ts) > 15 * 60_000) this.record(row, { status: "skipped", error: "Older than backlog window" });
+      if (Date.now() - Date.parse(row.ts) > this.getSettings().thresholds.backlogMs) this.record(row, { status: "skipped", error: "Older than backlog window" });
       else this.queue.push(row);
     }
     this.pump();
   }
 
   private pump() {
-    while (this.running && this.activeJudgments < 3 && this.queue.length) {
+    while (this.running && this.activeJudgments < this.getSettings().thresholds.jevConcurrency && this.queue.length) {
       const row = this.queue.shift()!;
       this.activeJudgments++;
       const task = this.judge(row).finally(() => {
@@ -265,12 +422,14 @@ export class FleetWatcher extends EventEmitter {
   }
 
   private async judge(row: StreamRow) {
+    const settings = this.getSettings();
     try {
       const answers = await this.ask({
         service: row.service, severity: row.severity, revision: row.revision, method: row.method,
         route: row.route, status: row.status, message: row.message,
         jsonPayload: row.entry.jsonPayload ?? { message: row.message },
-      }, QUESTIONS, undefined, this.resolveJevCredential);
+      }, settings.questions as unknown as Record<string, JevQuestion>, undefined, this.resolveJevCredential,
+        { provider: settings.provider, model: settings.model });
       const answer = answers.verdict as { choice: string; confidence: number; probabilities: Record<string, number> };
       const impact = answers.impact as { noul: number };
       const verdict = this.record(row, {
@@ -288,8 +447,9 @@ export class FleetWatcher extends EventEmitter {
   private async evaluate(verdict: Verdict) {
     if (!this.running || !verdict.decision || verdict.decision === "normal" ||
       (verdict.decision === "incident" && (verdict.probability ?? 0) < 0.6) || this.triggering.has(verdict.fingerprint)) return;
-    const threshold = verdict.decision === "incident" ? 3 : 5;
-    const since = new Date(Date.now() - 5 * 60_000).toISOString();
+    const thresholds = this.getSettings().thresholds;
+    const threshold = verdict.decision === "incident" ? thresholds.incidentThreshold : thresholds.suspiciousThreshold;
+    const since = new Date(Date.now() - thresholds.windowMs).toISOString();
     const hits = this.db.prepare(`
       SELECT l.id FROM logs l JOIN verdicts v ON v.log_id=l.id
       WHERE v.fingerprint=? AND v.decision=? AND l.ts>=? ORDER BY l.id DESC LIMIT 100
@@ -331,6 +491,11 @@ export class FleetWatcher extends EventEmitter {
     };
     incident.summary += ` Evidence ${first.ts}–${latest.ts}; ${logIds.length} log rows.`;
     this.saveIncident(incident);
+    // The durable ownerless incident agent is opened together with its record; restart re-kickoff is deduplicated by fingerprint.
+    if (this.opsHarness) {
+      try { await this.opsHarness.kickoffIncident(incident); }
+      catch (error) { console.error("[watcher incident kickoff]", error); }
+    }
   }
 
   private nextIncidentSequence() {
@@ -476,6 +641,8 @@ export class FleetWatcher extends EventEmitter {
     return {
       enabled: this.enabled,
       status: this.enabled && missingAuth ? "error" : this.enabled ? "active" : missingAuth ? "missing_jev_credentials" : "inactive",
+      settings: this.getSettings(),
+      pendingStreamCommand: this.pendingStreamCommand(),
       ...(missingAuth ? { error: "Jev needs a Typesafe or OpenRouter API key/provider credential (API key or OAuth)." } : {}),
       logs: records.reverse().map((record) => {
         const row = this.toRow(record);
@@ -536,7 +703,7 @@ export class FleetWatcher extends EventEmitter {
     const managed = await row.ensureAgent({
       key, name: `Incident ${incident.id}`,
       agent: {
-        extensions: [CodingTools], cwd: incident.worktree,
+        extensions: [...(this.toolAllowed("bash") ? [CodingTools] : [])], cwd: incident.worktree,
         instructions: `Investigate ${incident.id}: ${incident.title}. Work only in isolated worktree ${incident.worktree} on branch ${incident.branch}. Never push, merge, rebase, switch branches, alter worktrees, or deploy externally. Deployment is simulated and approval-gated.`,
       },
       policy: { lockCwd: true, requiredExtensions: ["proactive-incident-agent"], derivedAgent: "detach" },
@@ -544,7 +711,7 @@ export class FleetWatcher extends EventEmitter {
     const { conversation: agent, summary } = managed;
     this.bindManagedIncidentAgent(row.id, summary.id, incident.id);
     await agent.submit({
-      type: "input", content: incidentPlaybook(incident),
+      type: "input", content: incidentPlaybook(incident, this.getSettings().playbook),
       requestId: `managed-incident-${row.id}-${incident.id}-brief`, whenBusy: "followUp",
     }, ctx);
     if (incident.report.commit) {

@@ -78,7 +78,7 @@ nav:
       - Pack authoring: pack-development.md
       - Agent-authored packs: agent-authored-packs.md
       - Browser capability: browser-pack.md
-      - Proactive Ops example: watcher-example.md
+      - Fleet Watcher example: watcher-example.md
   - Reference:
       - CLI commands: cli-reference.md
       - API guide: core-api.md

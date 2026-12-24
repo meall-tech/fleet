@@ -1,10 +1,10 @@
-# Proactive Ops pack example
+# Fleet Watcher pack example
 
-Use `fleet-watcher` to explore mock logs, investigate an incident in an isolated worktree, review a proposed fix, and approve a **simulated** rollout. It does not monitor or deploy a real service.
+`fleet-watcher` reviews a log stream with Jev, investigates incidents in isolated worktrees, and gates a **simulated** rollout behind human approval; it does not deploy a real service. Set the `streamCommand` setting to any line-producing command (`kubectl logs -f ...`, `tail -f app.log`) and the watcher spawns it and judges each line; with no external stream configured it reviews its own bounded mock stream. Jev questions, provider/model selection, thresholds, the incident playbook, and the incident-agent tool allowlist are agent-editable settings (a changed stream command waits for a human decision).
 
-The example includes a backend module, a dashboard, a transcript review card, and a mock repository template. Its source is `packs/watcher/`; the builder is `apps/fleet-backend/scripts/build-watcher-pack.ts`.
+The pack includes a backend module, a dashboard, a transcript review card, and a mock repository template. Its source is `packs/watcher/`; the builder is `apps/fleet-backend/scripts/build-watcher-pack.ts`.
 
-It is **not installed by default**. The source is included as a complete advanced example; installing or updating Fleet core does not automatically install or upgrade this archive. Version 1.1.1 targets Pi Durable 1.6. An older installed pack pinned to 1.0.3 must be replaced with this build, not made compatible by editing its manifest.
+It ships in the core bundle **installed inactive**. Core upgrades do not replace independently installed archives; rebuild and upgrade the pack separately when moving to a new Pi Durable version. Version 2.0.0 targets Pi Durable 1.9.
 
 ## Build and explicitly install
 
@@ -48,7 +48,7 @@ Installing leaves the pack inactive. Activating starts its backend services; wat
 
 1. Open Fleet Web and select the device and a session.
 2. Reload if the pack was installed outside the Web UI.
-3. Open the Inspector's **Proactive Ops** tab.
+3. Open the Inspector's **Fleet Watcher** tab.
 4. Choose **Activate automation**.
 
 The tab is a **generic runtime pack panel**, implemented by the archive's `fleet-proactive-dashboard` custom element—not a Fleet-owned proactive renderer.
@@ -97,6 +97,9 @@ The pack calls its own `FleetWatcher.open()` using the public host's session, mo
 | `POST /v1/proactive/incidents/:id/decision` | `{ "approved": boolean, "note"?: string }`, internal-harness decision |
 | `POST /v1/sessions/:s/proactive/agents` | `{ "kind": "ops-desk" }` or `{ "kind": "incident", "incidentId": "…" }` |
 | `POST /v1/sessions/:s/proactive/incidents/:id/decision` | Same decision body; validates that session's managed incident agent |
+| `GET /v1/watcher/settings` | Current watcher settings and any pending stream-command edit |
+| `POST /v1/watcher/settings` | Validated settings patch; changed `streamCommand` is stored as a pending edit |
+| `POST /v1/watcher/settings/pending/decision` | `{ "approved": boolean, "note"?: string }`, human decision on the pending stream command |
 
 The Web UI uses the hub's device proxy for REST calls. The pack SSE route is available to direct authenticated clients; the hub rejects `/events` through its REST proxy and its stream mux has no Proactive subscription scope. The pack UI therefore polls.
 
@@ -112,7 +115,7 @@ curl --fail-with-body -X PATCH \
   --data '{"enabled":true}' "$FLEET_URL/v1/packs/watcher"
 ```
 
-For manual ingestion, each entry needs `insertId`, a parseable `timestamp`, a recognized uppercase log `severity`, and `resource: { type, labels }`. Optional `jsonPayload`, `labels`, and `httpRequest` must be objects. Records are limited to 32,000 serialized characters; duplicate `insertId` values are ignored. Logs older than 15 minutes are skipped by the watcher.
+For manual ingestion, each entry needs `insertId`, a parseable `timestamp`, a recognized uppercase log `severity`, and `resource: { type, labels }`. Optional `jsonPayload`, `labels`, and `httpRequest` must be objects. Records are limited to 32,000 serialized characters; duplicate `insertId` values are ignored. Logs older than the configured backlog window (15 minutes by default) are skipped by the watcher.
 
 ## Stop and remove the example
 

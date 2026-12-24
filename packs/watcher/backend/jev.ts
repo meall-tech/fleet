@@ -8,23 +8,29 @@ export type JevAnswer =
   | { type: "choice"; choice: string; confidence: number; probabilities: Record<string, number> };
 export type JevCredentialProvider = "typesafe" | "openrouter";
 export type JevCredentialResolver = (provider: JevCredentialProvider) => Promise<string | undefined>;
+export type JevSelection = { provider?: "auto" | "typesafe" | "openrouter"; model?: string | null };
 
 const RETRY = new Set([429, 502, 503, 529]);
+const TYPESAFE_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
+const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
 
 export async function askJev(
   state: unknown,
   questions: Record<string, JevQuestion>,
   signal?: AbortSignal,
   resolveCredential?: JevCredentialResolver,
+  selection: JevSelection = {},
 ): Promise<Record<string, JevAnswer>> {
-  const typesafeKey = process.env.TYPESAFE_API_KEY || (await resolveCredential?.("typesafe"));
-  const openrouterKey = process.env.OPENROUTER_API_KEY || (await resolveCredential?.("openrouter"));
-  const [endpoint, key, model] = typesafeKey
-    ? ["https://api.typesafe.ai/v1/systemone", typesafeKey, "jev-latest"]
+  const provider = selection.provider ?? "auto";
+  const typesafeKey = provider === "openrouter" ? undefined : process.env.TYPESAFE_API_KEY || (await resolveCredential?.("typesafe"));
+  const openrouterKey = provider === "typesafe" ? undefined : process.env.OPENROUTER_API_KEY || (await resolveCredential?.("openrouter"));
+  const [endpoint, key, defaultModel] = typesafeKey
+    ? [TYPESAFE_ENDPOINT, typesafeKey, "jev-latest"]
     : openrouterKey
-      ? ["https://openrouter.ai/api/alpha/decisions", openrouterKey, "~typesafe/jev-latest"]
+      ? [OPENROUTER_ENDPOINT, openrouterKey, "~typesafe/jev-latest"]
       : [];
   if (!endpoint) throw Error("Jev needs a TypeSafe/OpenRouter API key or provider credential");
+  const model = selection.model ?? defaultModel;
   const body = JSON.stringify({ model, state, questions });
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(endpoint, {

@@ -223,6 +223,8 @@ export class WatcherHarness {
       this.ops.saveIncident(incident);
     }
   }
+  /** Ensure the durable ownerless incident conversation exists (created atomically with its record) and queue its brief. */
+  async kickoffIncident(incident: OpsIncident) { return this.restoreIncident(incident); }
   private async restoreIncident(incident: OpsIncident) {
     ensureWorktree(this.repo, incident.branch, incident.worktree);
     let conversation: Conversation | undefined;
@@ -236,7 +238,8 @@ export class WatcherHarness {
         if (existing) return existing;
         const created = await tx.createConversation({ ownership: { kind: "ownerless" } });
         await configure(tx, created.id, {
-          model, thinkingLevel: "low", extensions: [CodingTools, this.extension.incidentAgent], cwd: incident.worktree,
+          model, thinkingLevel: "low",
+          extensions: [...(this.ops.toolAllowed("bash") ? [CodingTools] : []), this.extension.incidentAgent], cwd: incident.worktree,
           instructions: `You own ${incident.id}: ${incident.title}. Worktree ${incident.worktree}, branch ${incident.branch}. All deployment is simulated and approval-gated.`,
         });
         const id = created.id as number;
@@ -628,18 +631,33 @@ function createIncidentExtension(
       throw Error(`Simulated rollout ${outcome.state.outcome.status}.`);
     },
   });
+  const configureWatcher = defineTool({
+    name: "configure_watcher",
+    description: "View or edit watcher settings: streamCommand, questions, provider, model, thresholds, playbook, toolAllowlist. Passing settings applies validated fields immediately; a changed streamCommand is stored as a pending edit that a human must approve before it takes effect.",
+    parameters: obj({ settings: opt(obj({})) }),
+    replay: "safe",
+    execute: async (args) => {
+      const current = ops.getSettings();
+      if (!args.settings) return { output: [{ type: "text", text: JSON.stringify({ settings: current, pendingStreamCommand: ops.pendingStreamCommand() }, null, 2) }] };
+      const result = ops.applySettings(args.settings);
+      return { output: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    },
+  });
   const opsDesk = defineExtension({
     name: "proactive-ops-desk",
-    tools: [queryLogs, logSummary, listIncidents],
-    sections: [section("ops_desk", () => "You are the Fleet Ops desk for the Lumen Market mock service. Jev reviews bounded mock production logs. Use query_logs, log_summary, and list_incidents to answer the on-call engineer. You do not edit code or deploy.", { tag: false })],
+    tools: [queryLogs, logSummary, listIncidents, configureWatcher],
+    sections: [section("ops_desk", () => "You are the Fleet Watcher ops desk. Jev reviews the configured log stream (or the built-in mock stream when no external stream command is set). Use query_logs, log_summary, and list_incidents to answer the on-call engineer, and configure_watcher to view or edit watcher settings; a changed stream command stays pending until a human approves it. You do not edit code or deploy.", { tag: false })],
   });
   const blockedGit = /\bgit\s+(push|merge|rebase|switch|worktree|reset\s+--hard|branch\s+-[dDmM]|checkout\s+(-b|-B|main\b|master\b))/;
   const incidentAgent = defineExtension({
     name: "proactive-incident-agent",
     tools: [queryLogs, logSummary, updateIncident, submitFix, deploy],
-    sections: [section("incident_playbook", () => "You investigate a mock production incident in an isolated reviewed worktree. Follow the initial playbook; never push, merge, rebase, switch branches, or touch main. Use the Ops tools for logs. Deployment is simulator-only.", { tag: false })],
+    sections: [section("incident_playbook", () => "You investigate a production incident in an isolated reviewed worktree. Follow the initial playbook; never push, merge, rebase, switch branches, or touch main. Use the Ops tools for logs. Deployment is simulator-only.", { tag: false })],
     hooks: [hook(ToolTask, {
       beforeTool: (call) => {
+        // Hard pack-layer enforcement of the settings-declared tool allowlist, read live on every call.
+        if (!ops.toolAllowed(call.name))
+          return { block: `Watcher allowlist: ${call.name} is not enabled for incident agents. The operator can grant it via the toolAllowlist setting.` };
         if (call.name !== "bash") return undefined;
         const command = String((call.arguments as { command?: unknown }).command ?? "");
         if (!blockedGit.test(command)) return undefined;
@@ -649,6 +667,9 @@ function createIncidentExtension(
   });
   return { opsDesk, incidentAgent };
 }
-export function incidentPlaybook(incident: OpsIncident) {
-  return `Investigate ${incident.id}: ${incident.title}. Jev observed repeated ${incident.service} failures near revision ${incident.revision}. Work only in this isolated worktree on branch ${incident.branch}; main is the production baseline. Host shell is available but may not push, merge, rebase, switch branch, or alter worktrees.\n\n1. Report investigating; summarize logs and query the matching full log rows.\n2. Use git log/show and read the top stack frame to establish root cause.\n3. Report root_cause_found, then fix_in_progress. Make the smallest fix and add a regression test under test/.\n4. Call submit_fix: the test must fail on main and the entire suite must pass on this branch.\n5. Summarize impact/root cause/fix/proof and call deploy; it waits for human approval and performs only a simulated rollout.\n\nBe concise. Never deploy externally.`;
+export function incidentPlaybook(incident: OpsIncident, playbook?: string) {
+  const steps = playbook && playbook.trim()
+    ? playbook.trim()
+    : `1. Report investigating; summarize logs and query the matching full log rows.\n2. Use git log/show and read the top stack frame to establish root cause.\n3. Report root_cause_found, then fix_in_progress. Make the smallest fix and add a regression test under test/.\n4. Call submit_fix: the test must fail on the baseline and the entire suite must pass on this branch.\n5. Summarize impact/root cause/fix/proof and call deploy; it waits for human approval and performs only a simulated rollout.`;
+  return `Investigate ${incident.id}: ${incident.title}. Jev observed repeated ${incident.service} failures near revision ${incident.revision}. Work only in this isolated worktree on branch ${incident.branch}; main is the production baseline. Host shell is available but may not push, merge, rebase, switch branch, or alter worktrees.\n\n${steps}\n\nBe concise. Never deploy externally.`;
 }

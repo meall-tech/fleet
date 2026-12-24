@@ -9,7 +9,8 @@
     { "kind": "credentials", "description": "Use Typesafe or OpenRouter credentials for bounded Jev log review.", "targets": ["typesafe", "openrouter"] },
     { "kind": "network", "description": "Send bounded mock log evidence to the selected Jev decision API.", "targets": ["https://api.typesafe.ai/v1/systemone", "https://openrouter.ai/api/alpha/decisions"] },
     { "kind": "filesystem", "description": "Persist incident state and maintain isolated mock repository worktrees, retaining legacy paths during migration." },
-    { "kind": "process", "description": "Run local Git and Node regression tests inside the mock repository; all rollouts are simulated.", "targets": ["git", "node", "tar"] }
+    { "kind": "process", "description": "Run local Git and Node regression tests inside the mock repository; all rollouts are simulated.", "targets": ["git", "node", "tar"] },
+    { "kind": "process", "description": "Spawn the operator-configured log stream command and consume its stdout line by line.", "targets": ["sh"] }
   ],
   "id": "fleet-watcher",
   "version": "2.0.0",
@@ -32,7 +33,8 @@
       { "id": "list_incidents", "title": "List incidents", "description": "Inspect watcher incidents, statuses, and branches." },
       { "id": "update_incident", "title": "Update incident", "description": "Advance the incident timeline in enforced stages." },
       { "id": "submit_fix", "title": "Submit fix", "description": "Verify a regression fix and commit it to the incident branch." },
-      { "id": "deploy", "title": "Request simulated deploy", "description": "Wait durably for approval, then simulate rollout and verification." }
+      { "id": "deploy", "title": "Request simulated deploy", "description": "Wait durably for approval, then simulate rollout and verification." },
+      { "id": "configure_watcher", "title": "Configure watcher", "description": "View or edit watcher settings; stream-command edits wait for human approval." }
     ],
     "jobs": [
       {
@@ -54,7 +56,7 @@
       { "id": "proactive-review", "title": "Proactive incident review", "description": "Render the incident review and approval gate in the agent transcript.", "element": "fleet-proactive-review", "entryKinds": ["fleet.proactive.incident-review"], "transcriptOnly": true }
     ],
     "triggers": [
-      { "id": "jev-log-watcher", "title": "Jev log watcher", "description": "Review bounded mock logs and open incidents when anomalies cluster." }
+      { "id": "jev-log-watcher", "title": "Jev log watcher", "description": "Judge the configured log stream (or the built-in mock stream) with Jev and open incidents when anomalies cluster." }
     ]
   }
 }

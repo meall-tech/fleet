@@ -105,7 +105,7 @@ test("public host preserves canonical incident agents, review cards and approval
     await pack.ops.ingest([logEntry]);
     await pack.ops.openIncident({ fingerprint: "test fingerprint", decision: "incident", logIds: [1] });
     const incident = pack.ops.incidentRecords()[0];
-    assert.equal(incident.conversationId, null, "new incidents wait for an explicit session");
+    assert.ok(incident.conversationId !== null, "the durable ownerless incident agent opens together with its record");
     const session = await store.create({ name: "incident session", cwd: t.work, model: faux });
     const row = await pack.host.sessions.resolve(session.id, ctx);
     const [agent, retry] = await Promise.all([
@@ -304,10 +304,12 @@ test("legacy service conversation IDs and absolute cwd survive the actual pack c
   try {
     legacy = await FleetWatcher.open(legacyHost, answer);
     await legacy.ingest([logEntry]);
+    const repo = join(host.legacyDataDir, "proactive-ops", "repo");
+    const legacyWorktrees = join(host.legacyDataDir, "proactive-ops", "worktrees");
+    mkdirSync(legacyWorktrees, { recursive: true });
+    execFileSync("git", ["worktree", "add", "-qb", "incident/inc-0001", join(legacyWorktrees, "inc-0001")], { cwd: repo });
     await legacy.openIncident({ fingerprint: "legacy incident", decision: "incident", logIds: [1] });
     const incident = legacy.incidentRecords()[0];
-    const repo = join(host.legacyDataDir, "proactive-ops", "repo");
-    execFileSync("git", ["worktree", "add", "-qb", incident.branch, incident.worktree], { cwd: repo });
     const oldHarness = await legacyHost.durable.open("proactive-ops-agent", { cwd: repo, extensions: [] }, ctx);
     const oldRoot = await oldHarness.root(ctx);
     const conversationId = await oldHarness.commit(async (tx) => {
