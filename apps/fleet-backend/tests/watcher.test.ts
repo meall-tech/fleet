@@ -548,3 +548,67 @@ test("the settings-declared tool allowlist removes shell access from incident ag
     await t.cleanup();
   }
 });
+
+test("the incident-agent beforeTool gate keeps file tools usable under the default allowlist", async () => {
+  const t = await tempStore();
+  const previous = { typesafe: process.env.TYPESAFE_API_KEY, openrouter: process.env.OPENROUTER_API_KEY };
+  const store = await t.open();
+  let pack: OpenOps | undefined;
+  try {
+    delete process.env.TYPESAFE_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+    pack = await openOps(store);
+    const { createIncidentExtension, createDeployTask } = await import("../../../packs/watcher/backend/watcher-harness.js");
+    const extension = createIncidentExtension(pack.ops, createDeployTask(pack.ops));
+    const beforeTool = (extension.incidentAgent.hooks?.[0] as { handlers: { beforeTool?: (call: { name: string; arguments?: Record<string, unknown> }) => { block: string } | undefined } }).handlers.beforeTool;
+    assert.equal(typeof beforeTool, "function", "the incident agent attaches a per-call beforeTool gate");
+    // Default settings: the implicitly attached CodingTools file tools must pass the gate live.
+    for (const name of ["read", "write", "edit"] as const)
+      assert.equal(beforeTool!({ name, arguments: {} }), undefined, `${name} is not blocked by the default allowlist`);
+    assert.equal(beforeTool!({ name: "bash", arguments: { command: "npm test" } }), undefined);
+    // Anything outside the allowlist stays hard-blocked.
+    const blocked = beforeTool!({ name: "browser", arguments: {} });
+    assert.match(blocked?.block ?? "", /not enabled for incident agents/);
+    // Narrowing the allowlist blocks the file tools too: the gate reads live settings per call.
+    pack.ops.applySettings({ toolAllowlist: ["bash", "deploy"] });
+    const narrowed = beforeTool!({ name: "edit", arguments: {} });
+    assert.match(narrowed?.block ?? "", /not enabled for incident agents/);
+  } finally {
+    await pack?.close();
+    await store.close();
+    if (previous.typesafe === undefined) delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY = previous.typesafe;
+    if (previous.openrouter === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previous.openrouter;
+    await t.cleanup();
+  }
+});
+
+test("repeated identical stream lines each count toward the configured incident threshold", async () => {
+  const t = await tempStore();
+  const previous = { typesafe: process.env.TYPESAFE_API_KEY };
+  const store = await t.open();
+  process.env.TYPESAFE_API_KEY = "test-only-jevauth";
+  let pack: OpenOps | undefined;
+  try {
+    pack = await openOps(store, incidentAnswer);
+    const line = JSON.stringify({ service: "repeat-api", severity: "ERROR", message: "boom", httpRequest: { requestMethod: "POST", requestUrl: "/x", status: 500 }, errorType: "DbError" });
+    const command = `for i in 1 2 3 4 5; do echo '${line}'; done; sleep 600`;
+    pack.ops.applySettings({ streamCommand: command });
+    pack.ops.decidePendingStreamCommand(true);
+    await pack.ops.activate(true);
+    await until(async () => pack!.ops.queryLogs({ service: "repeat-api", limit: 10 }).length >= 5, 10000, "every occurrence of the same line is stored");
+    const rows = pack.ops.queryLogs({ service: "repeat-api", limit: 10 });
+    assert.equal(rows.length, 5, "identical lines do not collapse into one judged row");
+    await until(async () => pack!.ops.incidentRecords().length >= 1, 10000, "the threshold crosses on repeated identical lines and opens one incident");
+    const incident = pack.ops.incidentRecords()[0];
+    assert.equal(incident.trigger, "incident");
+    assert.match(incident.fingerprint, /repeat-api · POST \/x · DbError/);
+  } finally {
+    await pack?.close();
+    await store.close();
+    if (previous.typesafe === undefined) delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY = previous.typesafe;
+    await t.cleanup();
+  }
+});

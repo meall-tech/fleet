@@ -71,6 +71,7 @@ export class FleetWatcher extends EventEmitter {
   private streamRestartTimer?: NodeJS.Timeout;
   private streamRestartAttempts = 0;
   private streamLines = 0;
+  private streamEpoch = 0;
   private running = false;
   private cursor = 0;
   private activeJudgments = 0;
@@ -297,6 +298,8 @@ export class FleetWatcher extends EventEmitter {
     }
     this.streamChild = child;
     this.streamLines = 0;
+    // Per-stream epoch so identical lines never collide: occurrence identity, not content hash.
+    this.streamEpoch = Date.now();
     child.stdout?.setEncoding("utf8");
     let buffer = "";
     child.stdout?.on("data", (chunk: string) => {
@@ -337,7 +340,8 @@ export class FleetWatcher extends EventEmitter {
     this.streamRestartAttempts = 0;
     const parsed = parseStreamLine(line, new Date());
     const entry: LogEntry = {
-      insertId: parsed.insertId,
+      // Every occurrence of the same line is its own judged row; thresholds count occurrences.
+      insertId: `stream-${this.streamEpoch}-${this.streamLines}-${parsed.insertId}`,
       timestamp: parsed.timestamp,
       severity: parsed.severity,
       resource: { type: "stream", labels: { service_name: parsed.service, revision_name: "stream" } },

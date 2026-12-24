@@ -472,7 +472,7 @@ export function createDeployTask(ops: FleetWatcher) {
   });
 }
 
-function createIncidentExtension(
+export function createIncidentExtension(
   ops: FleetWatcher,
   deployTask: DeployTask,
   resolveIncident: (conversationId: number) => OpsIncident = (conversationId) => ops.incidentByConversation(conversationId),

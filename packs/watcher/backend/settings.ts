@@ -23,8 +23,12 @@ export type WatcherSettings = {
   toolAllowlist: string[];
 };
 
-/** Tool ids the incident-agent allowlist may grant. "bash" gates shell access (CodingTools). */
-export const ALLOWABLE_TOOLS = ["query_logs", "log_summary", "list_incidents", "update_incident", "submit_fix", "deploy", "configure_watcher", "bash"] as const;
+/**
+ * Tool ids the incident-agent allowlist may grant. "bash" gates shell access (CodingTools).
+ * read/write/edit are the file tools implicitly attached by CodingTools; they are gated explicitly
+ * so an incident agent can still read and edit the code it must fix while shell access stays separate.
+ */
+export const ALLOWABLE_TOOLS = ["query_logs", "log_summary", "list_incidents", "update_incident", "submit_fix", "deploy", "configure_watcher", "bash", "read", "write", "edit"] as const;
 export type AllowableTool = (typeof ALLOWABLE_TOOLS)[number];
 
 export const DEFAULT_SETTINGS: WatcherSettings = {

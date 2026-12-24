@@ -3,8 +3,8 @@
 // package.json must pin the whole family to exactly one agreed version, and
 // every affected package-lock.json must resolve all family entries to it.
 //
-// Deliberate exclusions are listed in EXPECTED_PINS: they are standalone apps
-// intentionally left on an older version and bumped separately.
+// EXPECTED_PINS remains a hook for deliberate standalone exclusions; no tracked
+// package currently deviates from the family version.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

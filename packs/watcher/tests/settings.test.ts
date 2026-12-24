@@ -92,6 +92,11 @@ test("tool allowlist is a hard per-call gate", () => {
   assert.equal(toolAllowed(["bash", "deploy"], "bash"), true);
   assert.equal(toolAllowed(["deploy"], "bash"), false);
   assert.equal(toolAllowed(DEFAULT_SETTINGS.toolAllowlist, "query_logs"), true);
+  // The CodingTools file tools are implicitly attached to incident agents; the default allowlist gates them in.
+  for (const tool of ["read", "write", "edit"] as const)
+    assert.equal(toolAllowed(DEFAULT_SETTINGS.toolAllowlist, tool), true, `${tool} stays usable by default`);
+  assert.equal(toolAllowed(["bash", "deploy"], "read"), false, "an explicitly narrowed allowlist still blocks file tools");
+  for (const tool of ["read", "write", "edit"] as const) assert.ok((ALLOWABLE_TOOLS as readonly string[]).includes(tool));
 });
 
 test("line fingerprints are stable and short", () => {
