@@ -60,6 +60,19 @@ jobs:
       - name: Kanban pack tests
         run: npm --prefix packs/kanban test
 
+  watcher:
+    name: Fleet Watcher pack tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+      - run: |
+          npm --prefix packs/watcher ci --ignore-scripts
+          npm --prefix packs/watcher test
+
   backend:
     name: Backend check and tests
     runs-on: ubuntu-latest

@@ -54,7 +54,8 @@ const fail = (message: string): never => { throw Error(`Invalid watcher settings
 
 function boundedText(value: unknown, max: number): string {
   if (typeof value !== "string") return fail("expected text");
-  return value.length > max ? value.slice(0, max) : value;
+  if (value.length > max) return fail(`expected at most ${max} characters`);
+  return value;
 }
 
 export function normalizeStreamCommand(raw: unknown): string | null {

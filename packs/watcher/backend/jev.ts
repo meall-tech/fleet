@@ -8,7 +8,7 @@ export type JevAnswer =
   | { type: "choice"; choice: string; confidence: number; probabilities: Record<string, number> };
 export type JevCredentialProvider = "typesafe" | "openrouter";
 export type JevCredentialResolver = (provider: JevCredentialProvider) => Promise<string | undefined>;
-export type JevSelection = { provider?: "auto" | "typesafe" | "openrouter"; model?: string | null };
+export type JevSelection = { provider?: "auto" | "typesafe" | "openrouter"; model?: string | null; endpoints?: { typesafe: string; openrouter: string } };
 
 const RETRY = new Set([429, 502, 503, 529]);
 const TYPESAFE_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
@@ -24,10 +24,12 @@ export async function askJev(
   const provider = selection.provider ?? "auto";
   const typesafeKey = provider === "openrouter" ? undefined : process.env.TYPESAFE_API_KEY || (await resolveCredential?.("typesafe"));
   const openrouterKey = provider === "typesafe" ? undefined : process.env.OPENROUTER_API_KEY || (await resolveCredential?.("openrouter"));
+  const typesafeEndpoint = selection.endpoints?.typesafe ?? TYPESAFE_ENDPOINT;
+  const openrouterEndpoint = selection.endpoints?.openrouter ?? OPENROUTER_ENDPOINT;
   const [endpoint, key, defaultModel] = typesafeKey
-    ? [TYPESAFE_ENDPOINT, typesafeKey, "jev-latest"]
+    ? [typesafeEndpoint, typesafeKey, "jev-latest"]
     : openrouterKey
-      ? [OPENROUTER_ENDPOINT, openrouterKey, "~typesafe/jev-latest"]
+      ? [openrouterEndpoint, openrouterKey, "~typesafe/jev-latest"]
       : [];
   if (!endpoint) throw Error("Jev needs a TypeSafe/OpenRouter API key or provider credential");
   const model = selection.model ?? defaultModel;

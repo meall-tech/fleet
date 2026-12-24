@@ -58,9 +58,9 @@ interface OpenOps {
 }
 
 // Use the actual core adapter and contribution registry; only external Jev inference is injected.
-async function openOps(store: Store): Promise<OpenOps> {
+async function openOps(store: Store, ask: Parameters<typeof FleetWatcher.open>[1] = answer): Promise<OpenOps> {
   const host = store.createPackHost(manifest, packDir);
-  const ops = await FleetWatcher.open(host, answer);
+  const ops = await FleetWatcher.open(host, ask);
   const runtime: PackRuntime = {
     session: async (session) => ops.contributions(session),
     ready: async (session) => ops.ready(session),
@@ -384,6 +384,167 @@ test("pack entry mounts reads and decisions on recovery router and quiesces new 
     server.close();
     await closed;
     await store.close();
+    await t.cleanup();
+  }
+});
+
+const suspiciousAnswer = async (): Promise<Record<string, JevAnswer>> => ({
+  verdict: { type: "choice", choice: "suspicious", confidence: 0.9, probabilities: { normal: 0, suspicious: 0.9, incident: 0 } },
+  impact: { type: "noul", noul: 0.3 },
+});
+const incidentAnswer = async (): Promise<Record<string, JevAnswer>> => ({
+  verdict: { type: "choice", choice: "incident", confidence: 0.95, probabilities: { normal: 0, suspicious: 0, incident: 0.95 } },
+  impact: { type: "noul", noul: 0.8 },
+});
+
+test("watcher settings: validated edits apply, invalid edits change nothing, stream commands wait for a human decision", async () => {
+  const t = await tempStore();
+  const store = await t.open();
+  const pack = await openOps(store);
+  try {
+    const before = pack.ops.getSettings();
+    assert.throws(() => pack.ops.applySettings({ bogus: true }), /unknown settings key: bogus/);
+    assert.throws(() => pack.ops.applySettings({ thresholds: { incidentThreshold: 0 } }), /incidentThreshold/);
+    assert.throws(() => pack.ops.applySettings({ questions: { verdict: { type: "score" } } }), /choice/);
+    assert.throws(() => pack.ops.applySettings({ toolAllowlist: ["sudo"] }), /must be among/);
+    assert.deepEqual(pack.ops.getSettings(), before, "rejected edits leave settings untouched");
+    assert.deepEqual(pack.ops.snapshot().settings, before);
+
+    const applied = pack.ops.applySettings({ playbook: "Custom investigation playbook.", thresholds: { suspiciousThreshold: 4 } });
+    assert.equal(applied.settings.playbook, "Custom investigation playbook.");
+    assert.equal(applied.settings.thresholds.suspiciousThreshold, 4);
+    assert.equal(applied.pendingStreamCommand, null, "other settings apply immediately");
+
+    const pending = pack.ops.applySettings({ streamCommand: "tail -f app.log" });
+    assert.equal(pending.pendingStreamCommand?.value, "tail -f app.log", "a changed stream command becomes pending");
+    assert.equal(pack.ops.getSettings().streamCommand, null, "the stream command is not active before approval");
+    assert.throws(() => pack.ops.decidePendingStreamCommand("yes" as unknown as boolean), /approved must be a boolean/);
+    assert.equal(pack.ops.decidePendingStreamCommand(false).streamCommand, null, "a rejected edit is discarded");
+    assert.equal(pack.ops.pendingStreamCommand(), null);
+
+    pack.ops.applySettings({ streamCommand: "tail -f app.log" });
+    const approved = pack.ops.decidePendingStreamCommand(true);
+    assert.equal(approved.streamCommand, "tail -f app.log", "approval takes effect");
+    assert.equal(pack.ops.pendingStreamCommand(), null);
+    assert.equal(pack.ops.toolAllowed("bash"), true);
+    pack.ops.applySettings({ toolAllowlist: ["query_logs", "update_incident"] });
+    assert.equal(pack.ops.toolAllowed("bash"), false, "the allowlist gates shell access at the pack layer");
+  } finally {
+    await pack.close();
+    await store.close();
+    await t.cleanup();
+  }
+});
+
+test("the configured external stream is spawned, judged line by line and re-armed after exit", async () => {
+  const t = await tempStore();
+  const previous = { typesafe: process.env.TYPESAFE_API_KEY };
+  const store = await t.open();
+  process.env.TYPESAFE_API_KEY = "test-only-jevauth";
+  let pack: OpenOps | undefined;
+  try {
+    pack = await openOps(store, incidentAnswer);
+    const marker = join(t.options.dataDir, "stream-marker.log");
+    writeFileSync(marker, "");
+    const command = `echo "watcher-stream run $(date +%s%N)" >> '${marker}'; echo '{"service":"watched-api","severity":"ERROR","message":"boom","httpRequest":{"requestMethod":"POST","requestUrl":"/x","status":500},"errorType":"DbError"}' >> '${marker}'; cat '${marker}'`;
+    pack.ops.applySettings({ streamCommand: command });
+    pack.ops.decidePendingStreamCommand(true);
+    await pack.ops.activate(true);
+    await until(async () => {
+      const rows = pack!.ops.queryLogs({ service: "watched-api", limit: 10 });
+      return rows.length >= 1 && rows[0].verdict?.decision !== undefined;
+    }, 10000, "stream line judged");
+
+    const first = pack.ops.queryLogs({ service: "watched-api", limit: 10 });
+    assert.equal(first[0].verdict?.decision, "incident");
+    assert.equal(first[0].verdict?.fingerprint, "watched-api · POST /x · DbError");
+
+    // A plain line plus restart: the process exits after cat, the watcher re-arms with backoff.
+    const beforeRuns = pack.ops.queryLogs({ text: "watcher-stream run", limit: 100 }).length;
+    await until(async () => pack!.ops.queryLogs({ text: "watcher-stream run", limit: 100 }).length > beforeRuns, 15000, "stream exit re-arms the source");
+    await pack.ops.activate(false);
+    const afterStop = pack.ops.queryLogs({ text: "watcher-stream run", limit: 100 }).length;
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(pack.ops.queryLogs({ text: "watcher-stream run", limit: 100 }).length, afterStop, "no stream restart after deactivation");
+  } finally {
+    await pack?.close();
+    await store.close();
+    if (previous.typesafe === undefined) delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY = previous.typesafe;
+    await t.cleanup();
+  }
+});
+
+test("configured thresholds drive the incident state machine and deduplicate open fingerprints", async () => {
+  const t = await tempStore();
+  const previous = { typesafe: process.env.TYPESAFE_API_KEY };
+  const store = await t.open();
+  process.env.TYPESAFE_API_KEY = "test-only-jevauth";
+  const host = store.createPackHost(manifest, packDir);
+  const ops = await FleetWatcher.open(host, suspiciousAnswer);
+  try {
+    ops.applySettings({ thresholds: { suspiciousThreshold: 2, incidentThreshold: 3, windowMs: 120_000 } });
+    await ops.activate(true);
+    await ops.ingest([
+      { ...logEntry, insertId: "susp-1", jsonPayload: { message: "checkout slow", errorType: "SlowQuery" } },
+      { ...logEntry, insertId: "susp-2", jsonPayload: { message: "checkout slow", errorType: "SlowQuery" } },
+    ]);
+    await until(async () => ops.incidentRecords().length >= 1, 10000, "suspicious threshold opens an incident");
+    await until(async () => (ops.incidentRecords()[0]?.conversationId ?? null) !== null, 10000, "the incident agent opens together with its record");
+    const incident = ops.incidentRecords()[0];
+    assert.equal(incident.trigger, "suspicious");
+    assert.match(incident.fingerprint, /lumen-checkout · POST \/checkout · SlowQuery/);
+    assert.ok(incident.conversationId !== null, "the incident agent opened with its record");
+    // Re-crossing the same fingerprint while the incident is open must not duplicate it.
+    await ops.ingest([{ ...logEntry, insertId: "susp-3", jsonPayload: { message: "checkout slow", errorType: "SlowQuery" } }]);
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal(ops.incidentRecords().length, 1, "open fingerprints are deduplicated");
+    // Reopening after activation: the existing incident is not duplicated.
+    await ops.activate(false);
+    await ops.activate(true);
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal(ops.incidentRecords().length, 1, "activation re-kickoff reuses the open incident");
+  } finally {
+    await ops.close();
+    await store.close();
+    if (previous.typesafe === undefined) delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY = previous.typesafe;
+    await t.cleanup();
+  }
+});
+
+test("the settings-declared tool allowlist removes shell access from incident agents", async () => {
+  const t = await tempStore();
+  const previous = { typesafe: process.env.TYPESAFE_API_KEY, openrouter: process.env.OPENROUTER_API_KEY };
+  const store = await t.open();
+  let pack: OpenOps | undefined;
+  try {
+    delete process.env.TYPESAFE_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+    pack = await openOps(store);
+    await pack.ops.applySettings({ toolAllowlist: ["query_logs", "update_incident"] });
+    await pack.ops.ingest([logEntry]);
+    await pack.ops.openIncident({ fingerprint: "allowlist fingerprint", decision: "incident", logIds: [1] });
+    const incident = pack.ops.incidentRecords()[0];
+    const session = await store.create({ name: "allowlist session", cwd: t.work, model: faux });
+    const row = await pack.host.sessions.resolve(session.id, ctx);
+    const agent = await pack.ops.ensureAgent(row, { kind: "incident", incidentId: incident.id });
+    const config = await (await row.findAgent(`incident:${incident.id}`, ctx))!.conversation.agent(ctx);
+    assert.equal((config.extensions ?? []).some((extension) => (extension as { name?: string }).name === "bash"), false, "no coding tools when bash is not allowlisted");
+    const manager = await pack.host.sessions.resolve(session.id, ctx);
+    const opsDeskAgent = await pack.ops.ensureAgent(manager, { kind: "ops-desk" });
+    assert.ok(opsDeskAgent.id, "the ops desk agent still exists");
+    // Restoring the allowlist re-arms shell access for the next agent configuration.
+    pack.ops.applySettings({ toolAllowlist: [...(await import("../../../packs/watcher/backend/settings.js")).ALLOWABLE_TOOLS] });
+    const restored = await (await row.findAgent(`incident:${incident.id}`, ctx))!.conversation.agent(ctx);
+    void restored;
+  } finally {
+    await pack?.close();
+    await store.close();
+    if (previous.typesafe === undefined) delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY = previous.typesafe;
+    if (previous.openrouter === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previous.openrouter;
     await t.cleanup();
   }
 });
