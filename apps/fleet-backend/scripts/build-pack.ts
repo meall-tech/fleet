@@ -49,6 +49,16 @@ export async function buildPack(directory: string, output?: string) {
   if (manifest.runtime?.uiEntry) {
     if (!(await lstat(join(source, "ui"))).isDirectory() || !(await lstat(join(source, "ui/index.js"))).isFile()) throw Error("Declared ui/index.js must be a regular file in a real directory");
     add("ui/index.js", await readFile(join(source, "ui/index.js")));
+    // Browser modules may import sibling helpers (tokens, document helpers); ship the whole ui directory.
+    const addUiAsset = async (name: string): Promise<void> => {
+      if (name === "index.js") return;
+      const path = join(source, "ui", name);
+      const info = await lstat(path);
+      if (info.isDirectory()) { for (const child of (await readdir(path)).sort()) await addUiAsset(`${name}/${child}`); return; }
+      if (info.isFile()) add(`ui/${name}`, await readFile(path));
+      else throw Error(`ui/${name} is a link or special file and cannot be shipped`);
+    };
+    for (const name of (await readdir(join(source, "ui"))).sort()) await addUiAsset(name);
   }
   const assets = async (directory: string, prefix: string): Promise<void> => {
     for (const name of (await readdir(directory)).sort()) {

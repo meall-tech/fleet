@@ -4,6 +4,7 @@
 // github-overview / github-detail documents and starts pack jobs through the
 // standard authenticated jobs endpoint.
 import fleetTokens from "./fleet-tokens.js";
+import { OVERVIEW_KIND, DETAIL_KIND, createDocsStore, readDoc } from "./docs.js";
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 
@@ -31,12 +32,12 @@ const shortSha = (sha) => String(sha).slice(0, 7);
 
 class FleetGithubOverview extends HTMLElement {
   static observedAttributes = ["device-id", "session-id", "agent-id"];
-  #overview = null;
-  #detail = null;
-  #error = "";
+  #docs = createDocsStore();
   #tab = "issues";
   #openNumber = null;
   #commentBusy = false;
+  #commentNote = "";
+  #draftComment = "";
   #controller;
   #timer;
 
@@ -48,14 +49,18 @@ class FleetGithubOverview extends HTMLElement {
       if (action === "refresh") void this.#startJob("github-refresh", { repository: "" }, "refresh");
       if (action === "tab-issues") { this.#tab = "issues"; this.#render(); }
       if (action === "tab-pulls") { this.#tab = "pulls"; this.#render(); }
-      if (action === "back") { this.#openNumber = null; this.#render(); }
+      if (action === "back") { this.#openNumber = null; this.#commentNote = ""; this.#render(); }
       const row = event.target.closest("[data-open]");
       if (row && !action) {
         this.#openNumber = Number(row.dataset.open);
-        void this.#startJob("github-detail", { repository: this.#overview?.repository?.name ?? "", number: this.#openNumber }, `detail-${this.#openNumber}`);
+        this.#commentNote = "";
+        void this.#startJob("github-detail", { repository: this.#docs.overview?.repository?.name ?? "", number: this.#openNumber }, `detail-${this.#openNumber}`);
         this.#render();
       }
       if (action === "comment") void this.#postComment();
+    });
+    this.shadowRoot.addEventListener("input", (event) => {
+      if (event.target.matches?.("[name='comment']")) this.#draftComment = event.target.value;
     });
   }
 
@@ -77,30 +82,24 @@ class FleetGithubOverview extends HTMLElement {
     const [device, session, agent] = this.#ids();
     const controller = new AbortController();
     this.#controller = controller;
-    const read = async (kind, slot) => {
-      if (!device || !session || !agent) { this.#error = "Select an agent to view its GitHub panel."; return; }
-      try {
-        const response = await fetch(`/api/devices/${encodeURIComponent(device)}/v1/sessions/${encodeURIComponent(session)}/agents/${encodeURIComponent(agent)}/docs/${kind}`, {
-          credentials: "same-origin", signal: controller.signal,
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error?.message ?? `HTTP ${response.status}`);
-        if (result.kind !== kind || !Object.hasOwn(result, "value")) throw new Error(`Invalid ${kind} response`);
-        this[slot] = result.value;
-        if (kind === "fleet-project-github-issues.github-overview") this.#error = "";
-      } catch (error) {
-        if (!controller.signal.aborted) this.#error = `${kind.split(".").pop()} unavailable: ${error.message ?? error}`;
-      }
-    };
-    await read("fleet-project-github-issues.github-overview", "#overview");
-    await read("fleet-project-github-issues.github-detail", "#detail");
+    const docs = this.#docs;
+    if (!device || !session || !agent) {
+      docs.overview = null;
+      docs.detail = null;
+      docs.missingSelection();
+      this.#render();
+      return;
+    }
+    const base = `/api/devices/${encodeURIComponent(device)}/v1/sessions/${encodeURIComponent(session)}/agents/${encodeURIComponent(agent)}/docs/`;
+    await readDoc(docs, OVERVIEW_KIND, fetch, `${base}${OVERVIEW_KIND}`, { signal: controller.signal });
+    await readDoc(docs, DETAIL_KIND, fetch, `${base}${DETAIL_KIND}`, { signal: controller.signal });
     this.#render();
     if (this.isConnected && !controller.signal.aborted) this.#timer = setTimeout(() => void this.#poll(), 3000);
   }
 
   async #startJob(job, input, intent) {
     const [device, session, agent] = this.#ids();
-    if (!device || !session || !agent) { this.#error = "Select an agent first."; this.#render(); return; }
+    if (!device || !session || !agent) { this.#docs.error = "Select an agent first."; this.#render(); return; }
     const key = actionKey(intent);
     try {
       const response = await fetch(`/api/devices/${encodeURIComponent(device)}/v1/sessions/${encodeURIComponent(session)}/agents/${encodeURIComponent(agent)}/jobs`, {
@@ -110,36 +109,44 @@ class FleetGithubOverview extends HTMLElement {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error?.message ?? `HTTP ${response.status}`);
-      this.#error = "";
+      this.#docs.error = "";
+      return true;
     } catch (error) {
-      this.#error = `Could not start ${job}: ${error.message ?? error}`;
+      this.#docs.error = `Could not start ${job}: ${error.message ?? error}`;
+      return false;
+    } finally {
+      this.#render();
     }
-    this.#render();
   }
 
   async #postComment() {
     if (this.#commentBusy) return;
-    const composer = this.shadowRoot.querySelector('[name="comment"]');
-    const body = composer?.value?.trim();
-    const repository = this.#overview?.repository?.name;
+    const body = this.#draftComment.trim();
+    const repository = this.#docs.overview?.repository?.name;
     const number = this.#openNumber;
-    if (!body) { this.#error = "Write a comment first."; this.#render(); return; }
-    if (!repository || !number) { this.#error = "Open an issue or pull request first."; this.#render(); return; }
+    if (!body) { this.#docs.error = "Write a comment first."; this.#render(); return; }
+    if (!repository || !number) { this.#docs.error = "Open an issue or pull request first."; this.#render(); return; }
     this.#commentBusy = true;
+    this.#commentNote = "";
     // A fresh key per click intent: a retry of the same intent may reuse it via
     // the request replay cache, but a new click gets a new key.
-    await this.#startJob("github-comment", { repository, number, body, idempotencyKey: actionKey("comment") }, `comment-${number}`);
-    if (composer) composer.value = "";
+    const started = await this.#startJob("github-comment", { repository, number, body, idempotencyKey: actionKey("comment") }, `comment-${number}`);
+    // The composer text is kept (not cleared) until the core confirms: if the
+    // job start fails the draft survives, and after acceptance the marker-
+    // deduplicated comment job can replay the same key safely.
+    if (started) this.#commentNote = "Comment job started; it will appear in the detail view once the core confirms the post.";
     this.#commentBusy = false;
     this.#render();
   }
 
   #render() {
-    const o = this.#overview;
-    const detail = this.#detail;
+    const o = this.#docs.overview;
+    const detail = this.#docs.detail;
+    const error = this.#docs.error;
+    const detailError = this.#docs.detailError;
     const ready = Boolean(o?.ready);
     const repoUrl = o?.repository?.url;
-    const selected = this.#openNumber != null && Array.isArray(o?.issues ?? o?.pulls)
+    const selected = this.#openNumber != null && Array.isArray(o?.issues) && Array.isArray(o?.pulls)
       ? [...(o?.issues ?? []), ...(o?.pulls ?? [])].find((row) => row.number === this.#openNumber) : null;
 
     const glance = ready ? `
@@ -179,10 +186,12 @@ class FleetGithubOverview extends HTMLElement {
           <ul class="comments">${(detail.comments ?? []).map((c) => `<li><strong>${escapeHtml(c.author)}</strong> <span class="hint">${escapeHtml(c.createdAt)}</span><pre>${escapeHtml(c.body)}</pre></li>`).join("") || "<li class=\"hint\">No comments.</li>"}</ul>
           ${detail.commentable ? `
             <label class="hint" for="gh-comment">Comment as ${escapeHtml(detail.kind === "pull" ? "pull request comment" : "issue comment")}</label>
-            <textarea name="comment" id="gh-comment" rows="3" placeholder="Write a comment…"></textarea>
+            <textarea name="comment" id="gh-comment" rows="3" placeholder="Write a comment…">${escapeHtml(this.#draftComment)}</textarea>
             <button type="button" data-action="comment" class="fleet-primary" ${this.#commentBusy ? "disabled" : ""}>Post comment</button>`
           : `<p class="hint">This item is not open; commenting is disabled.</p>`}`
         : `<p class="hint" role="status">${this.#commentBusy ? "Loading details…" : "Loading details… (the detail job runs on the core)"}</p>`}
+        ${detailError ? `<p class="error" role="alert">${escapeHtml(detailError)}</p>` : ""}
+        ${this.#commentNote ? `<p class="hint" role="status">${escapeHtml(this.#commentNote)}</p>` : ""}
       </div>` : "";
 
     this.shadowRoot.innerHTML = `<style>
@@ -219,7 +228,7 @@ ${fleetTokens}
         <h2>${ready ? link(repoUrl, o.repository.name) : "GitHub"}</h2>
         <button type="button" data-action="refresh">Refresh</button>
       </div>
-      ${this.#error ? `<p class="error" role="alert">${escapeHtml(this.#error)}</p>` : ""}
+      ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
       ${ready ? `<p class="hint">${escapeHtml(o.repository.description || "(no description)")}</p>` : `<p class="hint" role="status">No overview yet. Select an agent, then press Refresh to collect repository state with gh on the core.</p>`}
       ${glance}
       ${commits}
