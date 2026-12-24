@@ -16,12 +16,8 @@ const FAMILY_VERSION = '1.9.1';
 const FAMILY_PACKAGES = ['chord', 'pi-ai', 'pi-durable', 'pi-schema', 'pi-tui'];
 const FAMILY_SCOPE = '@earendil-works';
 
-// Standalone apps excluded from the family bump on purpose (operator decision
-// for issue #142): the proactive-dpi demo stays at 1.6.0 and is bumped
-// separately. Key: path to the package.json, value: its expected family pin.
-const EXPECTED_PINS = {
-  'apps/proactive-dpi-demo/apps/proactive-dpi-be/package.json': '1.6.0',
-};
+// Every tracked @earendil-works family pin must match FAMILY_VERSION.
+const EXPECTED_PINS = {};
 
 function trackedPackageJsonPaths() {
   const out = execFileSync('git', ['ls-files', '--', 'package.json', 'apps/*/package.json', 'apps/*/*/package.json', 'packs/*/package.json'], { encoding: 'utf8' });

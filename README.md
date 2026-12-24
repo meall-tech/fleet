@@ -299,7 +299,6 @@ apps/fleet-backend/   Fleet core API and durable harness
 apps/fleet-sdk/       shared client, network registry, and device tooling
 apps/fleet-tui/       terminal client
 apps/fleet-web/       Web UI hub and client
-apps/proactive-dpi-demo/  standalone reference demo (excluded from installs)
 packs/                shipped extension packs
 docs/                 Fleet manual (built with Zensical)
 scripts/              repository checks and tooling

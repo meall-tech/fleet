@@ -20,7 +20,7 @@ The launcher is POSIX shell. Full local installation supports Linux (systemd) an
 | `apps/fleet-web/apps/fleet-web-hub/` | Express hub, monitoring, proxy, stream multiplexing |
 | `apps/fleet-web/apps/fleet-web-fe/` | Vue/Vite frontend and pack UI runtime |
 | `apps/fleet-tui/` | Terminal client and smoke harness |
-| `apps/proactive-dpi-demo/`, `packs/` | Demo workspace and pack sources |
+| `packs/` | Shipped pack sources |
 | `vendor/tuxee/` | Vendored desktop source, licenses, notices |
 
 ## Install dependencies and run checks

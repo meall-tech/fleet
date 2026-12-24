@@ -17,7 +17,6 @@ async function sourceTree(root: string) {
     await writeFile(join(root, path), "{}");
   }
   await mkdir(join(root, "apps/fleet-sdk/src"), { recursive: true });
-  await mkdir(join(root, "apps/proactive-dpi-demo/mock-repo-template"), { recursive: true });
 }
 
 test("checkout discovery uses launch/config ancestors and an explicit root without guessing siblings", async () => {
@@ -59,10 +58,6 @@ test("source preflight checks service templates and rejects files in place of so
     await mkdir(join(root, "apps/fleet-backend/deploy"));
     await writeFile(join(root, "apps/fleet-backend/deploy/fleet-backend-user.service"), "unit");
     assert.doesNotThrow(() => requireSourceDeployInputs(root, "systemd"));
-    const template = join(root, "apps/proactive-dpi-demo/mock-repo-template");
-    await rm(template, { recursive: true });
-    await writeFile(template, "not a directory");
-    assert.throws(() => requireSourceDeployInputs(root, "systemd"), /mock-repo-template/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
