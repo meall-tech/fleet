@@ -71,6 +71,8 @@ jobs:
           node-version: 26.13.1
       - run: |
           npm --prefix packs/watcher ci --ignore-scripts
+          # The watcher backend entry imports fleet-sdk sources; their dependencies must exist.
+          npm --prefix apps/fleet-sdk ci --ignore-scripts
           npm --prefix packs/watcher test
 
   backend:
