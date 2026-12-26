@@ -13,7 +13,6 @@ const sourceInputs: readonly Input[] = [
   ["apps/fleet-sdk/package.json", "file"],
   ["apps/fleet-sdk/package-lock.json", "file"],
   ["apps/fleet-sdk/src", "directory"],
-  ["apps/proactive-dpi-demo/mock-repo-template", "directory"],
 ];
 
 export function missingCheckoutInputs(root: string, inputs: readonly Input[]): string[] {

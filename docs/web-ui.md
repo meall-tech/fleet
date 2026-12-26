@@ -88,7 +88,7 @@ In **Extend**, optional extensions are nested under their owning pack. Installed
 
 Fleet discovers panel metadata and dynamically imports the pack's browser entry. Generic **Web Components** supply both panel tabs and custom transcript cards; no Web UI rebuild is needed. ZIP agent packs are not supported.
 
-**Proactive Ops uses this generic mechanism.** Its dashboard and incident review card come from the optional `fleet-proactive-ops` archive. There is no Fleet-owned special Proactive tab renderer. See [the walkthrough](proactive-ops-example.md).
+**Fleet Watcher uses this generic mechanism.** Its dashboard and incident review card come from the optional `fleet-watcher` archive. There is no Fleet-owned special Proactive tab renderer. See [the walkthrough](watcher-example.md).
 
 Pack activation runs trusted code. Deactivation stops new work while a draining pack retains recovery decisions and the assets needed to display them. Inactive packs stop serving their UI. Already imported JavaScript cannot be unloaded; refresh after replacing a package version. See [pack trust boundaries](packs.md#security-trust-and-limitations).
 

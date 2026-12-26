@@ -16,7 +16,7 @@ const app = resolve(import.meta.dirname, "..");
 const backendDir = resolve(app, "../fleet-backend");
 // The hub serves dist, not Vue sources. Direct invocation must also prepare the
 // current checkout: tracked dist may belong to a different revision.
-for (const [cwd, args] of [[app, ["run", "build"]], [backendDir, ["run", "pack:proactive"]]]) {
+for (const [cwd, args] of [[app, ["run", "build"]], [backendDir, ["run", "pack:watcher"]]]) {
   const prepared = spawnSync("npm", args, { cwd, stdio: "inherit" });
   if (prepared.error) throw prepared.error;
   if (prepared.status !== 0) throw new Error(`Browser fixture preparation failed: ${cwd} (${prepared.status})`);
@@ -89,8 +89,8 @@ await backend("box-a", portA, tokenA);
 let b = await backend("box-b", portB, tokenB);
 // Packs are independent archives, not implicitly installed core features.
 for (const [path, body, contentType] of [
-  ["packs/install", readFileSync(resolve(app, "../../dist/fleet-proactive-ops.zip")), "application/zip"],
-  ["packs/fleet-proactive-ops/activate", "{}", "application/json"],
+  ["packs/install", readFileSync(resolve(app, "../../dist/fleet-watcher.zip")), "application/zip"],
+  ["packs/fleet-watcher/activate", "{}", "application/json"],
 ]) {
   const response = await fetch(`http://127.0.0.1:${portB}/v1/${path}`, {
     method: "POST", headers: { authorization: `Bearer ${tokenB}`, "content-type": contentType }, body,
@@ -502,7 +502,7 @@ try {
   await tab("Extend");
   await expect(page.getByRole("region", { name: "Always-on Fleet core" }).getByRole("switch")).toHaveCount(0);
   await expect(page.locator('.ext-card[data-pack="fleet-workspace"]')).toHaveCount(0);
-  const proactivePack = page.locator('.ext-card[data-pack="fleet-proactive-ops"]');
+  const proactivePack = page.locator('.ext-card[data-pack="fleet-watcher"]');
   await expect(proactivePack.getByText("Device-wide", { exact: true })).toBeVisible();
   await expect(proactivePack.getByRole("switch", { name: /device-wide/ })).toHaveCount(1);
   pass("core capabilities stay always on; optional core pack exposes device-wide activation");

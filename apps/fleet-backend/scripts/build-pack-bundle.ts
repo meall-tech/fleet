@@ -14,7 +14,7 @@ const repoRoot = resolve(backendDir, "../..");
 /** Per-pack build recipes beyond the generic `fleet pack build` pipeline. */
 const recipes: Record<string, (out: string) => void> = {
   "fleet-browser": (out) => execFileSync("npm", ["run", "pack:browser", "--silent", "--", "--out", out], { cwd: backendDir, stdio: "inherit" }),
-  "fleet-proactive-ops": (out) => execFileSync("npm", ["run", "pack:proactive", "--silent", "--", "--out", out], { cwd: backendDir, stdio: "inherit" }),
+  "fleet-watcher": (out) => execFileSync("npm", ["run", "pack:watcher", "--silent", "--", "--out", out], { cwd: backendDir, stdio: "inherit" }),
 };
 
 const { manifest } = await loadBundle(repoRoot);

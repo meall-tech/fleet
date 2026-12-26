@@ -289,7 +289,7 @@ test('#70.6: mobile.css has no wholesale font downscaling and targets ~75% sizes
 /* --------------------------------------------------- 7. pack UI tokens */
 test('#70.7: pack UIs bundle the shared fleet tokens (shadow-DOM strategy)', () => {
  const canonical = readFileSync(new URL('../../../packs/fleet-tokens.css', import.meta.url), 'utf8');
- for (const pack of ['browser', 'proactive-ops']) {
+ for (const pack of ['browser', 'watcher']) {
   const tokens = readFileSync(new URL(`../../../packs/${pack}/ui/fleet-tokens.js`, import.meta.url), 'utf8');
   const ui = readFileSync(new URL(`../../../packs/${pack}/ui/index.js`, import.meta.url), 'utf8');
   assert.match(tokens, /fleet-tokens\.css/, `canonical source noted in ${pack}`);

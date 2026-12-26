@@ -7,6 +7,26 @@ All notable changes to MeAll Fleet are documented here. The format follows
 
 ### Added
 
+- `fleet-watcher` pack v2.0.0 (evolved from `fleet-proactive-ops`): the Jev log
+  watcher now reviews any configured external line stream (`streamCommand`
+  setting, spawned and judged line by line with bounded restart backoff) instead
+  of only its built-in mock stream. Jev questions, provider/model selection,
+  thresholds (`incidentThreshold`, `suspiciousThreshold`, `windowMs`,
+  `backlogMs`, `jevConcurrency`), the incident playbook and a hard incident-agent
+  tool allowlist are agent-editable pack settings, validated before they apply.
+  A changed stream command is stored as a pending edit that only a human
+  decision (`POST /v1/watcher/settings/pending/decision`) can take effect and
+  re-arm the stream. Threshold crossings open a durable ownerless incident agent
+  together with the incident record, deduplicated by fingerprint.
+
+### Removed
+
+- The standalone `apps/proactive-dpi-demo` demo and every reference to it
+  (family-pin whitelist, deployment-source inputs, provisioning paths,
+  Dockerfiles, README/docs tables).
+
+### Added
+
 - Core pack bundle (#154): `packs/bundle.json` defines the five core packs
   (`fleet-agent-safety`, `fleet-project-github-issues`, `fleet-kanban`,
   `fleet-browser`, `fleet-proactive-ops`). `./fleet setup packs` builds every

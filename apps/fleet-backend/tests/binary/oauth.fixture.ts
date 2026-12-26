@@ -193,7 +193,7 @@ try {
     // An operator-supplied bundle does not redefine which packs Fleet ships.
     process.env.FLEET_PACK_BUNDLE_DIR = join(root, "missing-custom-bundle");
     assert.deepEqual([...(await bundledPackIds())].sort(), [
-      "fleet-agent-safety", "fleet-browser", "fleet-kanban", "fleet-proactive-ops", "fleet-project-github-issues",
+      "fleet-agent-safety", "fleet-browser", "fleet-kanban", "fleet-project-github-issues", "fleet-watcher",
     ]);
     await store.packs.install(packArchive("fleet-kanban"));
     await store.packs.install(packArchive("operator-pack"));

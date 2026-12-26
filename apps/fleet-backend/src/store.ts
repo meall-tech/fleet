@@ -1725,9 +1725,9 @@ export class Store {
         await harness.commit(async (tx) => {
           const doc = await tx.doc(ManagedAgents);
           for (const { role, agentId } of legacy) {
-            const key = JSON.stringify(["fleet-proactive-ops", role]);
+            const key = JSON.stringify(["fleet-watcher", role]);
             if (!doc.items[key]) doc.items[key] = {
-              packId: "fleet-proactive-ops", key: role, agentId,
+              packId: "fleet-watcher", key: role, agentId,
               policy: { derivedAgent: "detach", lockCwd: role.startsWith("incident:"), requiredExtensions: [role === "ops-desk" ? "proactive-ops-desk" : "proactive-incident-agent"] },
             };
           }

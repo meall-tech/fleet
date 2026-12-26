@@ -5,9 +5,6 @@
 !apps/fleet-backend/**
 !apps/fleet-sdk/
 !apps/fleet-sdk/**
-!apps/proactive-dpi-demo/
-!apps/proactive-dpi-demo/mock-repo-template/
-!apps/proactive-dpi-demo/mock-repo-template/**
 !vendor/
 !vendor/tuxee/
 !vendor/tuxee/**

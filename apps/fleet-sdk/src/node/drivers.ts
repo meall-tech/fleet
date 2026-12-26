@@ -102,10 +102,10 @@ echo "node: $(nvm which ${device.node})"`,
 async function deploy(device: NetDevice, ctx: DriverContext) {
   requireSourceDeployInputs(ctx.config.root, device.service);
   const code = device.codeDir.replace(/^~\//, "");
-  ctx.log(`deploy ${device.id}: sync apps/fleet-backend + apps/fleet-sdk + proactive mock workspace → ${device.codeDir}/apps`);
+  ctx.log(`deploy ${device.id}: sync apps/fleet-backend + apps/fleet-sdk → ${device.codeDir}/apps`);
   await exec(
     device,
-    `mkdir -p "${shPath(device.codeDir)}/apps" "${shPath(device.codeDir)}/apps/proactive-dpi-demo" "${shPath(device.codeDir)}/e2e" "${shPath(device.homeDir)}" && chmod 700 "${shPath(device.homeDir)}"`,
+    `mkdir -p "${shPath(device.codeDir)}/apps" "${shPath(device.codeDir)}/e2e" "${shPath(device.homeDir)}" && chmod 700 "${shPath(device.homeDir)}"`,
   );
   await rsync(device, ["apps/fleet-backend", "apps/fleet-sdk"], `${code}/apps/`, ctx.config.root);
   // Core pack bundle: sources plus prebuilt inactive-install archives (#154).
@@ -113,7 +113,6 @@ async function deploy(device: NetDevice, ctx: DriverContext) {
     await rsync(device, ["packs"], `${code}/packs/`, ctx.config.root);
     if (existsSync(join(ctx.config.root, "dist"))) await rsync(device, ["dist"], `${code}/dist/`, ctx.config.root);
   }
-  await rsync(device, ["apps/proactive-dpi-demo/mock-repo-template"], `${code}/apps/proactive-dpi-demo/`, ctx.config.root);
   const hasUi = await exec(device, `if [ -f "${shPath(device.codeDir)}/apps/fleet-web/package.json" ]; then echo yes; fi`);
   if (hasUi.stdout.trim() === "yes") {
     requireDockerBuildInputs(ctx.config.root);
@@ -297,7 +296,7 @@ systemctl --user daemon-reload 2>/dev/null || true`);
     }
   } else throw Error(`${device.id} has no installed Fleet service to uninstall`);
   if (device.kind !== "local")
-    await exec(device, `rm -rf "${shPath(device.codeDir)}/apps/fleet-backend" "${shPath(device.codeDir)}/apps/fleet-sdk" "${shPath(device.codeDir)}/apps/proactive-dpi-demo/mock-repo-template" "${shPath(device.codeDir)}/apps/mock-repo-template"`);
+    await exec(device, `rm -rf "${shPath(device.codeDir)}/apps/fleet-backend" "${shPath(device.codeDir)}/apps/fleet-sdk" "${shPath(device.codeDir)}/apps/mock-repo-template"`);
   if (ctx.args.includes("--purge")) await exec(device, `rm -rf "${shPath(device.homeDir)}"`);
   ctx.log(`uninstall ${device.id}: service and Fleet code removed${ctx.args.includes("--purge") ? "; core data erased" : "; core data retained"}`);
 }
