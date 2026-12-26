@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "fleet-project-github-issues",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "title": "Fleet project GitHub issues",
-  "description": "Check for overlap, investigate the workspace, and file a GitHub issue.",
+  "description": "Check for overlap, investigate the workspace, file a GitHub issue, implement it, and inspect/comment on the repository from the Fleet inspector.",
   "activation": "core",
   "compatibility": {
     "sdk": 1,
@@ -61,10 +61,19 @@
     {
       "kind": "filesystem",
       "description": "Creates a persistent shared lock inode under /tmp/fleet-github-issues-resource-lock; never unlinks it."
+    },
+    {
+      "kind": "network",
+      "description": "Reads repository metadata, issues, pull requests, commits and comments for the GitHub panel overview and detail documents."
+    },
+    {
+      "kind": "network",
+      "description": "Posts operator-written panel comments to open issues and pull requests, deduplicated by an idempotency marker."
     }
   ],
   "runtime": {
-    "backendEntry": "backend/index.mjs"
+    "backendEntry": "backend/index.mjs",
+    "uiEntry": "ui/index.js"
   },
   "components": {
     "extensions": [],
@@ -202,9 +211,188 @@
             "default": "Follow the issue requirements; ask about unresolved decisions."
           }
         ]
+      },
+      {
+        "id": "github-comment",
+        "version": 1,
+        "title": "Comment on GitHub item",
+        "description": "Post a comment to an open GitHub issue or pull request from the panel, deduplicated by an idempotency key.",
+        "approval": false,
+        "phases": [
+          {
+            "id": "verify",
+            "label": "Verify",
+            "summary": "Validate inputs and target"
+          },
+          {
+            "id": "post",
+            "label": "Post",
+            "summary": "Post the comment with its marker"
+          },
+          {
+            "id": "confirm",
+            "label": "Confirm",
+            "summary": "Confirm the comment URL"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "repository",
+            "type": "string",
+            "description": "GitHub owner/repo",
+            "default": "meall-tech/fleet"
+          },
+          {
+            "name": "number",
+            "type": "integer",
+            "description": "Issue or pull request number",
+            "default": 1,
+            "min": 1
+          },
+          {
+            "name": "body",
+            "type": "string",
+            "description": "Comment body (Markdown)",
+            "default": ""
+          },
+          {
+            "name": "idempotencyKey",
+            "type": "string",
+            "description": "Fresh random key per comment intent; an existing marker with the same key is never double-posted",
+            "default": ""
+          }
+        ]
+      },
+      {
+        "id": "github-detail",
+        "version": 1,
+        "title": "Fetch GitHub item details",
+        "description": "Fetch one issue or pull request with its body and comments for the panel detail view.",
+        "approval": false,
+        "phases": [
+          {
+            "id": "resolve",
+            "label": "Resolve",
+            "summary": "Validate the target item"
+          },
+          {
+            "id": "fetch",
+            "label": "Fetch",
+            "summary": "Read body and comments with gh"
+          },
+          {
+            "id": "publish",
+            "label": "Publish",
+            "summary": "Write the detail document"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "repository",
+            "type": "string",
+            "description": "GitHub owner/repo",
+            "default": "meall-tech/fleet"
+          },
+          {
+            "name": "number",
+            "type": "integer",
+            "description": "Issue or pull request number",
+            "default": 1,
+            "min": 1
+          }
+        ]
+      },
+      {
+        "id": "github-refresh",
+        "version": 1,
+        "title": "Refresh GitHub overview",
+        "description": "Collect repository metadata, issue and PR counts, recent commits and compact list rows with gh on the core, and publish them to the panel document.",
+        "approval": false,
+        "phases": [
+          {
+            "id": "prepare",
+            "label": "Prepare",
+            "summary": "Resolve the repository"
+          },
+          {
+            "id": "collect",
+            "label": "Collect",
+            "summary": "Collect overview data with gh"
+          },
+          {
+            "id": "publish",
+            "label": "Publish",
+            "summary": "Write the panel document"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "repository",
+            "type": "string",
+            "description": "GitHub owner/repo; empty resolves from the agent checkout origin",
+            "default": ""
+          }
+        ]
+      },
+      {
+        "id": "github-issue-create-implement",
+        "version": 1,
+        "title": "Create GitHub issue and implement it",
+        "description": "Run the create-issue flow (overlap scan, investigation, publish with receipt marker) and, once the issue is confirmed published, automatically start a github-issue-implement run for it. Duplicate receipts and possible overlaps stop without implementing.",
+        "approval": false,
+        "phases": [
+          {
+            "id": "overlap",
+            "label": "Check overlap",
+            "summary": "Check open and closed issues"
+          },
+          {
+            "id": "investigate",
+            "label": "Investigate",
+            "summary": "Inspect the codebase and draft the issue"
+          },
+          {
+            "id": "publish",
+            "label": "Publish",
+            "summary": "Create the issue on GitHub"
+          },
+          {
+            "id": "chain",
+            "label": "Start implementation",
+            "summary": "Admit the github-issue-implement run for the new issue"
+          }
+        ],
+        "inputs": [
+          {
+            "name": "theme",
+            "type": "string",
+            "description": "Requested change and context",
+            "default": ""
+          },
+          {
+            "name": "repository",
+            "type": "string",
+            "description": "GitHub owner/repo",
+            "default": "meall-tech/fleet"
+          },
+          {
+            "name": "instructions",
+            "type": "string",
+            "description": "Extra instructions for the implementer",
+            "default": ""
+          }
+        ]
       }
     ],
-    "ui": [],
+    "ui": [
+      {
+        "id": "github-overview",
+        "title": "GitHub",
+        "description": "Repository overview, issue and pull request browsing with details, comments and a create-then-implement chain.",
+        "element": "fleet-github-overview",
+        "icon": "git-branch"
+      }
+    ],
     "triggers": []
   }
 }
