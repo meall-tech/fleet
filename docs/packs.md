@@ -74,8 +74,8 @@ Older executable archives may lack the new SDK compatibility declaration. Fleet 
 For an incompatible, inactive and unloaded legacy archive, an operator can install a compatible archive with the same ID. Fleet retains the previous extracted code as migration backup and preserves databases and managed identities. New bytes remain inactive: a saved activation of old code does not authorize its replacement.
 
 ```sh
-./fleet core pack install TARGET ./dist/fleet-proactive-ops.zip
-./fleet core pack activate TARGET fleet-proactive-ops
+./fleet core pack install TARGET ./dist/fleet-watcher.zip
+./fleet core pack activate TARGET fleet-watcher
 ```
 
 Explicit activation supplies compatible definitions before held work resumes. Do not erase the data directory or create a new core identity to work around the warning.
@@ -121,7 +121,7 @@ The core job catalog uses `JobDef`. Its optional `packId` identifies an owning o
 
 The backend exports `register(host, context)` and returns a `PackRuntime`. It contributes session definitions through the public host instead of receiving private `Store` internals.
 
-The host manages canonical agents, service harness storage, model resolution, declared credential access, events and artifact delivery. Packs own their domain logic and resource lifecycle. Proactive Ops and Fleet Browser use the same contract available to other packs.
+The host manages canonical agents, service harness storage, model resolution, declared credential access, events and artifact delivery. Packs own their domain logic and resource lifecycle. Fleet Watcher and Fleet Browser use the same contract available to other packs.
 
 Browser modules register custom elements and export panel/transcript mappings. Fleet discovers them from the active or draining core at runtime. The local Web UI does not need a rebuild for each installed pack.
 

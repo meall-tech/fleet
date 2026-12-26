@@ -3,8 +3,8 @@
 // package.json must pin the whole family to exactly one agreed version, and
 // every affected package-lock.json must resolve all family entries to it.
 //
-// Deliberate exclusions are listed in EXPECTED_PINS: they are standalone apps
-// intentionally left on an older version and bumped separately.
+// EXPECTED_PINS remains a hook for deliberate standalone exclusions; no tracked
+// package currently deviates from the family version.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -16,12 +16,8 @@ const FAMILY_VERSION = '1.9.1';
 const FAMILY_PACKAGES = ['chord', 'pi-ai', 'pi-durable', 'pi-schema', 'pi-tui'];
 const FAMILY_SCOPE = '@earendil-works';
 
-// Standalone apps excluded from the family bump on purpose (operator decision
-// for issue #142): the proactive-dpi demo stays at 1.6.0 and is bumped
-// separately. Key: path to the package.json, value: its expected family pin.
-const EXPECTED_PINS = {
-  'apps/proactive-dpi-demo/apps/proactive-dpi-be/package.json': '1.6.0',
-};
+// Every tracked @earendil-works family pin must match FAMILY_VERSION.
+const EXPECTED_PINS = {};
 
 function trackedPackageJsonPaths() {
   const out = execFileSync('git', ['ls-files', '--', 'package.json', 'apps/*/package.json', 'apps/*/*/package.json', 'packs/*/package.json'], { encoding: 'utf8' });
@@ -56,13 +52,13 @@ test('every tracked package.json pins the @earendil-works family consistently', 
     }
   }
   // The main family consumers must actually be covered by this check.
-  for (const consumer of ['apps/fleet-backend/package.json', 'apps/fleet-sdk/package.json', 'apps/fleet-tui/package.json', 'packs/browser/package.json', 'packs/proactive-ops/package.json']) {
+  for (const consumer of ['apps/fleet-backend/package.json', 'apps/fleet-sdk/package.json', 'apps/fleet-tui/package.json', 'packs/browser/package.json', 'packs/watcher/package.json']) {
     assert.ok(observed.get(consumer) === FAMILY_VERSION, `${consumer} must be covered and pinned at ${FAMILY_VERSION}`);
   }
 });
 
 test('affected package-lock.json files resolve every family entry to the agreed version', () => {
-  for (const dir of ['apps/fleet-backend', 'apps/fleet-sdk', 'apps/fleet-tui', 'packs/browser', 'packs/proactive-ops']) {
+  for (const dir of ['apps/fleet-backend', 'apps/fleet-sdk', 'apps/fleet-tui', 'packs/browser', 'packs/watcher']) {
     const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
     const entries = [];
     for (const [key, entry] of Object.entries(lock.packages ?? {})) {

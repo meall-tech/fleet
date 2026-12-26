@@ -29,7 +29,7 @@ jobs:
       # tsc compiles pack, fleet-sdk and fleet-tui sources; their dependencies must exist.
       - name: Install bundled app dependencies
         run: |
-          npm --prefix packs/proactive-ops ci --ignore-scripts
+          npm --prefix packs/watcher ci --ignore-scripts
           npm --prefix packs/browser ci --ignore-scripts
           npm --prefix packs/kanban ci --ignore-scripts
           bun install --cwd apps/fleet-sdk
@@ -92,7 +92,7 @@ jobs:
 
       - name: Build single full binary (provisions deps, builds frontend, embeds dist)
         run: |
-          npm --prefix packs/proactive-ops ci --ignore-scripts
+          npm --prefix packs/watcher ci --ignore-scripts
           npm --prefix packs/browser ci --ignore-scripts
           npm --prefix packs/kanban ci --ignore-scripts
           npm --prefix apps/fleet-backend run build:full

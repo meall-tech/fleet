@@ -519,7 +519,6 @@ test("missing Docker or exe.dev checkout inputs fail before provider calls, defi
       writeFileSync(join(noTemplate, path), "{}");
     }
     mkdirSync(join(noTemplate, "apps/fleet-sdk/src"), { recursive: true });
-    mkdirSync(join(noTemplate, "apps/proactive-dpi-demo/mock-repo-template"), { recursive: true });
     const monitor = { check() { assert.fail("Missing inputs must not register a core"); } } as unknown as DeviceMonitor;
     for (const [kind, root, missing] of [
       ["docker", incomplete, /build files are missing:.*vendor\/tuxee\/go\.mod/],
@@ -567,7 +566,6 @@ test("binary-style hub launch resolves checkout sources independently of the net
     writeFileSync(join(checkout, path), "{}");
   }
   mkdirSync(join(checkout, "apps/fleet-sdk/src"), { recursive: true });
-  mkdirSync(join(checkout, "apps/proactive-dpi-demo/mock-repo-template"), { recursive: true });
   try {
     const cases = [
       { app: repository, file: join(outside, "root.yaml") },

@@ -22,7 +22,7 @@ before checking their backend consumers:
 npm --prefix apps/fleet-sdk ci
 npm --prefix apps/fleet-backend ci
 npm --prefix packs/browser ci
-npm --prefix packs/proactive-ops ci
+npm --prefix packs/watcher ci
 npm --prefix apps/fleet-browser-bridge ci
 npm --prefix apps/fleet-tui ci
 npm --prefix apps/fleet-web ci

@@ -123,7 +123,7 @@ Job inputs use whitespace-separated `name=value` assignments. Integer inputs mus
 
 Jobs persist on the core after the TUI exits. `/jobs` uses the core's advertised job catalog, not every job record in every pack manifest. Proactive's `ops.deploy` is an internal incident workflow, not a `/jobs run` catalog entry.
 
-`/proactive` requires `fleet-proactive-ops` to be installed **and active**; enabling its watcher is separate from core pack activation. See [Proactive Ops](proactive-ops-example.md).
+`/proactive` requires `fleet-watcher` to be installed **and active**; enabling its watcher is separate from core pack activation. See the [Fleet Watcher example](watcher-example.md).
 
 ### Operator input
 

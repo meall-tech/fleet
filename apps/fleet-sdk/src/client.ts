@@ -229,7 +229,7 @@ export class DpiClient {
   setProactiveEnabled(enabled: boolean, options?: RequestOptions) {
     return this.request<{ enabled: boolean }>(
       "PATCH",
-      "/v1/packs/proactive-ops",
+      "/v1/packs/watcher",
       { enabled },
       options,
     );

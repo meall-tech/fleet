@@ -5,7 +5,6 @@ RUN npm ci --no-audit --no-fund
 COPY apps/fleet-backend/ ./
 COPY apps/fleet-sdk/ /opt/meall-fleet/apps/fleet-sdk/
 RUN npm ci --prefix ../fleet-sdk --no-audit --no-fund
-COPY apps/proactive-dpi-demo/mock-repo-template/ /opt/meall-fleet/apps/proactive-dpi-demo/mock-repo-template/
 
 FROM node:26.13.1-trixie-slim AS tuxee-frontend
 WORKDIR /build

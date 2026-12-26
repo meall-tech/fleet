@@ -4,7 +4,7 @@ Packs are versioned ZIPs containing their backend implementation, runtime Web UI
 
 ## Core pack bundle
 
-Fleet ships a default bundle of five core capability packs, defined in [`packs/bundle.json`](packs/bundle.json): `fleet-agent-safety` ([source](agent-safety)), `fleet-project-github-issues` ([source](github-issues)), `fleet-kanban` ([source](kanban)), `fleet-browser` ([source](browser)) and `fleet-proactive-ops` ([source](proactive-ops)) — all real archive packs built from source.
+Fleet ships a default bundle of five core capability packs, defined in [`packs/bundle.json`](packs/bundle.json): `fleet-agent-safety` ([source](agent-safety)), `fleet-project-github-issues` ([source](github-issues)), `fleet-kanban` ([source](kanban)), `fleet-browser` ([source](browser)) and `fleet-watcher` ([source](watcher)) — all real archive packs built from source.
 
 Provisioning builds every bundle archive and installs them **inactive**:
 
@@ -26,25 +26,25 @@ npm ci --prefix packs/agent-safety --ignore-scripts
 npm --prefix apps/fleet-backend run pack:agent-safety
 ```
 
-## Proactive Ops
+## Fleet Watcher
 
-Source: [`packs/proactive-ops`](packs/proactive-ops). It uses the public Pack SDK, not private Fleet Store imports.
+Source: [`packs/watcher`](packs/watcher). It uses the public Pack SDK, not private Fleet Store imports.
 
-This is an optional advanced example, not installed by `fleet install` or device provisioning. Build and install it explicitly. Core upgrades do not replace independently installed pack archives; rebuild and upgrade this pack separately when moving to a new Pi Durable version. The current example targets Pi Durable 1.6.
+A configurable Jev log watcher with durable incident agents. Point `streamCommand` at any line stream (`kubectl logs -f ...`, `tail -f app.log`); with no external stream it reviews its built-in mock stream. Jev questions, thresholds, playbook and incident-agent tool allowlist are agent-editable settings; a changed stream command is stored as a pending edit until a human approves it. When no external stream is configured it also serves as the self-contained showcase with the mock repository.
 
 - `fleet-pack.json`: compatibility, declared access and contributions.
-- `backend/`: watcher, managed agents, incident state, durable rollout and migration.
+- `backend/`: configurable watcher, settings, managed agents, incident state, durable rollout and migration.
 - `ui/index.js`: dashboard and conversation approval/review cards.
-- `assets/mock-repo-template`: self-contained demo repository.
+- `assets/mock-repo-template`: self-contained demo repository used by the simulated rollout.
 
 ```sh
-npm ci --prefix packs/proactive-ops --ignore-scripts
-npm --prefix apps/fleet-backend run pack:proactive
-./fleet core pack install TARGET dist/fleet-proactive-ops.zip
-./fleet core pack activate TARGET fleet-proactive-ops
+npm ci --prefix packs/watcher --ignore-scripts
+npm --prefix apps/fleet-backend run pack:watcher
+./fleet core pack install TARGET dist/fleet-watcher.zip
+./fleet core pack activate TARGET fleet-watcher
 ```
 
-The demo analyzes mock logs and simulates rollout; it does not deploy a real service. See [the walkthrough](../docs/proactive-ops-example.md).
+The demo analyzes mock logs and simulates rollout; it does not deploy a real service. See [the walkthrough](../docs/watcher-example.md).
 
 ## Browser
 

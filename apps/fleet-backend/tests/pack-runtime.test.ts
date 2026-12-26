@@ -15,7 +15,7 @@ import { PackDrain } from "../src/pack-contributions.js";
 import { faux, installSafetyPack, tempStore, until } from "./helpers.js";
 
 export function runtimeFixture(id: string, options: { service?: boolean; managed?: boolean; version?: string; definitionsGate?: boolean; legacyTool?: boolean; legacyDoc?: boolean; toolText?: string; failSession?: string } = {}) {
-  const managedName = id === "fleet-proactive-ops" ? "proactive-ops-desk" : `${id}.managed`;
+  const managedName = id === "fleet-watcher" ? "proactive-ops-desk" : `${id}.managed`;
   const prefix = id.replaceAll("-", "_");
   const manifest: FleetPackManifest = {
     schemaVersion: 1, compatibility: { sdk: 1, fleetApi: { min: 1, max: 1 }, piDurable: "^1.0.3" },
@@ -291,7 +291,7 @@ test("SDK-1 jobs recover with bundled internal document tokens omitted from pane
 test("legacy active Proactive archive is quarantined, replaced inactive and explicitly recovered with the same agent IDs", async () => {
   const t = await tempStore();
   let store = await t.open();
-  const fixture = runtimeFixture("fleet-proactive-ops", { managed: true, version: "1.1.0", definitionsGate: true });
+  const fixture = runtimeFixture("fleet-watcher", { managed: true, version: "1.1.0", definitionsGate: true });
   const packDir = join(t.options.dataDir, "packs", fixture.manifest.id);
   const importMarker = join(t.options.dataDir, "legacy-imported");
   try {
@@ -340,7 +340,7 @@ test("legacy active Proactive archive is quarantined, replaced inactive and expl
     assert.equal((await store.agents(store.row(session.id))).length, 2);
     assert.equal(await readFile(join(t.options.dataDir, "proactive-ops.sqlite"), "utf8"), "retained legacy data");
     await assert.rejects(readFile(importMarker), { code: "ENOENT" });
-    await assert.rejects(() => store.packs.install(runtimeFixture("fleet-proactive-ops", { version: "1.2.0" }).archive), /different or unknown archive bytes; use a reviewed upgrade or an explicit bundle refresh/);
+    await assert.rejects(() => store.packs.install(runtimeFixture("fleet-watcher", { version: "1.2.0" }).archive), /different or unknown archive bytes; use a reviewed upgrade or an explicit bundle refresh/);
     assert.equal(store.catalog.prepare("SELECT agentId FROM proactive_agents WHERE sessionId=?").get(session.id), undefined);
     assert.deepEqual(JSON.parse(await readFile(join(t.options.dataDir, "packs", "quarantined.json"), "utf8")), []);
   } finally { await store.close(); await t.cleanup(); }

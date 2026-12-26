@@ -6,6 +6,6 @@
     { "id": "fleet-project-github-issues", "source": "packs/github-issues", "archive": "dist/fleet-project-github-issues.zip" },
     { "id": "fleet-kanban", "source": "packs/kanban", "archive": "dist/fleet-kanban.zip" },
     { "id": "fleet-browser", "source": "packs/browser", "archive": "dist/fleet-browser.zip" },
-    { "id": "fleet-proactive-ops", "source": "packs/proactive-ops", "archive": "dist/fleet-proactive-ops.zip" }
+    { "id": "fleet-watcher", "source": "packs/watcher", "archive": "dist/fleet-watcher.zip" }
   ]
 }
