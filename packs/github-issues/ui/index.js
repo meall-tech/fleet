@@ -38,6 +38,8 @@ class FleetGithubOverview extends HTMLElement {
   #commentBusy = false;
   #commentNote = "";
   #draftComment = "";
+  #autoStarted = false;
+  #pending = { refresh: 0, detail: 0 };
   #controller;
   #timer;
 
@@ -46,7 +48,7 @@ class FleetGithubOverview extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.shadowRoot.addEventListener("click", (event) => {
       const action = event.target.closest("[data-action]")?.dataset.action;
-      if (action === "refresh") void this.#startJob("github-refresh", { repository: "" }, "refresh");
+      if (action === "refresh") void this.#refresh();
       if (action === "tab-issues") { this.#tab = "issues"; this.#render(); }
       if (action === "tab-pulls") { this.#tab = "pulls"; this.#render(); }
       if (action === "back") { this.#openNumber = null; this.#commentNote = ""; this.#render(); }
@@ -54,8 +56,7 @@ class FleetGithubOverview extends HTMLElement {
       if (row && !action) {
         this.#openNumber = Number(row.dataset.open);
         this.#commentNote = "";
-        void this.#startJob("github-detail", { repository: this.#docs.overview?.repository?.name ?? "", number: this.#openNumber }, `detail-${this.#openNumber}`);
-        this.#render();
+        void this.#openDetail(this.#openNumber);
       }
       if (action === "comment") void this.#postComment();
     });
@@ -93,8 +94,38 @@ class FleetGithubOverview extends HTMLElement {
     const base = `/api/devices/${encodeURIComponent(device)}/v1/sessions/${encodeURIComponent(session)}/agents/${encodeURIComponent(agent)}/docs/`;
     await readDoc(docs, OVERVIEW_KIND, fetch, `${base}${OVERVIEW_KIND}`, { signal: controller.signal });
     await readDoc(docs, DETAIL_KIND, fetch, `${base}${DETAIL_KIND}`, { signal: controller.signal });
+    // Settle pending intents once their document arrives; a stuck intent (no
+    // document within two minutes) clears itself so controls are usable again.
+    const now = Date.now();
+    if (docs.overview?.ready || now - this.#pending.refresh > 120000) this.#pending.refresh = 0;
+    if ((docs.detail?.ready && docs.detail.number === this.#openNumber) || now - this.#pending.detail > 120000) this.#pending.detail = 0;
+    // Auto-load: a panel opened on a session without a snapshot collects one
+    // once per mount instead of waiting for a manual Refresh click.
+    if (!docs.overview?.ready && !docs.error && !this.#autoStarted) {
+      this.#autoStarted = true;
+      void this.#refresh();
+    }
     this.#render();
     if (this.isConnected && !controller.signal.aborted) this.#timer = setTimeout(() => void this.#poll(), 3000);
+  }
+
+  /** Refresh explicitly or automatically: prefer the viewed repository, else let the job resolve the checkout origin. */
+  async #refresh() {
+    if (this.#pending.refresh) return;
+    const name = this.#docs.overview?.repository?.name;
+    this.#pending.refresh = Date.now();
+    this.#render();
+    const started = await this.#startJob("github-refresh", name ? { repository: name } : {}, "refresh");
+    if (!started) this.#pending.refresh = 0;
+    this.#render();
+  }
+
+  async #openDetail(number) {
+    this.#pending.detail = Date.now();
+    this.#render();
+    const started = await this.#startJob("github-detail", { repository: this.#docs.overview?.repository?.name ?? "", number }, `detail-${number}`);
+    if (!started) this.#pending.detail = 0;
+    this.#render();
   }
 
   async #startJob(job, input, intent) {
@@ -189,7 +220,7 @@ class FleetGithubOverview extends HTMLElement {
             <textarea name="comment" id="gh-comment" rows="3" placeholder="Write a comment…">${escapeHtml(this.#draftComment)}</textarea>
             <button type="button" data-action="comment" class="fleet-primary" ${this.#commentBusy ? "disabled" : ""}>Post comment</button>`
           : `<p class="hint">This item is not open; commenting is disabled.</p>`}`
-        : `<p class="hint" role="status">${this.#commentBusy ? "Loading details…" : "Loading details… (the detail job runs on the core)"}</p>`}
+        : `<p class="hint" role="status"><span class="spin" aria-hidden="true"></span> Loading details… (the detail job runs on the core)</p>`}
         ${detailError ? `<p class="error" role="alert">${escapeHtml(detailError)}</p>` : ""}
         ${this.#commentNote ? `<p class="hint" role="status">${escapeHtml(this.#commentNote)}</p>` : ""}
       </div>` : "";
@@ -222,14 +253,17 @@ ${fleetTokens}
       textarea{width:100%;font:inherit;color:inherit;background:var(--surface-2,var(--elevated,#202426));border:1px solid var(--line);border-radius:7px;padding:7px 10px;resize:vertical}
       .error{color:var(--danger);font-size:.8rem}
       .back{justify-self:start}
+      .spin{display:inline-block;width:.8em;height:.8em;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:gh-spin .8s linear infinite;vertical-align:-.1em}
+      @keyframes gh-spin{to{transform:rotate(360deg)}}
+      @media (prefers-reduced-motion: reduce){.spin{animation-duration:2.4s}}
       @media(max-width:480px){section{padding:12px}.list .rowbtn{grid-template-columns:auto 1fr}}
     </style><section class="fleet-pack" aria-label="GitHub panel">
       <div class="head">
         <h2>${ready ? link(repoUrl, o.repository.name) : "GitHub"}</h2>
-        <button type="button" data-action="refresh">Refresh</button>
+        <button type="button" data-action="refresh" ${this.#pending.refresh ? "disabled aria-busy=\"true\"" : ""}>${this.#pending.refresh ? '<span class="spin" aria-hidden="true"></span> Refreshing…' : "Refresh"}</button>
       </div>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
-      ${ready ? `<p class="hint">${escapeHtml(o.repository.description || "(no description)")}</p>` : `<p class="hint" role="status">No overview yet. Select an agent, then press Refresh to collect repository state with gh on the core.</p>`}
+      ${ready ? `<p class="hint">${escapeHtml(o.repository.description || "(no description)")}</p>` : this.#pending.refresh ? `<p class="hint" role="status"><span class="spin" aria-hidden="true"></span> Collecting repository state with gh on the core…</p>` : `<p class="hint" role="status">No overview yet. Select an agent, then press Refresh to collect repository state with gh on the core.</p>`}
       ${glance}
       ${commits}
       ${detailView || tabs}

@@ -301,7 +301,7 @@ export async function register(host) {
             await lightPhase(task, runtime, context, def, 0);
             const repo = await lightMemo(runtime, context, 'repository', async () => {
               const given = String(task.input.input.repository ?? '').trim().toLowerCase();
-              if (given) {
+              if (given && given !== 'auto') {
                 if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/.test(given) || /\/\.{1,2}$/.test(given)) throw new Error('Provide a GitHub owner/repo.');
                 return given;
               }

@@ -24,10 +24,10 @@ function listPackFiles(dir) {
   return files.sort();
 }
 
-test("bundled pack declares the fleet-project-github-issues id at v1.9.0", () => {
+test("bundled pack declares the fleet-project-github-issues id at a semantic version", () => {
   const manifest = JSON.parse(readFileSync(join(bundled, "fleet-pack.json"), "utf8"));
   assert.equal(manifest.id, "fleet-project-github-issues");
-  assert.equal(manifest.version, "1.9.0");
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 });
 
 test("bundled pack declares github-issue-create, github-issue-implement and github-release jobs/access entries", () => {

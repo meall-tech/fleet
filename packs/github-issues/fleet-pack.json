@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "fleet-project-github-issues",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "title": "Fleet project GitHub issues",
   "description": "Check for overlap, investigate the workspace, file a GitHub issue, implement it, and inspect/comment on the repository from the Fleet inspector.",
   "activation": "core",
@@ -329,8 +329,8 @@
           {
             "name": "repository",
             "type": "string",
-            "description": "GitHub owner/repo; empty resolves from the agent checkout origin",
-            "default": ""
+            "description": "GitHub owner/repo; \"auto\" (the default) resolves from the agent checkout origin, falling back to meall-tech/fleet",
+            "default": "auto"
           }
         ]
       },
