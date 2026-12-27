@@ -5,9 +5,11 @@ All notable changes to MeAll Fleet are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-28
+
 ### Added
 
-- `fleet-watcher` pack v2.0.0 (evolved from `fleet-proactive-ops`): the Jev log
+- `fleet-watcher` pack v2.0.0 (evolved from `fleet-proactive-ops`, #197): the Jev log
   watcher now reviews any configured external line stream (`streamCommand`
   setting, spawned and judged line by line with bounded restart backoff) instead
   of only its built-in mock stream. Jev questions, provider/model selection,
@@ -18,36 +20,45 @@ All notable changes to MeAll Fleet are documented here. The format follows
   decision (`POST /v1/watcher/settings/pending/decision`) can take effect and
   re-arm the stream. Threshold crossings open a durable ownerless incident agent
   together with the incident record, deduplicated by fingerprint.
+- `github-issues` pack inspector panel (#201, pack v1.9.x): a GitHub tab in the
+  Fleet inspector with repository title/description, at-a-glance counts
+  (issues open/closed, PRs draft/ready-to-review/closed), the last five commits
+  with links, browsable issues and pull requests with detail views and
+  commenting directly from Fleet. Backed by exposed session documents refreshed
+  by new pack jobs (`github-refresh`, `github-detail`, `github-comment`), with
+  `github-issue-create-implement` chaining the issue-creation flow into the
+  issue implementer automatically once the issue receipt is confirmed. The
+  panel auto-loads on open, shows spinner loading states, and resolves the
+  repository from the agent checkout origin (`auto` default) with a
+  meall-tech/fleet fallback.
 
 ### Removed
 
 - The standalone `apps/proactive-dpi-demo` demo and every reference to it
   (family-pin whitelist, deployment-source inputs, provisioning paths,
-  Dockerfiles, README/docs tables).
-
-### Added
-
-- Core pack bundle (#154): `packs/bundle.json` defines the five core packs
-  (`fleet-agent-safety`, `fleet-project-github-issues`, `fleet-kanban`,
-  `fleet-browser`, `fleet-proactive-ops`). `./fleet setup packs` builds every
-  bundle archive into `dist/`; `./fleet install all` and device provisioning
-  install them **inactive**, and `./fleet core pack bundle-install TARGET`
-  installs a rebuilt bundle on an existing core without replacing operator
-  installs. The Extend panel marks bundled packs and keeps enabling a
-  deliberate per-device/agent choice.
-- New `fleet-kanban` pack: shared Kanban board panel and optional agent
-  extension (`kanban_list/add/move/update/remove`) over a pack-private board.
-- The repo-local GitHub issues workflow pack moved from `.fleet/github-issues`
-  to `packs/github-issues` and now ships as part of the core bundle.
+  Dockerfiles, README/docs tables) (#197).
 
 ### Changed
 
-- `fleet-agent-safety` is a real installable pack (`packs/agent-safety`, built with
-  `npm run pack:agent-safety`) instead of a compiled core special case: the hardcoded
-  `PACKS` entry, `ADDON_INFO` metadata and the `builtIn` merges/guards are gone, and
-  agent-scope packs load their backend runtime on installation with per-agent selection.
-  It is now a normal bundled archive pack, installed inactive like the other four
-  bundle members.
+- `fleet-proactive-ops` is renamed to `fleet-watcher` (pack id, bundle,
+  scripts, tests, docs, #197); watcher file tools are unblocked under the
+  allowlist gate and identical stream lines are counted per occurrence.
+- Watcher pack CI (#198/#197): the watcher pack test job installs fleet-sdk
+  dependencies so the backend-entry import test resolves.
+
+### Untracked-in-changelog 1.2-train items
+
+The core pack bundle (`packs/bundle.json`, #154), the installable
+`fleet-agent-safety` pack and the `github-issues` pack move from
+`.fleet/github-issues` to `packs/github-issues` shipped with the 1.2.0–1.2.2
+releases; they were documented in those releases' notes instead of here.
+
+## [1.2.0] - 2026-12-20
+
+Covered by the curated GitHub release notes for v1.2.0, v1.2.1 and v1.2.2
+(single-binary distribution, installer and release pipeline, service
+semantics, Web UI/TUI fixes, pack upgrade drain/rollback and hot-refresh
+semantics); not separately cut in this file.
 
 ## [1.0.0] - 2026-12-11
 
