@@ -158,13 +158,19 @@ function choose(id: number) {
   if (selected.value) select({ ...selected.value, agentId: id });
 }
 
-async function continueRun() {
+async function continueRun(manual = false) {
   const handle = agentHandle.value;
   if (!handle || continuing.value) return;
   continuing.value = true;
   autoRetryContinue.cancelPending();
+  // A genuine operator action re-arms the retry budget; the auto-fire path keeps it for the cap.
+  if (manual) autoRetryContinue.reset();
   try {
-    await attempt(() => handle.continue());
+    const result = await attempt(() => handle.continue());
+    // A rejected continue call must not silently end auto-retry: while the failure still stands and
+    // nothing is running, schedule the next backoff attempt (budget permitting).
+    if (!manual && result === undefined && !agentState.value.running && agentState.value.runFailure)
+      autoRetryContinue.onRunFailure(agentState.value.runFailure.reason);
   } finally {
     continuing.value = false;
   }
@@ -609,7 +615,7 @@ watch(
             "
             class=""
             :disabled="continuing || agentState.running"
-            @click="continueRun"
+            @click="continueRun(true)"
           >
             Continue without a new message
           </FleetButton>

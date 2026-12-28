@@ -14,7 +14,7 @@
 import { ref, watch, type Ref, type WatchStopHandle } from "vue";
 
 export interface AutoRetryContinuePolicy {
-  /** Retries after the failed attempt that is being continued; total attempts = maxRetries + 1. */
+  /** Retries after the failed attempt that is being continued; total continue attempts = maxRetries. */
   maxRetries: number;
   baseDelayMs: number;
   maxDelayMs: number;
@@ -89,7 +89,7 @@ export class AutoRetryContinue {
     this.cancelPending();
     this.state.value = {
       attempt,
-      of: this.policy.maxRetries + 1,
+      of: this.policy.maxRetries,
       fireAt: Date.now() + delay,
       retriesUsed: this.state.value.retriesUsed,
     };
@@ -148,17 +148,56 @@ export function countdownSeconds(pending: Ref<AutoRetryContinueState | undefined
   return left;
 }
 
-/** Wire the controller into a reactive `runFailure`/`running` source pair; stops with the scope. */
+export interface WatchRunFailureOptions {
+  /** How long a run must stay failure-free after ending before it counts as a success that resets
+   *  the retry budget. `run_end` and the failure event arrive separately, so a short settle window
+   *  distinguishes a successful run from one that failed (default 2s). */
+  successSettleMs?: number;
+}
+
+/**
+ * Wire the controller into a reactive `runFailure`/`running` source pair; stops with the scope.
+ *
+ * The retry budget deliberately survives a failed continue cycle: a continue that resumes the run
+ * only to fail again does NOT reset it, so the attempt cap stays reachable and a permanently dead
+ * error eventually surfaces through the manual Continue button. The budget resets only on real
+ * progress — a run that ends and stays failure-free for `successSettleMs` (a success), or an
+ * explicit `controller.reset()` from a genuine operator action.
+ */
 export function watchRunFailure(
   controller: AutoRetryContinue,
   runFailure: Ref<{ reason: string } | undefined>,
   running: Ref<boolean>,
+  options: WatchRunFailureOptions = {},
 ): WatchStopHandle[] {
   const stops: WatchStopHandle[] = [];
+  const successSettleMs = options.successSettleMs ?? 2000;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
   stops.push(
-    watch(running, (r) => {
-      if (r) controller.reset();
-    }),
+    watch(
+      running,
+      (r, _o, onCleanup) => {
+        onCleanup(() => {
+          if (settleTimer) clearTimeout(settleTimer);
+          settleTimer = undefined;
+        });
+        if (r) {
+          // The run resumed: drop any pending retry, keep the budget for the cap.
+          if (settleTimer) clearTimeout(settleTimer);
+          settleTimer = undefined;
+          controller.cancelPending();
+          return;
+        }
+        // The run ended. `run_end` and the failure event arrive separately; if no failure shows up
+        // within the settle window the run succeeded — that is real progress, reset the budget.
+        if (settleTimer) clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+          settleTimer = undefined;
+          if (!running.value && !runFailure.value) controller.reset();
+        }, successSettleMs);
+      },
+      { immediate: true },
+    ),
   );
   stops.push(
     watch(

@@ -3,7 +3,7 @@
 //  - the live countdown helper
 //  - the AgentView retry affordances rendered from the SDK state shape:
 //      * in-engine retry: "auto-retrying (attempt x) in y s" from state.retry {at, attempt, error}
-//      * fleet-side auto-continue: "auto-retrying (attempt x of 4) in y s" in front of the
+//      * fleet-side auto-continue: "auto-retrying (attempt x of 3) in y s" in front of the
 //        unchanged "Continue without a new message" button
 //  - after auto_retry_end the ordinary "Working" state resumes and runFailure still shows Continue.
 import { test } from 'node:test';
@@ -19,6 +19,7 @@ import {
   DEFAULT_AUTO_RETRY_CONTINUE,
   retryDelayMs,
   secondsLeft,
+  watchRunFailure,
 } from '../apps/fleet-web-fe/src/client/autoRetryContinue.ts';
 
 const require_ = createRequire(import.meta.url);
@@ -76,12 +77,12 @@ test('#202: auto-continue retries with exponential backoff and an attempt cap', 
     onFire: () => { /* the scheduled continue fired */ },
   });
   assert.equal(controller.pending, undefined, 'idle before any failure');
-  // First failure: 10s backoff to the first continue (attempt 1 of 4) — quota/usage windows are
+  // First failure: 10s backoff to the first continue (attempt 1 of 3) — quota/usage windows are
   // eventually restored, so the first wait is 10 seconds per the resolved #202 decisions.
   assert.equal(controller.onRunFailure('model_error'), true);
   let p = controller.pending!;
   assert.equal(p.attempt, 1);
-  assert.equal(p.of, 4);
+  assert.equal(p.of, 3);
   assert.equal(fires[0], 10000);
   assert.ok(p.fireAt && p.fireAt >= fireAt - 5, 'the countdown target is the scheduled fire time');
   assert.equal(secondsLeft(p.fireAt!, p.fireAt! - 10000), 10);
@@ -188,7 +189,7 @@ interface Harness {
   set(failure: unknown, running: boolean): Promise<void>;
 }
 
-function mountAgentView(): Harness {
+function mountAgentView(opts: { continueImpl?: () => Promise<unknown> } = {}): Harness {
   const agentState = ref<any>({
     items: [], entries: [], running: false, generating: false, inbox: [],
     agent: {}, usage: {}, compactions: [], notices: [], docs: {}, ready: true, snapshotEpoch: 0,
@@ -196,6 +197,8 @@ function mountAgentView(): Harness {
   const device = ref<any>({ name: 'd', url: 'x', info: { capabilities: ['continue'] } });
   const continueCalls: number[] = [];
   const attemptCalls: number[] = [];
+  const uiRef = ref<any>({ dialog: null, error: '' });
+  const continueImpl = opts.continueImpl ?? (async () => ({ ok: true }));
   const version = ref(0);
   const store = {
     detail: ref(null), detailError: ref(null), historyPaging: ref({ done: true, loading: false, error: null }),
@@ -203,12 +206,16 @@ function mountAgentView(): Harness {
     currentModel: ref(null), usage: ref({ tokens: 0, cost: 0 }), activeLineage: ref([]),
     // `agent` mirrors useAgent(): { state, version, ... } with a plain object, not a ref.
     agent: { model: {}, state: agentState, version, reconnect: () => {} },
-    agentHandle: ref({ continue: async () => { continueCalls.push(1); } }), agentState,
-    attempt: async (fn: () => Promise<unknown>) => { attemptCalls.push(1); try { await fn(); } catch { /* surfaced elsewhere */ } },
+    agentHandle: ref({ continue: async () => { continueCalls.push(1); return continueImpl(); } }), agentState,
+    // Mirrors the store's attempt(): a rejected call sets ui.error and resolves undefined.
+    attempt: async (fn: () => Promise<unknown>) => {
+      attemptCalls.push(1);
+      try { return await fn(); } catch (e) { uiRef.value.error = String(e); return undefined; }
+    },
     device, notify: () => {}, preset: ref(null), reconnectAgent: () => {}, refreshDetail: async () => {},
     select: () => {}, selected: ref({ deviceId: 'd', sessionId: 's', agentId: 1 }),
     sessionAgents: ref([]), sessionSummary: ref(null), toggle: () => {},
-    layout: ref({ tree: false }), ui: ref({ dialog: null }), archiveAgent: () => {}, unarchiveAgent: async () => {},
+    layout: ref({ tree: false }), ui: uiRef, archiveAgent: () => {}, unarchiveAgent: async () => {},
   };
   const C = compileVue('src/components/AgentView.vue', {
     '../client/store': store,
@@ -261,7 +268,7 @@ test('#202: a model_error failure schedules the auto-continue in front of the un
   const note = find(h.root, (n: any) => hasClass(n, 'auto-retry-note'));
   assert.ok(note, 'the auto-continue note renders');
   const noteText = text(note);
-  assert.match(noteText, /auto-retrying \(attempt 1 of 4\) in 10 s/, `got: ${noteText}`);
+  assert.match(noteText, /auto-retrying \(attempt 1 of 3\) in 10 s/, `got: ${noteText}`);
   // The manual affordance stays, unchanged, in the run-failure block.
   const runFailureEntry = find(h.root, (n: any) => hasClass(n, 'entry') && text(n).includes('Run stopped'));
   assert.ok(runFailureEntry);
@@ -286,10 +293,8 @@ test('#202: a model_error failure schedules the auto-continue in front of the un
 
 test('#202: after the attempt cap the failure surfaces as today, without an auto-continue note', async () => {
   const h = mountAgentView();
-  // Exhaust the three retries synchronously via the production controller the view uses is not
-  // reachable from the mount; instead simulate: three failures in a row across runs would burn the
-  // budget, but the view resets it when a run resumes, so a single mounted view always retries.
-  // The cap behavior itself is pinned by the state-machine test above.
+  // The end-to-end cap behavior (a recurring failure stops auto-retrying after 4 fired continues,
+  // budget intact across failed continue cycles) is pinned by the dedicated test below.
   await h.set({ reason: 'model_error', detail: 'quota exceeded', inputs: [] }, false);
   assert.ok(find(h.root, (n: any) => hasClass(n, 'auto-retry-note')));
   // Non-retryable reason: no auto-continue, plain failure presentation.
@@ -301,3 +306,115 @@ test('#202: after the attempt cap the failure surfaces as today, without an auto
   h.app.unmount();
   h2.app.unmount();
 }, { timeout: 10000 });
+
+// ------------------------------------------------------------------ retry budget across cycles (#202 review)
+
+async function waitFor(cond: () => boolean, timeoutMs: number, what: string): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(cond(), `timed out waiting for ${what}`);
+}
+
+test('#202: watchRunFailure keeps the budget across a failed continue cycle, so the cap stops the retries', async () => {
+  // End-to-end wiring through the production watchRunFailure: run resumed → failed again must NOT
+  // reset the budget (otherwise a dead error would retry forever); only a failure-free settled run
+  // (success) resets it.
+  const attemptTimers: { ms: number; run: () => void }[] = [];
+  const controller = new AutoRetryContinue(DEFAULT_AUTO_RETRY_CONTINUE, {
+    setTimer: (ms, run) => { attemptTimers.push({ ms, run }); return () => {}; },
+    onFire: () => { /* the view performs the continue call here */ },
+  });
+  const runFailure = ref<{ reason: string } | undefined>(undefined);
+  const running = ref(false);
+  const stops = watchRunFailure(controller, runFailure, running, { successSettleMs: 50 });
+  try {
+    const tick = async () => { await nextTick(); await nextTick(); };
+    runFailure.value = { reason: 'model_error' };
+    await tick();
+    assert.equal(controller.pending!.attempt, 1, 'first failure schedules attempt 1');
+    for (let attempt = 1; attempt <= DEFAULT_AUTO_RETRY_CONTINUE.maxRetries; attempt++) {
+      // The scheduled continue fires; the run resumes...
+      attemptTimers.pop()!.run();
+      runFailure.value = undefined;
+      running.value = true;
+      await tick();
+      assert.equal(controller.pending, undefined, 'no retry pends while the run is live');
+      // ...and fails again immediately (run_end then the failure event, as the SDK delivers them).
+      running.value = false;
+      runFailure.value = { reason: 'model_error' };
+      await tick();
+      if (attempt < DEFAULT_AUTO_RETRY_CONTINUE.maxRetries)
+        assert.equal(controller.pending!.attempt, attempt + 1, `the budget survived cycle ${attempt}`);
+      else
+        assert.equal(controller.pending, undefined, 'the cap stops the retries for a dead error');
+    }
+  } finally {
+    for (const stop of stops) stop();
+  }
+});
+
+test('#202: watchRunFailure resets the budget only when a run ends failure-free (real progress)', async () => {
+  const controller = new AutoRetryContinue(DEFAULT_AUTO_RETRY_CONTINUE, { setTimer: () => () => {} });
+  controller.state.value = { retriesUsed: 2 };
+  const runFailure = ref<{ reason: string } | undefined>({ reason: 'model_error' });
+  const running = ref(false);
+  const stops = watchRunFailure(controller, runFailure, running, { successSettleMs: 50 });
+  try {
+    // A failing run: run_end arrives, then the failure event within the settle window. The settle
+    // check sees the failure, so the budget is NOT reset (retriesUsed stays 2, attempt 3 pends).
+    await nextTick();
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(controller.state.value.retriesUsed, 2, 'a failing run does not reset the budget');
+    // A successful run: run_start clears the failure, then run_end and it stays failure-free past
+    // the settle window — real progress, budget reset.
+    runFailure.value = undefined;
+    running.value = true;
+    await nextTick();
+    running.value = false;
+    await nextTick();
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(controller.state.value.retriesUsed, 0, 'a successful run resets the budget');
+  } finally {
+    for (const stop of stops) stop();
+  }
+});
+
+test('#202: end to end, a recurring failure stops auto-retrying after the cap and leaves the manual Continue button', async () => {
+  const h = mountAgentView();
+  const failure = () => ({ reason: 'model_error', detail: 'dead endpoint', inputs: [] });
+  const note = () => find(h.root, (n: any) => hasClass(n, 'auto-retry-note'));
+  await h.set(failure(), false);
+  assert.ok(note(), 'the first failure schedules attempt 1');
+  for (let cycle = 1; cycle <= 3; cycle++) {
+    const target = h.continueCalls.length + 1;
+    await waitFor(() => h.continueCalls.length >= target, 70000, `continue ${cycle} to fire`);
+    // The continue resumed the run...
+    await h.set(undefined, true);
+    // ...and it failed again straight after run_end, within the settle window.
+    await h.set(failure(), false);
+    if (cycle < 3) assert.ok(note(), `attempt ${cycle + 1} is scheduled after cycle ${cycle}`);
+  }
+  assert.equal(note(), undefined, 'the cap stops the automatic continues');
+  const runFailureEntry = find(h.root, (n: any) => hasClass(n, 'entry') && text(n).includes('Run stopped'));
+  assert.ok(runFailureEntry, 'the failure still surfaces as today');
+  const button = find(runFailureEntry, isButton);
+  assert.ok(button, 'the manual Continue button remains');
+  assert.match(text(button), /Continue without a new message/);
+  const before = h.continueCalls.length;
+  await new Promise((r) => setTimeout(r, 12000));
+  assert.equal(h.continueCalls.length, before, 'no further automatic continues fire');
+  h.app.unmount();
+}, { timeout: 150000 });
+
+test('#202: a failed continue call reschedules the next backoff attempt instead of ending silently', async () => {
+  const h = mountAgentView({ continueImpl: async () => { throw new Error('continue POST failed'); } });
+  const note = () => find(h.root, (n: any) => hasClass(n, 'auto-retry-note'));
+  await h.set({ reason: 'model_error', detail: 'transient backend error', inputs: [] }, false);
+  assert.ok(note(), 'the failure schedules attempt 1');
+  await waitFor(() => h.attemptCalls.length >= 1, 15000, 'the first scheduled continue to fire');
+  // The continue POST was rejected: the next attempt is scheduled (budget permitting) instead of
+  // the pending state silently disappearing.
+  await waitFor(() => !!note() && text(note()).includes('attempt 2 of 3'), 5000, 'the rescheduled attempt 2 note');
+  assert.match(text(note()!), /auto-retrying \(attempt 2 of 3\) in 20 s/);
+  h.app.unmount();
+}, { timeout: 30000 });
