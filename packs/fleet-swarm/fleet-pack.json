@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "fleet-swarm",
+  "version": "1.0.0",
+  "title": "Fleet swarm",
+  "description": "The DeepSeek swarm as a durable Fleet job: a planner divides a problem into N parallel researcher briefs, the researcher swarm runs as task-owned subagents with replay-safe keys, one strong reader synthesizes every full report (preserving dissent), and the result is saved durably and published as a text artifact. Includes a live swarm board panel. No GitHub involvement.",
+  "activation": "core",
+  "compatibility": {
+    "sdk": 1,
+    "fleetApi": { "min": 1, "max": 1 },
+    "piDurable": "^1.6.0"
+  },
+  "access": [
+    {
+      "kind": "filesystem",
+      "description": "Researchers read the selected workspace with inherited Fleet tools (read-only by instruction); no pack process writes to the workspace."
+    },
+    {
+      "kind": "network",
+      "description": "Researchers may use inherited Fleet tools, which can include web access; the pack backend itself performs no network calls."
+    }
+  ],
+  "runtime": { "backendEntry": "backend/index.mjs", "uiEntry": "ui/index.js" },
+  "components": {
+    "extensions": [],
+    "tools": [],
+    "jobs": [
+      {
+        "id": "swarm",
+        "version": 1,
+        "title": "Research swarm",
+        "description": "Divide a problem into parallel researcher briefs, run the swarm, synthesize all findings, and publish the report.",
+        "approval": false,
+        "phases": [
+          { "id": "divide", "label": "Divide", "summary": "Plan the coverage briefs" },
+          { "id": "research", "label": "Research", "summary": "Run the researcher swarm" },
+          { "id": "synthesize", "label": "Synthesize", "summary": "Merge every full report" },
+          { "id": "publish", "label": "Publish", "summary": "Save and publish the report" }
+        ],
+        "inputs": [
+          { "name": "problem", "type": "string", "description": "The problem to swarm on, in the user's own words", "default": "" },
+          { "name": "count", "type": "integer", "description": "Number of parallel researchers (max 20)", "default": 8, "min": 1, "max": 20 },
+          { "name": "model", "type": "string", "description": "Optional model id for the workers (empty = inherit the session model)", "default": "" }
+        ]
+      }
+    ],
+    "ui": [
+      {
+        "id": "swarm-board",
+        "title": "Swarm board",
+        "description": "Live status of the most recent swarm run: briefs, per-researcher progress, synthesis and report link",
+        "element": "fleet-swarm-board"
+      }
+    ],
+    "triggers": []
+  }
+}
