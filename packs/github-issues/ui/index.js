@@ -12,7 +12,6 @@ import { renderMarkdown } from "./markdown.js";
 import {
   escapeHtml, safeGitHubUrl, link, count, shortSha,
   relativeTime, stateChip, filterRows, groupRows, nextCursor, labelColor,
-  commitGraph,
 } from "./format.js";
 
 // Cryptographically random idempotency key per comment/refresh intent.
