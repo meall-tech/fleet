@@ -87,7 +87,7 @@ watchRunFailure(
 const autoRetry = computed<AutoRetryContinueState | undefined>(() => autoRetryContinue.pending);
 const autoRetryIn = countdownSeconds(autoRetry);
 const retryIn = ref(0);
-let retryTicker?: ReturnType<typeof setInterval>;
+let retryTicker: ReturnType<typeof setInterval> | undefined;
 watch(
   () => agentState.value.retry?.at,
   (at) => {
@@ -571,7 +571,7 @@ watch(
             AGENT
             <span class="streaming">{{
               agentState.retry
-                ? `Auto-retrying (attempt ${agentState.retry.attempt}) in ${retryIn} s`
+                ? `auto-retrying (attempt ${agentState.retry.attempt}) in ${retryIn} s`
                 : "Working"
             }}</span>
           </div>
@@ -580,7 +580,7 @@ watch(
         <p v-if="agentState.retry" class="hint retry-note" role="status">
           <span class="auto-retry-spinner" aria-hidden="true" />
           <span>
-            Auto-retrying (attempt {{ agentState.retry.attempt }}) in {{ retryIn }} s:
+            auto-retrying (attempt {{ agentState.retry.attempt }}) in {{ retryIn }} s:
             {{ agentState.retry.error }}
           </span>
         </p>
@@ -588,7 +588,7 @@ watch(
           <p>
             <span class="auto-retry-spinner" aria-hidden="true" />
             <strong>
-              Auto-retrying (attempt {{ autoRetry.attempt }} of {{ autoRetry.of }}) in {{ autoRetryIn }} s
+              auto-retrying (attempt {{ autoRetry.attempt }} of {{ autoRetry.of }}) in {{ autoRetryIn }} s
             </strong>
           </p>
           <p class="hint">

@@ -88,6 +88,16 @@ Configuration applies to subsequent requests. Changing an agent's cwd does not r
 
 Reaching the tool-round limit stops the run after that round's tools finish. The conversation and its results remain available. Use `/continue` in either client, or the Web chat's continuation button, to resume without adding a synthetic user message. The API is `POST .../continue` with `{requestId}`; it is for idle conversations and rejects a busy one.
 
+## Auto-retry of provider/LLM failures
+
+When a model call fails transiently (network outage, dropped connection, provider 429/5xx), the run engine retries on its own before the operator ever sees a failure:
+
+- Defaults: 3 retries, 2 s base delay doubling per attempt (2 s, 4 s, 8 s), each delay capped at 60 s. Retries are durable: the run sleeps through them even across a device restart.
+- During the wait both clients show `auto-retrying (attempt x) in y s` with a live countdown, alongside the error text; the run is still active, not failed.
+- Deliberately fail-fast classes: quota, billing, and subscription usage limits cannot be fixed by a retry minutes later, so they end the run immediately with `runFailure (model_error)`.
+- Once the engine's attempts are exhausted the run fails and both clients surface the error with the manual **Continue without a new message** affordance. On top of that, the Web chat now retries the continue action automatically with exponential backoff — up to 3 more attempts (labelled `auto-retrying (attempt x of 4) in y s` in front of the manual button, which stays available) — so an overnight transient failure recovers unattended. Any user action, a resumed run, or the attempt cap stops the automatic retry and leaves the error as before. Quota/billing failures are never auto-continued.
+- Note: transport errors reported only as TLS/EPROTO handshake text (for example "The TLS handshake failed. Does the server speak TLS on this port?") are not currently classified as retryable by the pinned upstream classifier, so they go straight to a run failure; the Web chat's automatic continue covers them anyway. A classifier extension belongs upstream in `@earendil-works/pi-ai` rather than a local fork.
+
 Read-only removes Fleet's known writer names: `bash`, `write`, `edit`, `update_state`, `run_durable_job`, `subagent`, `start_session`, `start_agent`, `publish_artifact`, `validate_pack` and `request_pack_install`. Agent detail reports each tool's `writes`, `offered`, schema and replay policy.
 
 This classification is a fixed built-in list; arbitrary extension tools have no automatic write annotation. The setting does not block direct state/job APIs or sandbox the service account. See [Security](security.md), rather than relying on the label for isolation.

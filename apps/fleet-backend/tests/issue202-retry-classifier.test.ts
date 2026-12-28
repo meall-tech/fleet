@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 
-const error = (errorMessage: string) =>
-  ({ role: "assistant", stopReason: "error", errorMessage, content: [] }) as Parameters<typeof isRetryableAssistantError>[0];
+const error = (errorMessage: string): AssistantMessage =>
+  ({ role: "assistant", stopReason: "error", errorMessage, content: [] }) as unknown as AssistantMessage;
 
 test("#202 retry classifier: reported overnight TLS/transport failure text", () => {
   // The exact error reported in #466 (TLS handshake failure against the provider).
@@ -34,5 +35,8 @@ test("#202 retry classifier: baseline behavior of neighboring classes (regressio
   assert.equal(isRetryableAssistantError(error("insufficient_quota: You exceeded your current quota")), false);
   assert.equal(isRetryableAssistantError(error("Monthly usage limit reached")), false);
   // Not an error stop reason → never retryable.
-  assert.equal(isRetryableAssistantError({ role: "assistant", stopReason: "stop", content: [] } as never), false);
+  assert.equal(
+    isRetryableAssistantError({ role: "assistant", stopReason: "stop", content: [] } as unknown as AssistantMessage),
+    false,
+  );
 });

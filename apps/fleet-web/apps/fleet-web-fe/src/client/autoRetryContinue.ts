@@ -89,7 +89,8 @@ export class AutoRetryContinue {
     };
     const fire = () => {
       this.cancel = undefined;
-      this.state.value = { ...this.state.value, attempt: undefined, fireAt: undefined };
+      // The fired attempt counts against the cap; a later failure schedules the next one.
+      this.state.value = { retriesUsed: this.state.value.retriesUsed + 1 };
       this.deps.onFire?.();
     };
     const setTimer = this.deps.setTimer ?? ((ms: number, run: () => void) => {
@@ -118,10 +119,14 @@ export class AutoRetryContinue {
 /** Live countdown ref (seconds until fireAt) that ticks once per second while a retry is pending. */
 export function countdownSeconds(pending: Ref<AutoRetryContinueState | undefined>): Ref<number> {
   const left = ref(0);
-  let timer?: ReturnType<typeof setInterval>;
+  let timer: ReturnType<typeof setInterval> | undefined;
   watch(
     pending,
-    (p) => {
+    (p, _o, onCleanup) => {
+      onCleanup(() => {
+        if (timer) clearInterval(timer);
+        timer = undefined;
+      });
       if (p?.fireAt === undefined) {
         if (timer) clearInterval(timer);
         timer = undefined;

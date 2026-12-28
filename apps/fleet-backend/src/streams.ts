@@ -342,8 +342,12 @@ export async function agentSnapshot(c: Conversation, view: ConversationView, age
     // generation itself and matches the `auto_retry_start` event, so clients can show a countdown per attempt.
     generation: live?.generation
       ? {
-        ...live.generation,
-        ...(live.generation.retry ? { retry: { ...live.generation.retry, attempt: live.generation.attempt } } : {}),
+        attempt: live.generation.attempt,
+        ...(live.generation.message ? { message: live.generation.message } : {}),
+        ...(live.generation.retry
+          ? { retry: { at: live.generation.retry.at, error: live.generation.retry.error, attempt: live.generation.attempt } }
+          : {}),
+        ...(live.generation.deferred ? { deferred: { pollAt: live.generation.deferred.pollAt } } : {}),
       }
       : undefined,
     runFailure: live?.runFailure ? {
