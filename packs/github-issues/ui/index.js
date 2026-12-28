@@ -367,7 +367,9 @@ ${fleetTokens}
       .commits .commit-title a:hover{color:var(--accent);text-decoration:underline}
       .list{gap:2px;flex:1 1 auto;min-height:0;overflow:visible;padding:2px;align-content:start}
       .list li{min-width:0}
-      .rowbtn{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-items:start;width:100%;text-align:left;padding:9px 10px;background:transparent;border:1px solid transparent;border-radius:var(--radius,8px);box-shadow:none}
+      /* Fleet's shared button tokens (.fleet-pack button) out-specify a plain
+         class, so the row grid must re-assert its own layout explicitly. */
+      .fleet-pack button.rowbtn{display:grid;justify-content:flex-start;align-items:stretch;gap:5px;width:100%;text-align:left;padding:9px 10px;background:transparent;border:1px solid transparent;border-radius:var(--radius,8px);box-shadow:none}
       .rowbtn:hover:not(:disabled){background:var(--hover);color:inherit;border-color:var(--line)}
       .rowbtn.focused{background:rgb(var(--accent-rgb) / .1);border-color:rgb(var(--accent-rgb) / .5);color:inherit}
       .rowhead{display:flex;align-items:center;gap:9px;min-width:0}
