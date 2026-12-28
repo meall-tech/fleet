@@ -76,22 +76,23 @@ test('#202: auto-continue retries with exponential backoff and an attempt cap', 
     onFire: () => { /* the scheduled continue fired */ },
   });
   assert.equal(controller.pending, undefined, 'idle before any failure');
-  // First failure: 2s backoff to the first continue (attempt 1 of 4).
+  // First failure: 10s backoff to the first continue (attempt 1 of 4) — quota/usage windows are
+  // eventually restored, so the first wait is 10 seconds per the resolved #202 decisions.
   assert.equal(controller.onRunFailure('model_error'), true);
   let p = controller.pending!;
   assert.equal(p.attempt, 1);
   assert.equal(p.of, 4);
-  assert.equal(fires[0], 2000);
+  assert.equal(fires[0], 10000);
   assert.ok(p.fireAt && p.fireAt >= fireAt - 5, 'the countdown target is the scheduled fire time');
-  assert.equal(secondsLeft(p.fireAt!, p.fireAt! - 2000), 2);
+  assert.equal(secondsLeft(p.fireAt!, p.fireAt! - 10000), 10);
 
   // A second failure while a retry is pending replaces it, keeping the budget.
   assert.equal(controller.onRunFailure('model_error'), true);
   p = controller.pending!;
   assert.equal(p.retriesUsed, 0, 'the first retry never fired, so none is consumed');
-  assert.equal(fires[fires.length - 1], 2000);
+  assert.equal(fires[fires.length - 1], 10000);
 
-  // Each fired retry consumes one slot; backoff doubles: 2s, 4s, 8s.
+  // Each fired retry consumes one slot; backoff doubles: 10s, 20s, 40s.
   controller.cancelPending();
   assert.equal(controller.pending, undefined);
   const realTimers = new AutoRetryContinue(DEFAULT_AUTO_RETRY_CONTINUE, { setTimer: (_ms, run) => { run(); return () => {}; }, onFire: () => {} });
@@ -114,13 +115,32 @@ test('#202: auto-continue retries with exponential backoff and an attempt cap', 
 });
 
 test('#202: backoff doubles per attempt and clamps at the cap', () => {
-  assert.equal(retryDelayMs(DEFAULT_AUTO_RETRY_CONTINUE, 1), 2000);
-  assert.equal(retryDelayMs(DEFAULT_AUTO_RETRY_CONTINUE, 2), 4000);
-  assert.equal(retryDelayMs(DEFAULT_AUTO_RETRY_CONTINUE, 3), 8000);
-  assert.equal(retryDelayMs({ baseDelayMs: 2000, maxDelayMs: 60000 }, 7), 60000);
+  assert.equal(retryDelayMs(DEFAULT_AUTO_RETRY_CONTINUE, 1), 10000);
+  assert.equal(retryDelayMs(DEFAULT_AUTO_RETRY_CONTINUE, 2), 20000);
+  assert.equal(retryDelayMs(DEFAULT_AUTO_RETRY_CONTINUE, 3), 40000);
+  assert.equal(retryDelayMs({ baseDelayMs: 10000, maxDelayMs: 60000 }, 7), 60000);
 });
 
-test('#202: non-retryable run failures and missing capability never auto-continue', () => {
+test('#202: quota/billing and TLS/EPROTO errors are retried like any other failure (resolved #202 decisions)', () => {
+  // The Fleet continue-retry layer does NOT inherit pi-ai's non-retryable classification: a 5h
+  // usage window is eventually restored and TLS/EPROTO handshake text is transient transport.
+  for (const reason of ['model_error']) {
+    for (const detail of [
+      'insufficient_quota: You exceeded your current quota',
+      'Monthly usage limit reached',
+      'billing error: payment method declined',
+      'The TLS handshake failed. Does the server speak TLS on this port?',
+      'write EPROTO 1:error:1408F10B:SSL routines:ssl3_get_record:wrong version number',
+      'some totally unknown provider failure',
+    ]) {
+      const c = new AutoRetryContinue(DEFAULT_AUTO_RETRY_CONTINUE, { setTimer: () => () => {} });
+      assert.equal(c.onRunFailure(reason), true, `a ${detail} failure schedules an automatic continue`);
+      c.cancelPending();
+    }
+  }
+});
+
+test('#202: operator-caused stops and missing capability never auto-continue', () => {
   const controller = new AutoRetryContinue(DEFAULT_AUTO_RETRY_CONTINUE, {
     canContinue: () => true,
     setTimer: () => () => {},
@@ -241,7 +261,7 @@ test('#202: a model_error failure schedules the auto-continue in front of the un
   const note = find(h.root, (n: any) => hasClass(n, 'auto-retry-note'));
   assert.ok(note, 'the auto-continue note renders');
   const noteText = text(note);
-  assert.match(noteText, /auto-retrying \(attempt 1 of 4\) in [12] s/, `got: ${noteText}`);
+  assert.match(noteText, /auto-retrying \(attempt 1 of 4\) in 10 s/, `got: ${noteText}`);
   // The manual affordance stays, unchanged, in the run-failure block.
   const runFailureEntry = find(h.root, (n: any) => hasClass(n, 'entry') && text(n).includes('Run stopped'));
   assert.ok(runFailureEntry);
@@ -251,8 +271,9 @@ test('#202: a model_error failure schedules the auto-continue in front of the un
   // The note sits before the run-failure block in document order.
   const order = all(h.root);
   assert.ok(order.indexOf(note) < order.indexOf(runFailureEntry), 'the countdown leads the manual button block');
-  // It fires automatically: the continue runs without a new message, then the run resumes.
-  await new Promise((r) => setTimeout(r, 2300));
+  // It fires automatically after the 10s first backoff: the continue runs without a new message.
+  const deadline = Date.now() + 11500;
+  while (h.continueCalls.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
   assert.equal(h.continueCalls.length, 1, 'the scheduled continue fired');
   assert.equal(h.attemptCalls.length, 1);
   await h.set(undefined, true);
@@ -261,7 +282,7 @@ test('#202: a model_error failure schedules the auto-continue in front of the un
   await nextTick();
   assert.equal(find(h.root, (n: any) => hasClass(n, 'auto-retry-note')), undefined, 'the note clears once the run resumes');
   h.app.unmount();
-}, { timeout: 10000 });
+}, { timeout: 20000 });
 
 test('#202: after the attempt cap the failure surfaces as today, without an auto-continue note', async () => {
   const h = mountAgentView();

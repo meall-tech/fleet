@@ -5,7 +5,11 @@
  * those attempts are exhausted the run fails and the operator has to press Continue manually. This
  * helper retries that continue action on its own — exponential backoff, a capped number of attempts,
  * cancel on any user action or a fresh run — so an overnight transient failure recovers unattended.
- * Quota/billing failures are excluded: a retry cannot fix a usage cap (fail fast upstream).
+ * Per resolved operator decisions on #202: ANY error that stops the agent is retried, including
+ * quota/billing/usage-limit failures (a Codex/OpenCode-style 5h usage window is eventually
+ * restored, so the first continue waits 10 seconds and the backoff grows from there) and transport
+ * errors the upstream classifier does not retry (TLS/EPROTO handshake text). Only operator-caused
+ * stops (an interrupt, or nothing-to-answer) fail fast as before.
  */
 import { ref, watch, type Ref, type WatchStopHandle } from "vue";
 
@@ -14,15 +18,17 @@ export interface AutoRetryContinuePolicy {
   maxRetries: number;
   baseDelayMs: number;
   maxDelayMs: number;
-  /** Run-failure reasons worth an automatic continue; anything else surfaces as today. */
-  retryableReasons: readonly string[];
+  /** Run-failure reasons that surface as today without an automatic continue (operator-caused). */
+  nonRetryableReasons: readonly string[];
 }
 
 export const DEFAULT_AUTO_RETRY_CONTINUE: AutoRetryContinuePolicy = {
   maxRetries: 3,
-  baseDelayMs: 2000,
+  baseDelayMs: 10_000,
   maxDelayMs: 60000,
-  retryableReasons: ["model_error"],
+  // Only operator-caused stops fail fast; every error class (quota, billing, TLS, unknown)
+  // is retried with the same exponential-backoff policy.
+  nonRetryableReasons: ["interrupted", "nothing_to_answer"],
 };
 
 /** Exponential backoff for one continue retry: `baseDelayMs * 2^(attempt-1)`, capped. */
@@ -76,7 +82,7 @@ export class AutoRetryContinue {
   /** Run ended with a failure: schedule the first (or next) automatic continue. Returns true if scheduled. */
   onRunFailure(reason: string): boolean {
     if (this.deps.canContinue?.() === false) return false;
-    if (!this.policy.retryableReasons.includes(reason)) return false;
+    if (this.policy.nonRetryableReasons.includes(reason)) return false;
     if (this.state.value.retriesUsed >= this.policy.maxRetries) return false;
     const attempt = this.state.value.retriesUsed + 1;
     const delay = retryDelayMs(this.policy, attempt);
