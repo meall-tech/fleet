@@ -529,7 +529,12 @@ ${JSON.stringify({issueBody:target.body,instructions,report,evidenceHistory})}`,
               }
             }
             if (!url) throw new Error('No confirmed PR: implementation is not complete.');
-            // Preservation and cleanup must succeed before publishing any success claim.
+            // Cleanup is a visible fourth phase and must succeed before any
+            // success claim (ready-for-review mark, comments, completion).
+            // It re-verifies that the run really succeeded: the PR is open on
+            // the preserved branch (checked above) and the worktree HEAD is
+            // pushed to origin (checked inside cleanupPreservedWorktree).
+            await progress(3);
             await memo('cleanup-preserved', async () => {
               await cleanupPreservedWorktree(cwd, worktree, target.branch, runtime.signal, task.id, issue);
               return true;
@@ -578,6 +583,15 @@ ${JSON.stringify({issueBody:target.body,instructions,report,evidenceHistory})}`,
               if (target && worktree) recovery = '\n' + await preserveCommittedWork(worktree, target.branch, runtime.signal, {cwd: await runtime.memo('cwd', context), issue: task.input.input.issue, taskId: task.id});
             } catch (failure) { recovery = `\nRecovery push failed: ${failure.message}. Worktree retained.`; }
           }
+          // Surface the recovery outcome on the cleanup phase itself, not only
+          // inside the raw error string.
+          if (implementing && recovery) await runtime.commit(async tx => {
+            const run = (await tx.doc(JobRuns, task.conversationId)).items[String(task.id)];
+            const index = definition.phases.findIndex(p => p.id === 'cleanup');
+            const phase = run.phases[index >= 0 ? index : run.phases.length - 1];
+            if (phase && phase.status !== 'done') phase.summary = recovery.trim().split('\n')[0];
+            return {status: 'running', checkpoint: task.state.checkpoint};
+          }, context);
           await finish((error instanceof SyntaxError ? 'A worker returned invalid JSON; stopped before publication.' : error.message) + recovery, true);
         }
       } },
@@ -597,8 +611,16 @@ ${JSON.stringify({issueBody:target.body,instructions,report,evidenceHistory})}`,
           run.status = 'aborted';
           run.error = 'Stopped. Any implementation worktree is retained for preservation/recovery; no implementation success is claimed. ' + recovery;
           run.updatedAt = run.endedAt = now;
+          // The recovery outcome belongs on the cleanup phase, not only in the
+          // raw error string, so the run card shows what happened to the worktree.
+          const cleanupIndex = definition.phases.findIndex(p => p.id === 'cleanup');
+          const cleanupPhase = run.phases[cleanupIndex >= 0 ? cleanupIndex : run.phases.length - 1];
+          if (cleanupPhase && cleanupPhase.status !== 'done') {
+            cleanupPhase.status = 'aborted';
+            cleanupPhase.summary = (recovery ? recovery.trim().split('\n')[0] : 'Stopped before cleanup; any worktree is retained for recovery.').slice(0, 300);
+          }
           for (const phase of run.phases) {
-            if (phase.status === 'done') continue;
+            if (phase === cleanupPhase || phase.status === 'done') continue;
             phase.status = phase.status === 'running' ? 'aborted' : 'skipped';
             phase.endedAt = now;
           }
