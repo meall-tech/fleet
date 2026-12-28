@@ -51,6 +51,7 @@ const rowFor = (item, isPull) => ({
   state: item.state,
   draft: isPull ? Boolean(item.draft) : false,
   url: String(item.html_url ?? ""),
+  ...(isPull ? { headSha: String(item.head?.sha ?? "") } : {}),
   labels: (Array.isArray(item.labels) ? item.labels : [])
     .map(label => typeof label === "string" ? label : label?.name)
     .filter(name => typeof name === "string")
@@ -77,14 +78,38 @@ export async function collectOverview(call, repo) {
   let commits;
   try {
     const raw = await call(["api", "--hostname", "github.com", `repos/${repo}/commits?per_page=${COMMIT_LIMIT}`]);
-    commits = (Array.isArray(raw) ? raw : []).slice(0, COMMIT_LIMIT).map(entry => ({
+    commits = await Promise.all((Array.isArray(raw) ? raw : []).slice(0, COMMIT_LIMIT).map(async entry => ({
       sha: String(entry?.sha ?? "").slice(0, 40),
       title: truncate(entry?.commit?.message?.split("\n", 1)[0] ?? "", ROW_TITLE_LIMIT),
       url: String(entry?.html_url ?? ""),
+      author: String(entry?.author?.login ?? entry?.commit?.author?.name ?? ""),
+      date: String(entry?.commit?.author?.date ?? ""),
+      // Parent SHAs power the horizontal commit-graph strip in the panel.
+      parents: (Array.isArray(entry?.parents) ? entry.parents : []).map(parent => String(parent?.sha ?? "")).filter(Boolean),
+      // Associated pull request per commit (best effort; empty when unavailable).
+      pull: null,
+    })));
+    await Promise.all(commits.map(async commit => {
+      if (!commit.sha) return;
+      try {
+        const associated = await call(["api", "--hostname", "github.com", `repos/${repo}/commits/${commit.sha}/pulls`]);
+        const first = (Array.isArray(associated) ? associated : [])[0];
+        if (first?.number) commit.pull = { number: Number(first.number), title: truncate(first.title, ROW_TITLE_LIMIT), url: String(first.html_url ?? "") };
+      } catch { /* association stays null rather than failing the refresh */ }
     }));
   } catch {
     commits = []; // Empty/new repositories have no commits; counts still publish.
   }
+
+  // Branch tips for the commit-graph lanes (best effort, bounded).
+  let branches = [];
+  try {
+    const raw = await call(["api", "--hostname", "github.com", `repos/${repo}/branches?per_page=100`]);
+    branches = (Array.isArray(raw) ? raw : []).slice(0, 30).map(branch => ({
+      name: String(branch?.name ?? ""),
+      sha: String(branch?.commit?.sha ?? ""),
+    })).filter(branch => branch.name && branch.sha);
+  } catch { /* the graph renders without branch tips */ }
 
   return {
     status: "ok",
@@ -104,6 +129,7 @@ export async function collectOverview(call, repo) {
     issues: sortedRows(issueRows.map(row => rowFor(row, false))),
     pulls: sortedRows(pulls.map(row => rowFor(row, true))),
     commits,
+    branches,
   };
 }
 
