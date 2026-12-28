@@ -104,6 +104,10 @@ test('success path: cleanup runs after the report phase and before any final com
   assert.match(run.result, /pull\/5/);
   assert.equal(run.phases[2].status, 'done');
   assert.equal(run.phases[3].status, 'done');
+  // Plain success is reported explicitly on the Cleanup phase, and the run
+  // result no longer references the removed worktree path.
+  assert.match(run.phases[3].summary, /Worktree removed after verifying branch fleet\/issue-5 is preserved on origin/);
+  assert.doesNotMatch(run.result ?? '', /Worktree:/);
 });
 
 test('cleanup refusal fails the run with the offending path and posts no success claims', async () => {

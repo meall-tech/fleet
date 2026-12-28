@@ -539,6 +539,22 @@ ${JSON.stringify({issueBody:target.body,instructions,report,evidenceHistory})}`,
               await cleanupPreservedWorktree(cwd, worktree, target.branch, runtime.signal, task.id, issue);
               return true;
             });
+            // Plain success must be reported as such on the Cleanup phase: the
+            // worktree was removed after the branch was verified preserved on
+            // origin (finish() would otherwise only leave its generic first
+            // line, which still mentions the now-deleted worktree path).
+            await runtime.commit(async tx => {
+              const run = (await tx.doc(JobRuns, task.conversationId)).items[String(task.id)];
+              const index = definition.phases.findIndex(p => p.id === 'cleanup');
+              const phase = run.phases[index >= 0 ? index : run.phases.length - 1];
+              const now = runtime.now();
+              phase.status = 'done';
+              phase.endedAt = now;
+              phase.summary = `Worktree removed after verifying branch ${target.branch} is preserved on origin.`;
+              run.updatedAt = now;
+              return {status: 'running', checkpoint: task.state.checkpoint};
+            }, context);
+            closures.active.value = definition.phases.length; // Keep finish() from overwriting the explicit cleanup summary.
             const confirmed = await chooseTarget(cwd, runtime.signal, repo, issue);
             if (confirmed.pr !== url || confirmed.branch !== target.branch || !confirmed.prNumber) throw new Error('PR identity changed after preservation; review readiness was not published.');
             const pr = await github(['api','--hostname','github.com',`repos/${repo}/pulls/${confirmed.prNumber}`],cwd,runtime.signal);
@@ -546,7 +562,7 @@ ${JSON.stringify({issueBody:target.body,instructions,report,evidenceHistory})}`,
             if (pr.draft) await github(['api','graphql','-f','query=mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id}}}','-f',`id=${pr.node_id}`],cwd,runtime.signal);
             await postComment(confirmed.prNumber,'final',`Ready for testing and review.\n\n${report}`);
             await postComment(issue,'issue-final',`Implementation ready for review: ${url}\n\n${report}`);
-            return await finish(`${url ? `Pull request: ${url}` : 'No PR opened: no confirmed pushed changes ready for a draft.'}\nWorktree: ${worktree}\nBranch: ${target.branch}\n\n${report}`);
+            return await finish(`Pull request: ${url}\nBranch: ${target.branch}\n\n${report}`);
           }
           const chain = definition.id === 'github-issue-create-implement';
           const flow = await createIssueFlow({chain, task, runtime, session, context, closures: closures.closures});
