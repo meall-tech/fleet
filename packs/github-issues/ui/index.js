@@ -230,9 +230,11 @@ class FleetGithubOverview extends HTMLElement {
         <span class="chip chip-${chip.tone}">${escapeHtml(chip.label)}${row.draft && chip.tone !== "draft" ? " · draft" : ""}</span>
         <span class="num">#${Number(row.number)}</span>
         <span class="title">${escapeHtml(row.title)}</span>
-        ${updated ? `<span class="meta" title="${escapeHtml(row.updatedAt ?? "")}">${escapeHtml(updated)}</span>` : ""}
+        <span class="rowright">
+          ${(row.labels ?? []).length ? this.#labelChips(row.labels) : ""}
+          ${updated ? `<span class="meta" title="${escapeHtml(row.updatedAt ?? "")}">${escapeHtml(updated)}</span>` : ""}
+        </span>
       </span>
-      ${(row.labels ?? []).length ? this.#labelChips(row.labels) : ""}
     </button>`;
   }
 
@@ -368,10 +370,11 @@ ${fleetTokens}
       .rowbtn{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-items:start;width:100%;text-align:left;padding:9px 10px;background:transparent;border:1px solid transparent;border-radius:var(--radius,8px);box-shadow:none}
       .rowbtn:hover:not(:disabled){background:var(--hover);color:inherit;border-color:var(--line)}
       .rowbtn.focused{background:rgb(var(--accent-rgb) / .1);border-color:rgb(var(--accent-rgb) / .5);color:inherit}
-      .rowhead{display:flex;align-items:baseline;gap:9px;min-width:0}
+      .rowhead{display:flex;align-items:center;gap:9px;min-width:0}
       .rowhead .chip{flex:none}
       .rowhead .num{font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--muted-foreground,var(--secondary));white-space:nowrap;flex:none}
-      .rowhead .meta{margin-left:auto;font-size:.7rem;color:var(--muted-foreground,var(--secondary));white-space:nowrap;flex:none;padding-left:8px}
+      .rowright{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none;min-width:0;flex-wrap:wrap;justify-content:flex-end}
+      .rowright .meta{font-size:.7rem;color:var(--muted-foreground,var(--secondary));white-space:nowrap;flex:none}
       .rowbtn .title{flex:1 1 auto;min-width:0;font-weight:560;color:var(--foreground);font-size:.85rem;line-height:1.45;overflow-wrap:anywhere;white-space:normal;text-align:left}
       .group{display:flex;align-items:center;gap:6px;font-size:.68rem;font-weight:680;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground,var(--secondary));padding:8px 2px 2px}
       .chip{display:inline-flex;align-items:center;font-size:.66rem;font-weight:660;text-transform:uppercase;letter-spacing:.04em;padding:2.5px 9px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;vertical-align:baseline;line-height:1.5}
@@ -417,7 +420,7 @@ ${fleetTokens}
       .comment-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
       .comment .md{background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:var(--radius,8px);padding:8px 10px}
       @media(max-width:900px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
-      @media(max-width:768px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:8px 10px}.rowbtn{padding:8px}.rowhead{flex-wrap:wrap;row-gap:4px}.rowhead .meta{margin-left:0}}
+      @media(max-width:768px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:8px 10px}.rowbtn{padding:8px}.rowhead{flex-wrap:wrap;row-gap:4px}.rowright{margin-left:0}}
       @media(max-width:480px){section{gap:12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
     </style><section class="fleet-pack" aria-label="GitHub panel">
     </style><section class="fleet-pack" aria-label="GitHub panel">
@@ -427,8 +430,7 @@ ${fleetTokens}
       </div>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
       ${ready ? `<p class="hint">${escapeHtml(o.repository.description || "(no description)")}</p>` : this.#pending.refresh ? `<p class="hint" role="status"><span class="spin" aria-hidden="true"></span> Collecting repository state with gh on the core…</p>` : `<p class="hint" role="status">No overview yet. Select an agent, then press Refresh to collect repository state with gh on the core.</p>`}
-      ${stats}
-      ${commits}
+      ${this.#openNumber == null ? `${stats}${commits}` : ""}
       ${detailView || this.#listView()}
     </section>`;
   }
