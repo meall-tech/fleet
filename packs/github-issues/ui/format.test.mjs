@@ -99,27 +99,3 @@ test("labelColor is deterministic and bounded to the palette", () => {
     assert.match(fg, /^hsl\(/);
   }
 });
-
-test("commitGraph lays the chain on one lane and offsets branch tips", async () => {
-  const { commitGraph } = await import("./format.js");
-  const commits = [
-    { sha: "c1", title: "one", parents: ["c2"], author: "a", date: "2026-01-01T00:00:00Z" },
-    { sha: "c2", title: "two", parents: [], author: "", date: "" },
-  ];
-  const graph = commitGraph(commits, [{ name: "feature", sha: "c2" }]);
-  assert.equal(graph.dots.length, 3);
-  const commitDots = graph.dots.filter((dot) => dot.kind === "commit");
-  assert.equal(commitDots[0].y, commitDots[1].y); // straight chain
-  const branch = graph.dots.find((dot) => dot.kind === "branch");
-  assert.equal(branch.branch, "feature");
-  assert.notEqual(branch.y, commitDots[0].y); // tip sits on an offset lane
-  assert.ok(graph.edges.some((edge) => edge.x2 > edge.x1)); // child -> older parent to the right
-});
-
-test("commitGraph skips tips outside the visible window and degrades on empty input", async () => {
-  const { commitGraph } = await import("./format.js");
-  assert.equal(commitGraph([], [{ name: "x", sha: "nope" }]).dots.length, 0);
-  const graph = commitGraph([{ sha: "a", title: "t", parents: ["ghost"] }], []);
-  assert.equal(graph.dots.length, 1);
-  assert.equal(graph.edges.length, 0); // parent not visible: no phantom edge
-});

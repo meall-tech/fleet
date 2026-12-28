@@ -216,39 +216,8 @@ class FleetGithubOverview extends HTMLElement {
     return `<div class="stat" role="listitem"><span class="dot dot-${tone}" aria-hidden="true"></span><span class="stat-text"><span class="stat-num">${count(value)}</span><span class="stat-label">${escapeHtml(label)}</span></span></div>`;
   }
 
-  #graphHtml(o) {
-    const commits = o.commits ?? [];
-    if (!commits.length) return "";
-    // Open PR heads join the graph as branch tips pointing at their head commit.
-    const prHeads = (o.pulls ?? []).filter((row) => row.state === "open" && row.headSha)
-      .map((row) => ({ name: `PR #${Number(row.number)}${row.draft ? " (draft)" : ""}`, sha: row.headSha, url: row.url }));
-    const branches = [...(o.branches ?? []).map((branch) => ({ ...branch, url: `${(o.repository?.url ?? "").replace(/\/$/, "")}/tree/${encodeURIComponent(branch.name)}` })), ...prHeads];
-    const graph = commitGraph(commits, branches);
-    const edges = graph.edges.map((edge) => edge.curve
-      ? `<path d="M ${edge.x1} ${edge.y1} C ${edge.x1} ${(edge.y1 + edge.y2) / 2}, ${edge.x2} ${(edge.y1 + edge.y2) / 2}, ${edge.x2} ${edge.y2}" />`
-      : `<path d="M ${edge.x1} ${edge.y1} L ${edge.x2} ${edge.y2}" />`).join("");
-    const dots = graph.dots.map((dot, index) => {
-      const safe = safeGitHubUrl(dot.pull?.url ?? "");
-      const popRows = [
-        `<strong>${escapeHtml(dot.kind === "branch" ? dot.branch : dot.title)}</strong>`,
-        dot.kind === "commit"
-          ? `<span class="popmono">${escapeHtml(shortSha(dot.sha))}</span>${dot.author ? ` · ${escapeHtml(dot.author)}` : ""}${dot.date ? ` · ${escapeHtml(relativeTime(dot.date, Date.now()))}` : ""}`
-          : `<span class="popmono">${escapeHtml(shortSha(dot.sha))}</span>`,
-        dot.pull && safe ? link(safe, `PR #${Number(dot.pull.number)}`) : "",
-      ].filter(Boolean);
-      return `<div class="dotbtn" style="left:${dot.x}px;top:${dot.y}px" tabindex="0" aria-label="${escapeHtml(dot.kind === "branch" ? `branch ${dot.branch}` : dot.title)}">
-        <span class="gdot gdot-${dot.kind}" style="${dot.kind === "branch" ? `border-color:${labelColor(dot.branch)[1]}` : ""}"></span>
-        <div class="pop" role="tooltip">${popRows.join("")}${dot.kind === "branch" ? `<span class="pophint">branch tip</span>` : ""}</div>
-      </div>`;
-    }).join("");
-    return `<div class="graph" role="img" aria-label="Commit graph of the recent commits">
-      <svg width="${graph.width}" height="${graph.height}" viewBox="0 0 ${graph.width} ${graph.height}">${edges}</svg>
-      ${dots}
-    </div>`;
-  }
-
   #labelChips(labels) {
-    return `<span class="labels">${(labels ?? []).map((name) => {
+    return `<span class="labels">${(labels ?? []).slice(0, 4).map((name) => {
       const [background, foreground] = labelColor(name);
       return `<span class="chip-label" style="background:${background};color:${foreground}">${escapeHtml(name)}</span>`;
     }).join("")}</span>`;
@@ -332,7 +301,6 @@ class FleetGithubOverview extends HTMLElement {
     const commits = ready ? `
       <div class="block">
         <h3 class="block-title">Recent commits</h3>
-        ${this.#graphHtml(o)}
         <ul class="commits">${(o.commits ?? []).map((c) => `
           <li><span class="sha">${escapeHtml(shortSha(c.sha))}</span><span class="commit-title">${link(c.url, c.title ?? "")}${c.pull ? ` <span class="hint">· ${link(c.pull.url, `PR #${Number(c.pull.number)}`)}</span>` : ""}</span></li>`).join("") || "<li class=\"hint\">No commits found.</li>"}</ul>
       </div>` : "";
@@ -398,19 +366,6 @@ ${fleetTokens}
       .commits .commit-title{min-width:0;overflow-wrap:anywhere;font-size:.82rem}
       .commits .commit-title a{color:var(--foreground);text-decoration:none}
       .commits .commit-title a:hover{color:var(--accent);text-decoration:underline}
-      .graph{position:relative;overflow-x:auto;overflow-y:hidden;padding:6px 2px;min-width:0}
-      .graph svg{display:block;pointer-events:none}
-      .graph svg path{fill:none;stroke:rgb(var(--border-rgb) / .4);stroke-width:1.6}
-      .dotbtn{position:absolute;transform:translate(-50%,-50%);width:18px;height:18px;display:grid;place-items:center;cursor:pointer;z-index:2}
-      .gdot{width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--surface);box-shadow:0 0 0 1px rgb(var(--accent-rgb) / .5);transition:transform var(--duration-fast) var(--ease-standard)}
-      .gdot-branch{background:var(--surface);border:2px solid var(--accent)}
-      .dotbtn:hover .gdot,.dotbtn:focus-visible .gdot{transform:scale(1.35)}
-      .dotbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
-      .pop{display:none;position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);width:220px;padding:9px 11px;background:var(--elevated);border:1px solid var(--line);border-radius:var(--radius,8px);box-shadow:var(--shadow-2);font-size:.74rem;line-height:1.5;color:var(--foreground);z-index:5;text-align:left;pointer-events:none}
-      .pop strong{display:block;font-weight:640;margin-bottom:2px;overflow-wrap:anywhere}
-      .popmono{font-family:"IBM Plex Mono",monospace;font-size:.7rem;color:var(--accent)}
-      .pophint{display:block;margin-top:3px;color:var(--muted-foreground,var(--secondary));font-size:.66rem}
-      .dotbtn:hover .pop,.dotbtn:focus-visible .pop,.dotbtn:focus-within .pop{display:block}
       .graph:hover .graph-svg,.graph:focus-within .graph-svg{overflow:visible}
       .list{gap:6px;flex:1 1 auto;min-height:0;overflow:visible;padding:2px;align-content:start}
       .list li{min-width:0}
@@ -433,7 +388,7 @@ ${fleetTokens}
       .chip-closed{color:var(--muted-foreground,var(--secondary))}
       .chip-ready{color:var(--accent);border-color:rgb(var(--accent-rgb) / .55);background:rgb(var(--accent-rgb) / .07)}
       .chip-unknown{color:var(--muted-foreground,var(--secondary))}
-      .labels{display:inline-flex;gap:4px;flex-wrap:wrap}
+      .labels{display:grid;grid-template-columns:repeat(2,max-content);justify-content:start;gap:4px}
       .chip-label{font-size:.64rem;font-weight:600;padding:2px 7px;border-radius:999px;white-space:nowrap}
       .toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
       .tabs,.filters{display:flex;gap:2px;background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:9px;padding:3px}
