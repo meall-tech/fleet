@@ -59,3 +59,15 @@ test("stat cards, state chips and Fleet tokens drive the styling", () => {
   assert.match(component, /@media\(max-width:768px\)/);
   assert.match(component, /@media\(max-width:480px\)/);
 });
+
+test("bodies and comments render as sanitized Markdown, rows keep numbers unbroken and the panel fills its height", () => {
+  assert.match(component, /from "\.\/markdown\.js"/);
+  assert.match(component, /renderMarkdown\(detail\.body\)/);
+  assert.match(component, /renderMarkdown\(c\.body\)/);
+  // The number never wraps mid-number; the title is the flexible wrapping line.
+  assert.match(component, /\.rowhead \.num\{[^}]*white-space:nowrap/);
+  assert.match(component, /\.rowbtn \.title\{[^}]*white-space:normal/);
+  // The container stretches: no inner fixed-height scrolling list.
+  assert.match(component, /:host\{display:block;height:100%/);
+  assert.doesNotMatch(component, /max-height:\s*26rem/);
+});

@@ -8,6 +8,7 @@
 // standard authenticated jobs endpoint. Pure formatting lives in format.js.
 import fleetTokens from "./fleet-tokens.js";
 import { OVERVIEW_KIND, DETAIL_KIND, createDocsStore, readDoc } from "./docs.js";
+import { renderMarkdown } from "./markdown.js";
 import {
   escapeHtml, safeGitHubUrl, link, count, shortSha,
   relativeTime, stateChip, filterRows, groupRows, nextCursor, labelColor,
@@ -211,7 +212,7 @@ class FleetGithubOverview extends HTMLElement {
   }
 
   #statCard(value, label, tone) {
-    return `<div class="stat" role="listitem"><span class="dot dot-${tone}" aria-hidden="true"></span><span class="stat-num">${count(value)}</span><span class="stat-label">${escapeHtml(label)}</span></div>`;
+    return `<div class="stat" role="listitem"><span class="dot dot-${tone}" aria-hidden="true"></span><span class="stat-text"><span class="stat-num">${count(value)}</span><span class="stat-label">${escapeHtml(label)}</span></span></div>`;
   }
 
   #labelChips(labels) {
@@ -225,11 +226,13 @@ class FleetGithubOverview extends HTMLElement {
     const chip = stateChip(row);
     const updated = relativeTime(row.updatedAt, Date.now());
     return `<button type="button" data-open="${Number(row.number)}" data-index="${index}" tabindex="-1" class="rowbtn${this.#cursor === index ? " focused" : ""}">
-      <span class="chip chip-${chip.tone}"><span class="dot dot-${chip.tone}" aria-hidden="true"></span>${escapeHtml(chip.label)}${row.draft && chip.tone !== "draft" ? " · draft" : ""}</span>
-      <span class="num">#${Number(row.number)}</span>
+      <span class="rowhead">
+        <span class="chip chip-${chip.tone}"><span class="dot dot-${chip.tone}" aria-hidden="true"></span>${escapeHtml(chip.label)}${row.draft && chip.tone !== "draft" ? " · draft" : ""}</span>
+        <span class="num">#${Number(row.number)}</span>
+        ${updated ? `<span class="meta" title="${escapeHtml(row.updatedAt ?? "")}">${escapeHtml(updated)}</span>` : ""}
+      </span>
       <span class="title">${escapeHtml(row.title)}</span>
-      ${this.#labelChips(row.labels)}
-      <span class="meta">${updated ? `updated ${escapeHtml(updated)}` : ""}</span>
+      ${(row.labels ?? []).length ? this.#labelChips(row.labels) : ""}
     </button>`;
   }
 
@@ -264,13 +267,13 @@ class FleetGithubOverview extends HTMLElement {
     return `
       <div class="toolbar">
         <div class="tabs" role="tablist">
-          <button type="button" role="tab" aria-selected="${this.#tab === "issues"}" data-action="tab-issues">Issues</button>
-          <button type="button" role="tab" aria-selected="${this.#tab === "pulls"}" data-action="tab-pulls">Pull requests</button>
+          <button type="button" role="tab" aria-selected="${this.#tab === "issues"}" data-action="tab-issues"><span class="dot dot-tab-issues" aria-hidden="true"></span>Issues</button>
+          <button type="button" role="tab" aria-selected="${this.#tab === "pulls"}" data-action="tab-pulls"><span class="dot dot-tab-pulls" aria-hidden="true"></span>Pull requests</button>
         </div>
         <div class="filters" role="group" aria-label="Filter by state">${filters}</div>
       </div>
       <ul class="list" tabindex="0" aria-label="j/k to move, Enter to open, Esc to clear">${body}</ul>
-      <p class="hint keys">j / k move focus · Enter opens · Esc clears</p>`;
+      <p class="hint keys"><kbd>j</kbd><kbd>k</kbd> move · <kbd>Enter</kbd> open · <kbd>Esc</kbd> clear</p>`;
   }
 
   #render() {
@@ -285,16 +288,19 @@ class FleetGithubOverview extends HTMLElement {
 
     const stats = ready ? `
       <div class="stats" role="list">
-        ${this.#statCard(o.counts.issuesOpen, "open issues", "open")}
-        ${this.#statCard(o.counts.issuesClosed, "closed issues", "closed")}
-        ${this.#statCard(o.counts.prsDraft, "draft PRs", "draft")}
-        ${this.#statCard(o.counts.prsReady, "ready PRs", "ready")}
-        ${this.#statCard(o.counts.prsClosed, "closed PRs", "closed")}
+        ${this.#statCard(o.counts.issuesOpen, "Open issues", "open")}
+        ${this.#statCard(o.counts.issuesClosed, "Closed issues", "closed")}
+        ${this.#statCard(o.counts.prsDraft, "Draft PRs", "draft")}
+        ${this.#statCard(o.counts.prsReady, "Ready PRs", "ready")}
+        ${this.#statCard(o.counts.prsClosed, "Closed PRs", "closed")}
       </div>` : "";
 
     const commits = ready ? `
-      <h3>Last commits</h3>
-      <ul class="commits">${(o.commits ?? []).map((c) => `<li>${link(c.url, `${shortSha(c.sha)} ${c.title}`)}</li>`).join("") || "<li>No commits found.</li>"}</ul>` : "";
+      <div class="block">
+        <h3 class="block-title">Recent commits</h3>
+        <ul class="commits">${(o.commits ?? []).map((c) => `
+          <li><span class="sha">${escapeHtml(shortSha(c.sha))}</span><span class="commit-title">${link(c.url, c.title ?? "")}</span></li>`).join("") || "<li class=\"hint\">No commits found.</li>"}</ul>
+      </div>` : "";
 
     const detailView = this.#openNumber != null ? `
       <div class="detail">
@@ -305,9 +311,11 @@ class FleetGithubOverview extends HTMLElement {
           <p class="hint">${selected.updatedAt ? `updated ${escapeHtml(relativeTime(selected.updatedAt, Date.now()))}` : ""} ${safeGitHubUrl(selected.url) ? `· ${link(selected.url, "view on GitHub")}` : ""}</p>`
         : `<h3 class="hint">Item #${this.#openNumber}</h3>`}
         ${detail?.ready && detail.number === this.#openNumber ? `
-          <pre class="body">${escapeHtml(detail.body || "(no body)")}</pre>
-          <h4>Comments (${count(detail.comments?.length)})</h4>
-          <ul class="comments">${(detail.comments ?? []).map((c) => `<li><strong>${escapeHtml(c.author)}</strong> <span class="hint">${escapeHtml(c.createdAt)}</span><pre>${escapeHtml(c.body)}</pre></li>`).join("") || "<li class=\"hint\">No comments.</li>"}</ul>
+          <div class="md body" tabindex="0">${renderMarkdown(detail.body) || "<p class=\"hint\">(no body)</p>"}</div>
+          <h4 class="block-title">Comments (${count(detail.comments?.length)})</h4>
+          <ul class="comments">${(detail.comments ?? []).map((c) => `<li class="comment">
+            <div class="comment-head"><strong>${escapeHtml(c.author)}</strong><span class="hint">${escapeHtml(c.createdAt ?? "")}</span></div>
+            <div class="md">${renderMarkdown(c.body) || "<p class=\"hint\">(empty)</p>"}</div></li>`).join("") || "<li class=\"hint\">No comments.</li>"}</ul>
           ${detail.commentable ? `
             <label class="hint" for="gh-comment">Comment as ${escapeHtml(detail.kind === "pull" ? "pull request comment" : "issue comment")}</label>
             <textarea name="comment" id="gh-comment" rows="3" placeholder="Write a comment…">${escapeHtml(this.#draftComment)}</textarea>
@@ -320,54 +328,67 @@ class FleetGithubOverview extends HTMLElement {
 
     this.shadowRoot.innerHTML = `<style>
 ${fleetTokens}
-      :host{display:block;font:inherit;color:inherit;min-width:0;max-width:100%;line-height:1.5}
+      :host{display:block;height:100%;min-height:0;font:inherit;color:inherit;min-width:0;max-width:100%;line-height:1.5}
       *,*::before,*::after{box-sizing:border-box;margin:0}
-      section{display:grid;gap:12px;min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-1)}
+      section{display:flex;flex-direction:column;gap:12px;min-height:100%;width:100%;min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-1)}
       h2,h3,h4{margin:0;font-family:var(--font-title,inherit);font-weight:650;line-height:1.35;overflow-wrap:anywhere}
       h2{font-size:1.05rem;letter-spacing:-.01em}h3{font-size:.95rem}h4{font-size:.85rem}
       p,.hint{margin:0;color:var(--muted-foreground,var(--secondary));font-size:.8rem;overflow-wrap:anywhere}
       a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:2px}
+      kbd{font-family:"IBM Plex Mono",monospace;font-size:.68rem;color:var(--muted-foreground,var(--secondary));background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;margin:0 1px}
       .head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
       button{font:inherit;font-weight:550;color:inherit;background:var(--elevated);border:1px solid var(--line);border-radius:7px;padding:6px 11px;cursor:pointer;transition:border-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard),background var(--duration-fast) var(--ease-standard)}
       button:hover:not(:disabled){border-color:rgb(var(--accent-rgb) / .55);color:var(--accent)}
-      button:focus-visible,a:focus-visible,textarea:focus-visible,.list:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      button:focus-visible,a:focus-visible,textarea:focus-visible,.list:focus-visible,.md:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       button:disabled{opacity:.55;cursor:not-allowed}
       .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-      .stat{display:grid;gap:2px;justify-items:start;padding:10px 12px;background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:var(--radius-lg,11px);box-shadow:var(--shadow-1)}
-      .stat-num{font-size:1.2rem;font-weight:680;letter-spacing:-.01em;color:var(--foreground)}
-      .stat-label{font-size:.72rem;color:var(--muted-foreground,var(--secondary))}
-      .dot{display:inline-block;width:.55em;height:.55em;border-radius:50%;vertical-align:.02em;margin-right:.35em}
-      .dot-open{background:var(--success)}
-      .dot-closed{background:rgb(var(--border-rgb) / .45)}
+      .stat{display:flex;align-items:center;gap:9px;padding:10px 12px;background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:var(--radius-lg,11px);box-shadow:var(--shadow-1);min-width:0}
+      .stat .dot{width:8px;height:8px;flex:none}
+      .stat-text{display:grid;gap:1px;min-width:0}
+      .stat-num{font-size:1.15rem;font-weight:700;letter-spacing:-.01em;line-height:1.1;color:var(--foreground);font-variant-numeric:tabular-nums}
+      .stat-label{font-size:.68rem;font-weight:560;color:var(--muted-foreground,var(--secondary));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}
+      .dot-open,.dot-tab-issues{background:var(--success)}
+      .dot-closed{background:rgb(var(--border-rgb) / .4)}
       .dot-draft{background:var(--warn)}
-      .dot-ready{background:var(--accent)}
-      .dot-unknown{background:rgb(var(--border-rgb) / .45)}
-      .commits,.list,.comments{margin:0;padding:0;list-style:none;display:grid;gap:6px;min-width:0}
-      .commits li,.list li,.comments li{min-width:0;overflow-wrap:anywhere}
-      .list{gap:4px;max-height:26rem;overflow:auto;padding:2px}
-      .rowbtn{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;gap:6px 10px;align-items:center;width:100%;text-align:left;padding:7px 10px;background:transparent;border:1px solid transparent;border-radius:var(--radius,8px);box-shadow:none}
+      .dot-ready,.dot-tab-pulls{background:var(--accent)}
+      .dot-unknown{background:rgb(var(--border-rgb) / .4)}
+      .block{display:grid;gap:6px;min-width:0}
+      .block-title{font-size:.72rem;font-weight:680;text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground,var(--secondary))}
+      .commits,.list,.comments{margin:0;padding:0;list-style:none;display:grid;gap:4px;min-width:0}
+      .commits{gap:0}
+      .commits li{display:flex;align-items:baseline;gap:10px;min-width:0;padding:5px 4px;border-bottom:1px solid rgb(var(--border-rgb) / .07)}
+      .commits li:last-child{border-bottom:none}
+      .commits .sha{font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--accent);background:rgb(var(--accent-rgb) / .09);border-radius:5px;padding:1px 6px;flex:none}
+      .commits .commit-title{min-width:0;overflow-wrap:anywhere;font-size:.82rem}
+      .commits .commit-title a{color:var(--foreground);text-decoration:none}
+      .commits .commit-title a:hover{color:var(--accent);text-decoration:underline}
+      .list{gap:2px;flex:1 1 auto;min-height:0;overflow:visible;padding:2px;align-content:start}
+      .list li{min-width:0}
+      .rowbtn{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-items:start;width:100%;text-align:left;padding:8px 10px;background:transparent;border:1px solid transparent;border-radius:var(--radius,8px);box-shadow:none}
       .rowbtn:hover:not(:disabled){background:var(--hover);color:inherit;border-color:var(--line)}
       .rowbtn.focused{background:rgb(var(--accent-rgb) / .1);border-color:rgb(var(--accent-rgb) / .5);color:inherit}
-      .rowbtn .title{font-weight:560;color:var(--foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .rowbtn .num{font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--muted-foreground,var(--secondary))}
-      .rowbtn .meta{font-size:.72rem;color:var(--muted-foreground,var(--secondary));text-align:right;white-space:nowrap}
-      .group{display:flex;align-items:center;gap:6px;font-size:.7rem;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground,var(--secondary));padding:6px 2px 2px}
-      .chip{display:inline-flex;align-items:center;gap:4px;font-size:.68rem;font-weight:640;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
-      .chip-open{color:var(--success);border-color:rgb(var(--success-rgb) / .4)}
-      .chip-draft{color:var(--warn);border-color:rgb(var(--warn-rgb) / .4)}
+      .rowhead{display:flex;align-items:center;gap:8px;min-width:0}
+      .rowhead .num{font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--muted-foreground,var(--secondary));white-space:nowrap;flex:none}
+      .rowhead .meta{margin-left:auto;font-size:.7rem;color:var(--muted-foreground,var(--secondary));white-space:nowrap;flex:none}
+      .rowbtn .title{font-weight:560;color:var(--foreground);font-size:.85rem;line-height:1.4;overflow-wrap:anywhere;white-space:normal}
+      .group{display:flex;align-items:center;gap:6px;font-size:.68rem;font-weight:680;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground,var(--secondary));padding:8px 2px 2px}
+      .chip{display:inline-flex;align-items:center;gap:5px;font-size:.66rem;font-weight:660;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+      .chip .dot{width:6px;height:6px}
+      .chip-open{color:var(--success);border-color:rgb(var(--success-rgb) / .45);background:rgb(var(--success-rgb) / .08)}
+      .chip-draft{color:var(--warn);border-color:rgb(var(--warn-rgb) / .45);background:rgb(var(--warn-rgb) / .08)}
       .chip-closed{color:var(--muted-foreground,var(--secondary))}
-      .chip-ready{color:var(--accent);border-color:rgb(var(--accent-rgb) / .4)}
+      .chip-ready{color:var(--accent);border-color:rgb(var(--accent-rgb) / .45);background:rgb(var(--accent-rgb) / .08)}
       .chip-unknown{color:var(--muted-foreground,var(--secondary))}
-      .labels{display:inline-flex;gap:4px;flex-wrap:wrap;justify-self:end}
-      .chip-label{font-size:.66rem;font-weight:600;padding:2px 7px;border-radius:999px;white-space:nowrap}
+      .labels{display:inline-flex;gap:4px;flex-wrap:wrap}
+      .chip-label{font-size:.64rem;font-weight:600;padding:2px 7px;border-radius:999px;white-space:nowrap}
       .toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-      .tabs{display:flex;gap:6px}
-      .tabs button[aria-selected="true"]{border-color:rgb(var(--accent-rgb) / .7);color:var(--accent);background:rgb(var(--accent-rgb) / .08)}
-      .filters{display:flex;gap:4px;background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:9px;padding:3px}
-      .filters .filter{border:none;background:transparent;box-shadow:none;padding:3px 9px;font-size:.74rem;border-radius:6px;color:var(--muted-foreground,var(--secondary))}
+      .tabs,.filters{display:flex;gap:2px;background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:9px;padding:3px}
+      .tabs button,.filters .filter{border:none;background:transparent;box-shadow:none;padding:4px 10px;font-size:.74rem;font-weight:560;border-radius:6px;color:var(--muted-foreground,var(--secondary))}
+      .tabs button[aria-selected="true"]{background:var(--elevated-2,var(--elevated));color:var(--accent);box-shadow:var(--shadow-1)}
+      .tabs button{display:inline-flex;align-items:center;gap:6px}
       .filters .filter.active{background:var(--elevated-2,var(--elevated));color:var(--foreground);box-shadow:var(--shadow-1)}
-      .keys{opacity:.8}
-      pre{margin:0;min-width:0;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-family:"IBM Plex Mono",monospace;font-size:.75rem}
+      .keys{opacity:.85;padding-top:2px}
       .detail{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px;justify-items:start}
       .detail h3{justify-self:stretch}
       textarea{width:100%;font:inherit;color:inherit;background:var(--surface-2,var(--elevated,#202426));border:1px solid var(--line);border-radius:7px;padding:7px 10px;resize:vertical}
@@ -376,10 +397,25 @@ ${fleetTokens}
       .spin{display:inline-block;width:.8em;height:.8em;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:gh-spin .8s linear infinite;vertical-align:-.1em}
       @keyframes gh-spin{to{transform:rotate(360deg)}}
       @media (prefers-reduced-motion: reduce){.spin{animation-duration:2.4s}}
+      .md{min-width:0;max-width:100%;font-size:.82rem;line-height:1.6;overflow-wrap:anywhere;color:var(--foreground)}
+      .md.body{background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:var(--radius,8px);padding:10px 12px}
+      .md p{margin:0 0 .7em}
+      .md p:last-child{margin-bottom:0}
+      .md h3,.md h4,.md h5,.md h6{margin:.6em 0 .35em;font-size:.9rem}
+      .md ul,.md ol{margin:0 0 .7em;padding-left:1.3em;display:grid;gap:.25em}
+      .md blockquote{margin:0 0 .7em;padding:.35em .8em;border-left:3px solid rgb(var(--accent-rgb) / .5);color:var(--muted-foreground,var(--secondary))}
+      .md hr{border:none;border-top:1px solid var(--line);margin:.8em 0}
+      .md code{font-family:"IBM Plex Mono",monospace;font-size:.76em;background:var(--elevated);border:1px solid var(--line);border-radius:4px;padding:.08em .35em}
+      .md pre{margin:0 0 .7em;padding:.6em .8em;background:var(--elevated);border:1px solid var(--line);border-radius:var(--radius,8px);overflow:auto;max-width:100%}
+      .md pre code{background:transparent;border:none;padding:0;white-space:pre;font-size:.76rem}
+      .comment{display:grid;gap:6px;padding:8px 0;border-bottom:1px solid rgb(var(--border-rgb) / .07);min-width:0}
+      .comment:last-child{border-bottom:none}
+      .comment-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+      .comment .md{background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:var(--radius,8px);padding:8px 10px}
       @media(max-width:900px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
-      @media(max-width:768px){.rowbtn{grid-template-columns:auto auto minmax(0,1fr);grid-template-areas:"chip num title" "chip num labels" "chip num meta";row-gap:2px}
-        .rowbtn .chip{grid-area:chip}.rowbtn .num{grid-area:num}.rowbtn .title{grid-area:title}.rowbtn .labels{grid-area:labels;justify-self:start}.rowbtn .meta{grid-area:meta;text-align:left}}
-      @media(max-width:480px){section{padding:12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:8px 10px}.list{max-height:none}}
+      @media(max-width:768px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:8px 10px}.rowbtn{padding:7px 8px}}
+      @media(max-width:480px){section{padding:12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    </style><section class="fleet-pack" aria-label="GitHub panel">
     </style><section class="fleet-pack" aria-label="GitHub panel">
       <div class="head">
         <h2>${ready ? link(repoUrl, o.repository.name) : "GitHub"}</h2>
