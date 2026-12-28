@@ -49,7 +49,7 @@ export interface AgentViewState {
   inbox: InboxItem[];
   agent: WireAgentState;
   usage: WireUsageState;
-  retry?: { at: number; error: string };
+  retry?: { at: number; attempt: number; error: string };
   runFailure?: WireRunFailure;
   compactionFailure?: WireCompactionFailure;
   compactions: number[];
@@ -62,6 +62,19 @@ export interface AgentViewState {
   /** #162: present when the server had to bound the initial snapshot — older history exists on the
    *  device and can be fetched through `GET /v1/sessions/:s/agents/:a/entries` cursor paging. */
   historyTruncated?: { oldestDropped: number; dropped: number };
+}
+
+/** Whole seconds left until the scheduled retry fires, clamped at 0 for already-due retries. */
+export function retrySecondsLeft(at: number, now: number): number {
+  return Math.max(0, Math.ceil((at - now) / 1000));
+}
+
+/** Operator-facing one-line retry status, shared by the web and TUI clients. */
+export function retryStatusText(
+  retry: { at: number; attempt: number; error: string },
+  now: number,
+): string {
+  return `auto-retrying (attempt ${retry.attempt}) in ${retrySecondsLeft(retry.at, now)} s: ${retry.error}`;
 }
 
 const emptyAgentState = (): AgentViewState => ({
@@ -211,7 +224,9 @@ export class AgentModel extends Emitter {
     this.state.running = !!snapshot.run;
     this.state.agent = snapshot.agent;
     this.state.usage = snapshot.usage;
-    this.state.retry = snapshot.generation?.retry;
+    this.state.retry = snapshot.generation?.retry
+      ? { ...snapshot.generation.retry, attempt: snapshot.generation.attempt }
+      : undefined;
     this.state.runFailure = snapshot.runFailure;
     this.state.compactionFailure = snapshot.compactionFailure;
     this.state.compactions = snapshot.compactions.map((c) => c.taskId);
@@ -338,7 +353,7 @@ export class AgentModel extends Emitter {
         this.state.usage = event.usage;
         return;
       case "auto_retry_start":
-        this.state.retry = { at: event.at, error: event.errorMessage };
+        this.state.retry = { at: event.at, attempt: event.attempt, error: event.errorMessage };
         return;
       case "auto_retry_end":
         this.state.retry = undefined;

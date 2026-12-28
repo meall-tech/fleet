@@ -473,7 +473,7 @@ export interface WireSnapshotEvent {
   generation?: {
     attempt: number;
     message?: WireAssistantMessage;
-    retry?: { at: number; error: string };
+    retry?: { at: number; attempt: number; error: string };
     deferred?: { pollAt: number };
   };
   tools: readonly WireToolSlot[];

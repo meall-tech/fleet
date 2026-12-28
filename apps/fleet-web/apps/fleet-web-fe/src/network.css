@@ -500,6 +500,30 @@
 }
 .retry-note {
   margin-top: 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.auto-retry-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 100%;
+  border: 2px solid rgb(var(--border-rgb) / 0.4);
+  border-top-color: currentColor;
+  animation: auto-retry-spin 0.7s linear infinite;
+  flex-shrink: 0;
+  align-self: center;
+}
+@keyframes auto-retry-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.auto-retry-note {
+  margin-top: 4px;
+}
+.auto-retry-note .hint {
+  margin: 2px 0 0;
 }
 
 /* ---------------------------------------------------------------- dialogs */
