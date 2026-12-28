@@ -7,10 +7,10 @@ export function createPackAuthoringTools(workflow: PackWorkflow, sessionId: stri
   return [
     defineTool({
       name: "pack_authoring_guide",
-      description: "Read Fleet's public pack SDK guide: task-owned subagents, persistent named agents, independent sessions, messaging/history, durable jobs, custom Web UI panels and native Fleet styling. Includes installed sources, build/validation and reviewed upgrades. Public pi-durable APIs are supported; do not mistake private core helpers for the only implementation. Panels register through manifest/module; TUI has no browser modules.",
-      parameters: obj({}),
+      description: "Read Fleet's public pack SDK guide in named sections. Call with NO argument first: you get a compact index of section ids plus the dynamic host header summary (source paths, host versions, installed packs, upgrade policy). Then fetch sections with section: \"<id from the index>\" for full details, examples and code. Dynamic content is also a section: \"header-dynamic\". Covers task-owned subagents, persistent named agents, independent sessions, durable jobs, custom Web UI panels and native Fleet styling, installed sources, build/validation and reviewed upgrades. Public pi-durable APIs are supported; do not mistake private core helpers for the only implementation. Panels register through manifest/module; TUI has no browser modules.",
+      parameters: obj({ section: opt(str()) }),
       replay: "safe",
-      execute: async () => ({ output: [{ type: "text", text: await workflow.guide() }] }),
+      execute: async args => ({ output: [{ type: "text", text: args.section ? await workflow.guideSection(args.section) : await workflow.guideIndex() }] }),
     }),
     defineTool({
       name: "validate_pack",

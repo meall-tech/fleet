@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { execFile } from "node:child_process";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
 import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { PackProposal } from "../../fleet-sdk/src/pack-workflow.js";
@@ -482,6 +484,149 @@ test("guide() fails gracefully naming the missing prompt when neither embedded n
     });
   } finally {
     if (savedBun !== undefined) (globalThis as { Bun?: unknown }).Bun = savedBun;
+    await f.cleanup();
+  }
+});
+
+// #206: pack_authoring_guide is split into named, independently fetchable
+// sections; no argument returns a compact index. Section parsing runs on the
+// single canonical shipped markdown (never a duplicated copy), so every
+// section must stay under the ~10 KB agent tool-output cap.
+const GUIDE_SECTION_CAP = 10_240;
+
+const normalizeGuide = (text: string) => text.split("\n").map(line => line.replace(/\s+$/, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+test("guide index fits the output cap and lists every section id with a purpose", async () => {
+  const f = await fixture();
+  try {
+    const workflow = await f.open();
+    const index = await workflow.guideIndex();
+    assert.ok(Buffer.byteLength(index) < GUIDE_SECTION_CAP, `index is ${Buffer.byteLength(index)} bytes, under the cap`);
+    const ids = [...index.matchAll(/^- ([a-z0-9-]+): /gm)].map(match => match[1]);
+    assert.ok(ids.length >= 8, `index lists ${ids.length} sections`);
+    for (const id of new Set(ids)) assert.match(index, new RegExp(`^- ${id}: \\S`, "m"), `index line for ${id} has a purpose`);
+    assert(index.includes("header-dynamic"), "index references the dynamic header section");
+    assert(index.includes("fetch"), "index points to fetching sections for full details");
+    assert(index.includes("Installed packs (authoritative):"), "index carries the compact dynamic-header summary");
+    assert(index.includes("checkout installs only") || index.includes("(checkout installs only)"), "source-path qualifier survives in the compact summary");
+  } finally { await f.cleanup(); }
+});
+
+test("every section id fetches independently, non-empty and under the cap; sections reconstruct the shipped markdown", async () => {
+  const f = await fixture();
+  try {
+    const workflow = await f.open();
+    const index = await workflow.guideIndex();
+    const ids = ["header-dynamic", ...[...index.matchAll(/^- ([a-z0-9-]+): /gm)].map(match => match[1])];
+    const shipped = await readFile(resolve(import.meta.dirname, "..", "prompts", "pack-authoring.md"), "utf8");
+    const texts: string[] = [];
+    const uniqueIds = [...new Set(ids)];
+    assert.equal(uniqueIds.length, ids.length, "section ids are unique");
+    for (const id of uniqueIds) {
+      const section = await workflow.guideSection(id);
+      assert(section.length > 0, `section ${id} is non-empty`);
+      assert.ok(Buffer.byteLength(section) < GUIDE_SECTION_CAP, `section ${id} is ${Buffer.byteLength(section)} bytes, under the cap`);
+      texts.push(section);
+    }
+    // The shipped guide text is never duplicated: concatenated shipped sections
+    // (all ids except the dynamic header) reproduce the canonical markdown.
+    const header = texts[0];
+    assert(header.includes("checkout installs only"), "first fetched section is header-dynamic");
+    const concatenated = texts.slice(1).map(normalizeGuide).join("\n\n");
+    assert.equal(concatenated, normalizeGuide(shipped), "shipped section texts reconstruct the canonical markdown");
+  } finally { await f.cleanup(); }
+});
+
+test("header-dynamic keeps source paths, host versions, installed packs and upgrade policy available in full", async () => {
+  const f = await fixture();
+  try {
+    const workflow = await f.open();
+    const header = await workflow.guideSection("header-dynamic");
+    assert(header.includes("checkout installs only"), "backend/SDK paths keep the checkout-only qualifier");
+    assert(header.includes(JSON.stringify(versions)), "host compatibility versions are present");
+    assert(header.includes("Installed packs (authoritative):"), "authoritative installed-packs listing is present");
+    assert(header.includes("request_pack_install"), "upgrade policy is present");
+    const index = await workflow.guideIndex();
+    assert(!index.includes("packageDirectory"), "index stays compact: full header detail lives in the header-dynamic section");
+  } finally { await f.cleanup(); }
+});
+
+test("unknown guide section id fails with the full list of valid ids", async () => {
+  const f = await fixture();
+  try {
+    const workflow = await f.open();
+    await assert.rejects(workflow.guideSection("no-such-section"), (error: unknown) => {
+      assert.ok(error instanceof ApiFault);
+      assert.equal(error.code, "invalid");
+      assert(error.message.includes("header-dynamic"));
+      assert(error.message.includes("workflow-and-human-boundary"));
+      return true;
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("guide sections work on the binary path: embedded asset with no on-disk prompts/", async () => {
+  const f = await fixture();
+  const shipped = await readFile(resolve(import.meta.dirname, "..", "prompts", "pack-authoring.md"), "utf8");
+  f.adapter.codeDir = f.dataDir;
+  await rm(join(f.dataDir, "prompts"), { recursive: true, force: true });
+  const savedBun = (globalThis as { Bun?: unknown }).Bun;
+  const embeddedBytes = Buffer.from(shipped);
+  (globalThis as { Bun?: unknown }).Bun = { embeddedFiles: [{
+    name: "/$bunfs/../fleet-prompts/prompts/pack-authoring.md",
+    arrayBuffer: async () => embeddedBytes.buffer.slice(embeddedBytes.byteOffset, embeddedBytes.byteOffset + embeddedBytes.byteLength),
+  }] };
+  try {
+    const workflow = await f.open();
+    const index = await workflow.guideIndex();
+    assert.ok(Buffer.byteLength(index) < GUIDE_SECTION_CAP);
+    assert(index.includes("task-owned-subagents"), "index is served from the embedded copy");
+    const section = await workflow.guideSection("task-owned-subagents");
+    assert(shipped.includes(section.replace(/\n+$/, "")), "binary-path section text is a substring of the embedded markdown");
+    assert.ok(Buffer.byteLength(section) < GUIDE_SECTION_CAP);
+  } finally {
+    (globalThis as { Bun?: unknown }).Bun = savedBun;
+    await f.cleanup();
+  }
+});
+
+test("pack-authoring-guide HTTP route serves full markdown and ?section= sections", async () => {
+  const { default: express } = await import("express");
+  const { Router } = await import("express");
+  const { mountPackWorkflowRoutes } = await import("../src/pack-workflow-routes.js");
+  const { errorMiddleware } = await import("../src/errors.js");
+  const f = await fixture();
+  const app = express(), router = Router();
+  const workflow = await f.open();
+  mountPackWorkflowRoutes(router, workflow, () => f.target);
+  app.use(express.json()); app.use("/v1", router); app.use(errorMiddleware);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}/v1/sessions/original-session/agents/1/pack-authoring-guide`;
+  try {
+    const full = await fetch(base);
+    assert.equal(full.status, 200);
+    const body = await full.json() as { markdown: string };
+    assert(body.markdown.includes("Installed packs (authoritative):"));
+    const shipped = await readFile(resolve(import.meta.dirname, "..", "prompts", "pack-authoring.md"), "utf8");
+    assert(normalizeGuide(body.markdown).endsWith(normalizeGuide(shipped)), "default route keeps the full guide (backwards compatible)");
+    const section = await fetch(`${base}?section=workflow-and-human-boundary`);
+    assert.equal(section.status, 200);
+    const sectionBody = await section.json() as { id: string; markdown: string };
+    assert.equal(sectionBody.id, "workflow-and-human-boundary");
+    assert.equal(sectionBody.markdown, await workflow.guideSection("workflow-and-human-boundary"));
+    assert.ok(Buffer.byteLength(sectionBody.markdown) < GUIDE_SECTION_CAP);
+    const unknown = await fetch(`${base}?section=missing-section`);
+    assert.equal(unknown.status, 400);
+    const unknownBody = await unknown.json() as { error?: { message?: string } };
+    assert.match(unknownBody.error?.message ?? "", /Valid ids:/);
+    const empty = await fetch(`${base}?section=`);
+    assert.equal(empty.status, 400);
+  } finally {
+    const closed = Promise.withResolvers<void>();
+    server.close((error) => error ? closed.reject(error) : closed.resolve());
+    await closed.promise;
     await f.cleanup();
   }
 });
