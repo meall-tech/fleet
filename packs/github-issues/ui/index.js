@@ -227,11 +227,11 @@ class FleetGithubOverview extends HTMLElement {
     const updated = relativeTime(row.updatedAt, Date.now());
     return `<button type="button" data-open="${Number(row.number)}" data-index="${index}" tabindex="-1" class="rowbtn${this.#cursor === index ? " focused" : ""}">
       <span class="rowhead">
-        <span class="chip chip-${chip.tone}"><span class="dot dot-${chip.tone}" aria-hidden="true"></span>${escapeHtml(chip.label)}${row.draft && chip.tone !== "draft" ? " · draft" : ""}</span>
+        <span class="chip chip-${chip.tone}">${escapeHtml(chip.label)}${row.draft && chip.tone !== "draft" ? " · draft" : ""}</span>
         <span class="num">#${Number(row.number)}</span>
+        <span class="title">${escapeHtml(row.title)}</span>
         ${updated ? `<span class="meta" title="${escapeHtml(row.updatedAt ?? "")}">${escapeHtml(updated)}</span>` : ""}
       </span>
-      <span class="title">${escapeHtml(row.title)}</span>
       ${(row.labels ?? []).length ? this.#labelChips(row.labels) : ""}
     </button>`;
   }
@@ -305,7 +305,7 @@ class FleetGithubOverview extends HTMLElement {
     const detailView = this.#openNumber != null ? `
       <div class="detail">
         <button type="button" data-action="back" class="back">← Back to list</button>
-        ${selected ? `<h3><span class="chip chip-${stateChip(selected).tone}"><span class="dot dot-${stateChip(selected).tone}" aria-hidden="true"></span>${escapeHtml(stateChip(selected).label)}</span> ${escapeHtml(selected.title)}
+        ${selected ? `<h3><span class="chip chip-${stateChip(selected).tone}">${escapeHtml(stateChip(selected).label)}</span> ${escapeHtml(selected.title)}
           <span class="hint">#${this.#openNumber}${selected.draft ? " · draft" : ""}</span></h3>
           ${this.#labelChips(selected.labels)}
           <p class="hint">${selected.updatedAt ? `updated ${escapeHtml(relativeTime(selected.updatedAt, Date.now()))}` : ""} ${safeGitHubUrl(selected.url) ? `· ${link(selected.url, "view on GitHub")}` : ""}</p>`
@@ -330,7 +330,7 @@ class FleetGithubOverview extends HTMLElement {
 ${fleetTokens}
       :host{display:block;height:100%;min-height:0;font:inherit;color:inherit;min-width:0;max-width:100%;line-height:1.5}
       *,*::before,*::after{box-sizing:border-box;margin:0}
-      section{display:flex;flex-direction:column;gap:12px;min-height:100%;width:100%;min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-1)}
+      section{display:flex;flex-direction:column;gap:14px;height:100%;min-height:0;width:100%;min-width:0;padding:0;border:none;background:transparent;box-shadow:none;border-radius:0}
       h2,h3,h4{margin:0;font-family:var(--font-title,inherit);font-weight:650;line-height:1.35;overflow-wrap:anywhere}
       h2{font-size:1.05rem;letter-spacing:-.01em}h3{font-size:.95rem}h4{font-size:.85rem}
       p,.hint{margin:0;color:var(--muted-foreground,var(--secondary));font-size:.8rem;overflow-wrap:anywhere}
@@ -365,20 +365,20 @@ ${fleetTokens}
       .commits .commit-title a:hover{color:var(--accent);text-decoration:underline}
       .list{gap:2px;flex:1 1 auto;min-height:0;overflow:visible;padding:2px;align-content:start}
       .list li{min-width:0}
-      .rowbtn{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-items:start;width:100%;text-align:left;padding:8px 10px;background:transparent;border:1px solid transparent;border-radius:var(--radius,8px);box-shadow:none}
+      .rowbtn{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-items:start;width:100%;text-align:left;padding:9px 10px;background:transparent;border:1px solid transparent;border-radius:var(--radius,8px);box-shadow:none}
       .rowbtn:hover:not(:disabled){background:var(--hover);color:inherit;border-color:var(--line)}
       .rowbtn.focused{background:rgb(var(--accent-rgb) / .1);border-color:rgb(var(--accent-rgb) / .5);color:inherit}
-      .rowhead{display:flex;align-items:center;gap:8px;min-width:0}
+      .rowhead{display:flex;align-items:baseline;gap:9px;min-width:0}
+      .rowhead .chip{flex:none}
       .rowhead .num{font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--muted-foreground,var(--secondary));white-space:nowrap;flex:none}
-      .rowhead .meta{margin-left:auto;font-size:.7rem;color:var(--muted-foreground,var(--secondary));white-space:nowrap;flex:none}
-      .rowbtn .title{font-weight:560;color:var(--foreground);font-size:.85rem;line-height:1.4;overflow-wrap:anywhere;white-space:normal}
+      .rowhead .meta{margin-left:auto;font-size:.7rem;color:var(--muted-foreground,var(--secondary));white-space:nowrap;flex:none;padding-left:8px}
+      .rowbtn .title{flex:1 1 auto;min-width:0;font-weight:560;color:var(--foreground);font-size:.85rem;line-height:1.45;overflow-wrap:anywhere;white-space:normal;text-align:left}
       .group{display:flex;align-items:center;gap:6px;font-size:.68rem;font-weight:680;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground,var(--secondary));padding:8px 2px 2px}
-      .chip{display:inline-flex;align-items:center;gap:5px;font-size:.66rem;font-weight:660;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
-      .chip .dot{width:6px;height:6px}
-      .chip-open{color:var(--success);border-color:rgb(var(--success-rgb) / .45);background:rgb(var(--success-rgb) / .08)}
-      .chip-draft{color:var(--warn);border-color:rgb(var(--warn-rgb) / .45);background:rgb(var(--warn-rgb) / .08)}
+      .chip{display:inline-flex;align-items:center;font-size:.66rem;font-weight:660;text-transform:uppercase;letter-spacing:.04em;padding:2.5px 9px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;vertical-align:baseline;line-height:1.5}
+      .chip-open{color:var(--success);border-color:rgb(var(--success-rgb) / .55);background:rgb(var(--success-rgb) / .07)}
+      .chip-draft{color:var(--warn);border-color:rgb(var(--warn-rgb) / .55);background:rgb(var(--warn-rgb) / .07)}
       .chip-closed{color:var(--muted-foreground,var(--secondary))}
-      .chip-ready{color:var(--accent);border-color:rgb(var(--accent-rgb) / .45);background:rgb(var(--accent-rgb) / .08)}
+      .chip-ready{color:var(--accent);border-color:rgb(var(--accent-rgb) / .55);background:rgb(var(--accent-rgb) / .07)}
       .chip-unknown{color:var(--muted-foreground,var(--secondary))}
       .labels{display:inline-flex;gap:4px;flex-wrap:wrap}
       .chip-label{font-size:.64rem;font-weight:600;padding:2px 7px;border-radius:999px;white-space:nowrap}
@@ -389,8 +389,12 @@ ${fleetTokens}
       .tabs button{display:inline-flex;align-items:center;gap:6px}
       .filters .filter.active{background:var(--elevated-2,var(--elevated));color:var(--foreground);box-shadow:var(--shadow-1)}
       .keys{opacity:.85;padding-top:2px}
-      .detail{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px;justify-items:start}
-      .detail h3{justify-self:stretch}
+      .detail{display:grid;gap:12px;border-top:1px solid var(--line);padding-top:14px;justify-items:start}
+      .detail h3{justify-self:stretch;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+      .detail h3 .chip{flex:none;transform:translateY(-1px)}
+      .detail .labels{margin-top:2px}
+      .detail .hint{margin-top:0}
+      .detail .back{margin-bottom:2px}
       textarea{width:100%;font:inherit;color:inherit;background:var(--surface-2,var(--elevated,#202426));border:1px solid var(--line);border-radius:7px;padding:7px 10px;resize:vertical}
       .error{color:var(--danger);font-size:.8rem}
       .back{justify-self:start}
@@ -413,8 +417,8 @@ ${fleetTokens}
       .comment-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
       .comment .md{background:var(--surface-2,var(--elevated));border:1px solid var(--line);border-radius:var(--radius,8px);padding:8px 10px}
       @media(max-width:900px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
-      @media(max-width:768px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:8px 10px}.rowbtn{padding:7px 8px}}
-      @media(max-width:480px){section{padding:12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      @media(max-width:768px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:8px 10px}.rowbtn{padding:8px}.rowhead{flex-wrap:wrap;row-gap:4px}.rowhead .meta{margin-left:0}}
+      @media(max-width:480px){section{gap:12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
     </style><section class="fleet-pack" aria-label="GitHub panel">
     </style><section class="fleet-pack" aria-label="GitHub panel">
       <div class="head">
