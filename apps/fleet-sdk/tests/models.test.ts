@@ -313,7 +313,7 @@ test("#202: a snapshot taken mid-retry exposes the attempt too", () => {
     type: "snapshot",
     snapshot: snapshot([user(1, "hi")], {
       run: { inputs: [1] },
-      generation: { attempt: 1, retry: { from: 1000, at: 9000, error: "ECONNRESET", attempt: 1 } },
+      generation: { attempt: 1, retry: { at: 9000, error: "ECONNRESET", attempt: 1 } },
     }),
     inbox: [],
   });

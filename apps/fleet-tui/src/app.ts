@@ -437,8 +437,9 @@ export class App {
     if ((running || s.retry) && !this.ticker)
       this.ticker = setInterval(() => {
         spinner.frame++;
+        // A pending retry needs a 1 s countdown re-render without touching the 120 ms spinner cadence.
         this.tui.requestRender();
-      }, 250);
+      }, s.retry ? 120 : 1000);
     else if (!running && this.ticker) {
       clearInterval(this.ticker);
       this.ticker = undefined;
