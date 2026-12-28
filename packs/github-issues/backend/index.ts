@@ -544,7 +544,7 @@ ${JSON.stringify({issueBody:target.body,instructions,report,evidenceHistory})}`,
             return await finish(`${url ? `Pull request: ${url}` : 'No PR opened: no confirmed pushed changes ready for a draft.'}\nWorktree: ${worktree}\nBranch: ${target.branch}\n\n${report}`);
           }
           const chain = definition.id === 'github-issue-create-implement';
-          const flow = await createIssueFlow({chain, task, runtime, session, context, closures});
+          const flow = await createIssueFlow({chain, task, runtime, session, context, closures: closures.closures});
           if (!flow.published) return await finish(flow.text, false);
           if (!chain) return await finish(flow.text, false);
           if (!chainShouldImplement(flow)) return await finish(flow.text, false);
