@@ -9,6 +9,36 @@ import type { FleetPackManifest } from "../../fleet-sdk/src/packs.js";
 import type { PackDecisionInput, PackProposal, PackProposalInput, PackValidation } from "../../fleet-sdk/src/pack-workflow.js";
 import { ApiFault, invalid, notFound } from "./errors.js";
 import { embeddedBundle, embeddedFiles } from "./cli/embedded-bundle.js";
+import { GUIDE_OUTPUT_LIMIT, splitGuideSections, type GuideSection } from "./pack-guide-sections.js";
+
+/** Installed pack reference shown in the dynamic guide() header. */
+interface InstalledPackSummary {
+  id: string;
+  version: string;
+  archiveSha256?: string | null;
+  builtIn: boolean;
+  packageDirectory: string;
+  editableSourceDirectory: string | null;
+  components: Record<string, string[]>;
+  editableSourceDiagnostic?: string;
+}
+
+/**
+ * Full installed-pack JSON for the dynamic header, compacted if it would push
+ * the header-dynamic section over the section output cap. Never drops a pack:
+ * the listing stays authoritative (ids/versions/components), only verbosity is cut.
+ */
+const installedPacksJson = (installed: InstalledPackSummary[]) => {
+  const full = JSON.stringify(installed);
+  if (full.length <= GUIDE_OUTPUT_LIMIT / 2) return full;
+  return JSON.stringify(installed.map(pack => ({
+    id: pack.id,
+    version: pack.version,
+    archiveSha256: pack.archiveSha256,
+    components: pack.components,
+    ...(pack.editableSourceDiagnostic ? { editableSourceDiagnostic: pack.editableSourceDiagnostic } : {}),
+  })));
+};
 
 export interface PackTarget { sessionId: string; agentId: string }
 export interface PackWorkflowAdapter {
@@ -180,13 +210,46 @@ export class PackWorkflow {
       },
     };
   }
-  async guide(): Promise<string> {
-    const shipped = await this.shippedGuide();
-    const installed = await Promise.all(this.adapter.packs.list().map(pack => this.collectInstalledPack(pack)));
+  private async installedPacks(): Promise<InstalledPackSummary[]> {
+    return Promise.all(this.adapter.packs.list().map(pack => this.collectInstalledPack(pack)));
+  }
+  /** The dynamic guide() header: source paths, host versions, installed packs and upgrade policy. */
+  private async guideHeader(installed: InstalledPackSummary[]): Promise<string> {
     const browserContract = resolve(this.adapter.codeDir, "../fleet-sdk/src/packs.ts");
     const agentContract = resolve(this.adapter.codeDir, "../fleet-sdk/src/node/agent-runtime.ts");
     const checkoutOnly = " (checkout installs only; a compiled binary has no backend/SDK source tree)";
-    return `Fleet backend source: ${this.adapter.codeDir}${checkoutOnly}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}${checkoutOnly}\nAgent orchestration: ${agentContract}${checkoutOnly} (startSubagent, waitForSubagent). Persistent visible agents: PackSession.ensureAgent + conversation.submit. Independent sessions: host.sessions.start with replay-stable keys. PackSession.harness exposes the public pi-durable Harness/Conversation APIs; a private helper in Fleet jobs.ts is NOT the only way to delegate. Read the orchestration cookbook below before claiming a capability is unavailable.\nBrowser pack contract: ${browserContract}${checkoutOnly} (PackUiModule). Web UI panels use manifest components.ui + runtime.uiEntry and browser custom elements, NOT PackHost methods. TUI does not execute browser modules.\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${JSON.stringify(installed)}\npackageDirectory contains the installed runtime; editableSourceDirectory contains its original authoring files when supplied. Both are read-only references. Copy the complete package into your workspace, then overlay the editable source files onto that workspace copy. Keep its root assets for rebuilding. Never edit, delete or write into an installed package directory. Pack component ownership is listed above.\n\nTo update an installed pack, retain its pack ID, increase its semver version, make the requested changes in your workspace copy, and package the complete pack as a ZIP. Validate it and submit it through request_pack_install; Fleet captures the installed version and archive hash in the proposal. Never approve your own proposal or install, replace or activate a candidate on a live/user core. Isolated disposable-core tests are permitted before review; they are not approval to modify a live installation. An operator must approve the exact candidate archive SHA256 for the live core. A changed installed baseline requires a fresh proposal.\n\n${shipped}`;
+    return `Fleet backend source: ${this.adapter.codeDir}${checkoutOnly}\nSDK source: ${resolve(this.adapter.codeDir, "../fleet-sdk/src")}${checkoutOnly}\nAgent orchestration: ${agentContract}${checkoutOnly} (startSubagent, waitForSubagent). Persistent visible agents: PackSession.ensureAgent + conversation.submit. Independent sessions: host.sessions.start with replay-stable keys. PackSession.harness exposes the public pi-durable Harness/Conversation APIs; a private helper in Fleet jobs.ts is NOT the only way to delegate. Read the orchestration cookbook below before claiming a capability is unavailable.\nBrowser pack contract: ${browserContract}${checkoutOnly} (PackUiModule). Web UI panels use manifest components.ui + runtime.uiEntry and browser custom elements, NOT PackHost methods. TUI does not execute browser modules.\nHost compatibility: ${JSON.stringify(this.adapter.versions)}\nInstalled packs (authoritative): ${installedPacksJson(installed)}\npackageDirectory contains the installed runtime; editableSourceDirectory contains its original authoring files when supplied. Both are read-only references. Copy the complete package into your workspace, then overlay the editable source files onto that workspace copy. Keep its root assets for rebuilding. Never edit, delete or write into an installed package directory. Pack component ownership is listed above.\n\nTo update an installed pack, retain its pack ID, increase its semver version, make the requested changes in your workspace copy, and package the complete pack as a ZIP. Validate it and submit it through request_pack_install; Fleet captures the installed version and archive hash in the proposal. Never approve your own proposal or install, replace or activate a candidate on a live/user core. Isolated disposable-core tests are permitted before review; they are not approval to modify a live installation. An operator must approve the exact candidate archive SHA256 for the live core. A changed installed baseline requires a fresh proposal.`;
+  }
+  /** Full guide: dynamic header plus the shipped markdown (HTTP default, backwards compatible). */
+  async guide(): Promise<string> {
+    return `${await this.guideHeader(await this.installedPacks())}\n\n${await this.shippedGuide()}`;
+  }
+  /** #206: compact index of the named guide sections plus a compact dynamic-header summary. */
+  async guideIndex(): Promise<string> {
+    const sections = await this.guideSections();
+    const packs = (await this.installedPacks()).map(pack => `${pack.id}@${pack.version} ${pack.packageDirectory} [${Object.values(pack.components ?? {}).flat().join(", ") || "no components"}]`).join("; ") || "none";
+    const lines = [
+      `Fleet pack SDK guide index (${sections.length} sections). Full details, examples and code live inside each section; fetch one with pack_authoring_guide(section: "<id>") or GET pack-authoring-guide?section=<id>. No argument returns this index only.`,
+      `Backend source: ${this.adapter.codeDir} (checkout installs only). Host compatibility: ${JSON.stringify(this.adapter.versions)}.`,
+      `Installed packs (authoritative): ${packs}. Upgrade policy: never approve your own proposal; an operator must approve the exact candidate archive SHA256 for the live core. Full policy is in the "header-dynamic" section.`,
+      "",
+      ...sections.map(section => `- ${section.id}: ${section.heading ? `${section.heading} — ` : ""}${section.purpose}`),
+    ];
+    return lines.join("\n");
+  }
+  /** Parse the shipped guide into named sections (parsed at runtime, never duplicated in source). */
+  private async guideSections(): Promise<GuideSection[]> {
+    return splitGuideSections(await this.shippedGuide());
+  }
+  /** #206: one named guide section; `header-dynamic` is the full dynamic guide() header. */
+  async guideSection(id: string): Promise<string> {
+    if (id === "header-dynamic") {
+      return `${await this.guideHeader(await this.installedPacks())}\n`;
+    }
+    const sections = await this.guideSections();
+    const section = sections.find(candidate => candidate.id === id);
+    if (!section) throw invalid(`Unknown pack guide section "${id}". Valid ids: ${["header-dynamic", ...sections.map(candidate => candidate.id)].join(", ")}`);
+    return section.text;
   }
   list(target?: PackTarget): PackProposal[] { return structuredClone(this.ledger.proposals.filter(p => !target || p.sessionId === target.sessionId && p.agentId === target.agentId)); }
   get(id: string, target?: PackTarget): PackProposal {

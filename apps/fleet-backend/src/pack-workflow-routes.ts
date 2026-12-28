@@ -22,7 +22,13 @@ export function mountPackWorkflowRoutes(router: Router, workflow: PackWorkflow, 
   }));
 
   const agent = "/sessions/:s/agents/:a";
-  router.get(`${agent}/pack-authoring-guide`, route(async (_req, res) => res.json({ markdown: await workflow.guide() })));
+  router.get(`${agent}/pack-authoring-guide`, route(async (req, res) => {
+    const section = req.query.section;
+    if (section !== undefined) {
+      if (typeof section !== "string" || !section) throw invalid("section must be a non-empty section id from the guide index");
+      res.json({ id: section, markdown: await workflow.guideSection(section) });
+    } else res.json({ markdown: await workflow.guide() });
+  }));
   router.post(`${agent}/pack-validation`, route(async (req, res) => {
     if (typeof req.body?.path !== "string" || (req.body.runtime !== undefined && typeof req.body.runtime !== "boolean"))
       throw invalid("path is required; runtime must be a boolean when supplied");
