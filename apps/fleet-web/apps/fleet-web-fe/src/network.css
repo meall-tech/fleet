@@ -510,7 +510,7 @@
   border-radius: 100%;
   border: 2px solid rgb(var(--border-rgb) / 0.4);
   border-top-color: currentColor;
-  animation: auto-retry-spin 0.7s linear infinite;
+  animation: auto-retry-spin var(--duration-spin) var(--ease-loop) infinite;
   flex-shrink: 0;
   align-self: center;
 }
