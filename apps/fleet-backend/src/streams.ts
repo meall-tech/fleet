@@ -338,7 +338,18 @@ export async function agentSnapshot(c: Conversation, view: ConversationView, age
     entries: bounded.entries,
     ...(bounded.dropped ? { historyTruncated: { oldestDropped: bounded.oldestDropped as number, dropped: bounded.dropped } } : {}),
     run: live?.run ? { inputs: live.run.inputs } : undefined,
-    generation: live?.generation,
+    // pi-durable's retry presentation carries only {from, at, error}; the attempt number comes from the
+    // generation itself and matches the `auto_retry_start` event, so clients can show a countdown per attempt.
+    generation: live?.generation
+      ? {
+        attempt: live.generation.attempt,
+        ...(live.generation.message ? { message: live.generation.message } : {}),
+        ...(live.generation.retry
+          ? { retry: { at: live.generation.retry.at, error: live.generation.retry.error, attempt: live.generation.attempt } }
+          : {}),
+        ...(live.generation.deferred ? { deferred: { pollAt: live.generation.deferred.pollAt } } : {}),
+      }
+      : undefined,
     runFailure: live?.runFailure ? {
       taskId: live.runFailure.taskId,
       reason: live.runFailure.reason,

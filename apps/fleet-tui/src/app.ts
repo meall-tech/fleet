@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { DpiClient, follow, type AgentHandle, type ConnectionState } from "../../fleet-sdk/src/client.ts";
 import { isDpiError } from "../../fleet-sdk/src/errors.ts";
-import { AgentModel, SessionModel } from "../../fleet-sdk/src/models.ts";
+import { AgentModel, SessionModel, retryStatusText } from "../../fleet-sdk/src/models.ts";
 import { sumUsage } from "../../fleet-sdk/src/transcript.ts";
 import {
   THINKING_LEVELS,
@@ -402,7 +402,13 @@ export class App {
     const lines: string[] = [];
     if (this.busy())
       lines.push(
-        `${c.warn("●")} ${c.secondary(s.retry ? `retrying: ${s.retry.error}` : s.compactions.length ? "compacting…" : "working…")} ${c.muted("esc to interrupt")}`,
+        `${c.warn("●")} ${c.secondary(
+          s.retry
+            ? retryStatusText(s.retry, Date.now())
+            : s.compactions.length
+              ? "compacting…"
+              : "working…",
+        )} ${c.muted("esc to interrupt")}`,
       );
     if (s.runFailure) {
       const reason = s.runFailure.reason.replaceAll("_", " ");
@@ -428,11 +434,12 @@ export class App {
     const running = s.items.some(
       (i) => (i.kind === "tool" && i.call.status === "running") || (i.kind === "assistant" && i.blocks.some((b) => b.type === "tool" && b.call.status === "running")),
     );
-    if (running && !this.ticker)
+    if ((running || s.retry) && !this.ticker)
       this.ticker = setInterval(() => {
         spinner.frame++;
+        // A pending retry needs a 1 s countdown re-render without touching the 120 ms spinner cadence.
         this.tui.requestRender();
-      }, 120);
+      }, s.retry ? 120 : 1000);
     else if (!running && this.ticker) {
       clearInterval(this.ticker);
       this.ticker = undefined;

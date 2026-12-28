@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import FleetButton from "../design/Button.vue";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import {
   Activity,
   ArrowUpRight,
@@ -24,6 +24,14 @@ import DeviceIcon from "./DeviceIcon.vue";
 import Composer from "./Composer.vue";
 import TypingEllipsis from "../design/TypingEllipsis.vue";
 import { used } from "../client/contextUsage";
+import {
+  AutoRetryContinue,
+  DEFAULT_AUTO_RETRY_CONTINUE,
+  countdownSeconds,
+  secondsLeft,
+  watchRunFailure,
+  type AutoRetryContinueState,
+} from "../client/autoRetryContinue";
 import OperatorInputPanel from "./OperatorInputPanel.vue";
 import ModelDropdown from "./ModelDropdown.vue";
 import { appIconUrl as brandIcon } from "../design/appIcon";
@@ -60,6 +68,43 @@ const chat = ref<HTMLElement>();
 const lineageNav = ref<HTMLElement>();
 const picker = ref(false);
 const continuing = ref(false);
+
+// #202: automatic continue with exponential backoff when a provider/LLM failure ends the run.
+// The continue affordance stays manual at all times; this only removes the unattended wait.
+const autoRetryContinue = new AutoRetryContinue(DEFAULT_AUTO_RETRY_CONTINUE, {
+  canContinue: () =>
+    !!device.value?.info?.capabilities?.includes("continue") &&
+    !agentState.value.running &&
+    !!agentState.value.runFailure &&
+    agentState.value.runFailure.reason !== "nothing_to_answer",
+  onFire: () => void continueRun(),
+});
+watchRunFailure(
+  autoRetryContinue,
+  computed(() => agentState.value.runFailure),
+  computed(() => agentState.value.running),
+);
+const autoRetry = computed<AutoRetryContinueState | undefined>(() => autoRetryContinue.pending);
+const autoRetryIn = countdownSeconds(autoRetry);
+const retryIn = ref(0);
+let retryTicker: ReturnType<typeof setInterval> | undefined;
+watch(
+  () => agentState.value.retry?.at,
+  (at) => {
+    const tick = () => (retryIn.value = at === undefined ? 0 : secondsLeft(at, Date.now()));
+    if (retryTicker) clearInterval(retryTicker);
+    retryTicker = undefined;
+    if (at !== undefined) {
+      tick();
+      retryTicker = setInterval(tick, 500);
+    }
+  },
+  { immediate: true },
+);
+onUnmounted(() => {
+  if (retryTicker) clearInterval(retryTicker);
+  autoRetryContinue.reset();
+});
 const items = computed(() => agentState.value.items);
 /** True while the reader stays near the bottom; scrolled-up reading pauses auto-scroll. */
 const pinned = ref(true);
@@ -113,12 +158,19 @@ function choose(id: number) {
   if (selected.value) select({ ...selected.value, agentId: id });
 }
 
-async function continueRun() {
+async function continueRun(manual = false) {
   const handle = agentHandle.value;
   if (!handle || continuing.value) return;
   continuing.value = true;
+  autoRetryContinue.cancelPending();
+  // A genuine operator action re-arms the retry budget; the auto-fire path keeps it for the cap.
+  if (manual) autoRetryContinue.reset();
   try {
-    await attempt(() => handle.continue());
+    const result = await attempt(() => handle.continue());
+    // A rejected continue call must not silently end auto-retry: while the failure still stands and
+    // nothing is running, schedule the next backoff attempt (budget permitting).
+    if (!manual && result === undefined && !agentState.value.running && agentState.value.runFailure)
+      autoRetryContinue.onRunFailure(agentState.value.runFailure.reason);
   } finally {
     continuing.value = false;
   }
@@ -523,13 +575,32 @@ watch(
         <div v-if="agentState.running && !liveItem && !runningTool" class="entry live-generation">
           <div class="message-label">
             AGENT
-            <span class="streaming">{{ agentState.retry ? "Retry scheduled" : "Working" }}</span>
+            <span class="streaming">{{
+              agentState.retry
+                ? `auto-retrying (attempt ${agentState.retry.attempt}) in ${retryIn} s`
+                : "Working"
+            }}</span>
           </div>
           <TypingEllipsis />
         </div>
-        <p v-if="agentState.retry" class="hint retry-note">
-          Retrying: {{ agentState.retry.error }}
+        <p v-if="agentState.retry" class="hint retry-note" role="status">
+          <span class="auto-retry-spinner" aria-hidden="true" />
+          <span>
+            auto-retrying (attempt {{ agentState.retry.attempt }}) in {{ retryIn }} s:
+            {{ agentState.retry.error }}
+          </span>
         </p>
+        <div v-if="autoRetry" class="entry auto-retry-note" role="status">
+          <p>
+            <span class="auto-retry-spinner" aria-hidden="true" />
+            <strong>
+              auto-retrying (attempt {{ autoRetry.attempt }} of {{ autoRetry.of }}) in {{ autoRetryIn }} s
+            </strong>
+          </p>
+          <p class="hint">
+            Continuing without a new message automatically; the button below stays available.
+          </p>
+        </div>
         <div v-if="agentState.runFailure" class="entry" role="status">
           <p>
             <strong>Run stopped: {{ agentState.runFailure.reason.replaceAll("_", " ") }}</strong>
@@ -544,7 +615,7 @@ watch(
             "
             class=""
             :disabled="continuing || agentState.running"
-            @click="continueRun"
+            @click="continueRun(true)"
           >
             Continue without a new message
           </FleetButton>

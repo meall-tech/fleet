@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AgentModel, SessionModel, networkTree, lineage } from "../src/models.js";
+import { AgentModel, SessionModel, networkTree, lineage, retrySecondsLeft, retryStatusText } from "../src/models.js";
 import { toMarkdown, toTranscript, sumUsage } from "../src/transcript.js";
 import type {
   AgentSummary,
@@ -279,4 +279,45 @@ test("a recorded real stream (Fleet backend + pi-durable watchEvents) reduces to
   const start = fixture.frames.findIndex((f: { type: string }) => f.type === "snapshot");
   for (const frame of fixture.frames.slice(start)) fromSnapshot.apply(frame);
   assert.deepEqual(fromSnapshot.state.items, model.state.items);
+});
+
+test("#202: auto_retry_start populates retry with attempt and countdown helpers; auto_retry_end clears it", () => {
+  const model = new AgentModel();
+  model.apply({ type: "snapshot", snapshot: snapshot([user(1, "hi")]), inbox: [] });
+  model.apply({ type: "batch", events: [{ type: "run_start", inputs: [1] }] });
+
+  // A retry scheduled 8s out on the second attempt (mirrors pi-durable's auto_retry_start event).
+  const at = Date.now() + 8000;
+  model.apply({
+    type: "batch",
+    events: [{ type: "auto_retry_start", attempt: 2, at, errorMessage: "fetch failed" }],
+  });
+  assert.deepEqual(model.state.retry, { at, attempt: 2, error: "fetch failed" });
+  const left = retrySecondsLeft(at, at - 8200);
+  assert.equal(left, 9);
+  assert.equal(retrySecondsLeft(at, at), 0);
+  assert.match(
+    retryStatusText(model.state.retry!, at - 8000),
+    /auto-retrying \(attempt 2\) in 8 s: fetch failed/,
+  );
+  // During the wait the model is still running (the run only failed if retries were exhausted).
+  assert.equal(model.state.running, true);
+
+  model.apply({ type: "batch", events: [{ type: "auto_retry_end", attempt: 2 }] });
+  assert.equal(model.state.retry, undefined);
+});
+
+test("#202: a snapshot taken mid-retry exposes the attempt too", () => {
+  const model = new AgentModel();
+  model.apply({
+    type: "snapshot",
+    snapshot: snapshot([user(1, "hi")], {
+      run: { inputs: [1] },
+      generation: { attempt: 1, retry: { at: 9000, error: "ECONNRESET", attempt: 1 } },
+    }),
+    inbox: [],
+  });
+  assert.equal(model.state.retry!.at, 9000);
+  assert.equal(model.state.retry!.attempt, 1);
+  assert.equal(model.state.retry!.error, "ECONNRESET");
 });
