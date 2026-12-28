@@ -5,6 +5,31 @@ All notable changes to MeAll Fleet are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-28
+
+### Added
+
+- `fleet-swarm` pack (#209/#210): a durable researcher swarm with a board panel —
+  no GitHub dependency, closes the swarm-board request end to end.
+- Agent auto-continue retry (#202/#203): run failures (quota/billing, TLS/EPROTO,
+  unknown errors) retry with exponential backoff starting at 10s, the retry
+  attempt plus a countdown are surfaced in the SDK state, the Web UI and the
+  TUI status line (spinner sourced from motion tokens), and the attempt cap
+  stays reachable across failed continue cycles.
+- `github-issues` pack polish (v1.10.x, #204/#205 follow-ups): safe Markdown
+  rendering for issue/PR bodies and comments, single-line rows with an
+  unbreakable `#number` and wrapping titles, border-color-only state pills,
+  one flat panel container that stretches to the bottom, right-aligned
+  date/label pills (2 per line, max 4), visible Cleanup phase reporting, and
+  the row-layout fix over the shared `.fleet-pack button` tokens.
+- The core `pack_authoring_guide` tool is split into independently fetchable
+  named sections with a compact index (#207).
+
+### Fixed
+
+- `github-issues` packaging regression: a dangling `commitGraph` import broke
+  the panel module load after the graph experiment was reverted (v1.10.6/1.10.7).
+
 ## [1.2.3] - 2026-12-28
 
 ### Added
