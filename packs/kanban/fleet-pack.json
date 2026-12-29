@@ -5,7 +5,7 @@
   "title": "Fleet Kanban",
   "description": "A standalone shared Kanban board for task tracking, usable from Fleet Web and by agents.",
   "activation": "core",
-  "compatibility": { "sdk": 1, "fleetApi": { "min": 1, "max": 1 }, "piDurable": ">=1.9.0 <1.10.0" },
+  "compatibility": { "sdk": 1, "fleetApi": { "min": 1, "max": 1 }, "piDurable": ">=1.12.0 <1.13.0" },
   "access": [
     { "kind": "filesystem", "description": "Stores the board state as a JSON file in pack-private storage." }
   ],

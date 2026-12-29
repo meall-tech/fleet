@@ -4,7 +4,7 @@ import { statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-test("backend entry imports cleanly on the 1.9.1 pin", async () => {
+test("backend entry imports cleanly on the 1.12.0 pin", async () => {
   const entry = join(dirname(fileURLToPath(import.meta.url)), "../backend/index.ts");
   assert.equal(statSync(entry).isFile(), true);
   const module = await import(entry);
