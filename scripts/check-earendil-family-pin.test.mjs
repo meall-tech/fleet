@@ -10,6 +10,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
+// semver is a dependency of apps/fleet-backend; resolve it from there because
+// the repo root has no package.json of its own.
+const { validRange, satisfies } = createRequire(new URL('../apps/fleet-backend/package.json', import.meta.url))('semver');
 
 // The currently agreed family version (issue #142: 1.9.0 -> 1.9.1).
 const FAMILY_VERSION = '1.12.0';
@@ -21,6 +25,11 @@ const EXPECTED_PINS = {};
 
 function trackedPackageJsonPaths() {
   const out = execFileSync('git', ['ls-files', '--', 'package.json', 'apps/*/package.json', 'apps/*/*/package.json', 'packs/*/package.json'], { encoding: 'utf8' });
+  return out.split('\n').filter(Boolean);
+}
+
+function trackedPackJsonPaths() {
+  const out = execFileSync('git', ['ls-files', '--', 'packs/*/fleet-pack.json'], { encoding: 'utf8' });
   return out.split('\n').filter(Boolean);
 }
 
@@ -72,5 +81,23 @@ test('affected package-lock.json files resolve every family entry to the agreed 
     for (const [key, version] of entries) {
       assert.equal(version, expected, `${dir}/package-lock.json: ${key} should resolve to ${expected}`);
     }
+  }
+});
+
+
+
+// #196: shipped pack manifests must declare a compatibility.piDurable range
+// that accepts the currently pinned family version, so the backend's runtime
+// pin check accepts the shipped core pack bundle out of the box.
+test('shipped pack manifests accept the pinned family version', () => {
+  for (const file of trackedPackJsonPaths()) {
+    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+    const range = manifest.compatibility?.piDurable;
+    if (range === undefined) continue;
+    assert.ok(validRange(range), `${file}: compatibility.piDurable "${range}" is not a valid semver range`);
+    assert.ok(
+      satisfies(FAMILY_VERSION, range),
+      `${file}: compatibility.piDurable "${range}" must accept the pinned family version ${FAMILY_VERSION}`,
+    );
   }
 });
