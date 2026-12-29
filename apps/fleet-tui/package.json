@@ -12,19 +12,19 @@
     "test:binary": "tsx --test tests/binary/*.test.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-tui": "1.9.1",
+    "@earendil-works/pi-tui": "1.12.0",
     "@jsquash/avif": "2.1.1",
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/png": "3.1.1",
     "@jsquash/webp": "1.5.0",
     "image-size": "2.4.0",
-    "marked": "18.2.1",
+    "marked": "18.4.4",
     "omggif": "1.0.10",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.12",
     "@types/omggif": "1.0.5",
     "sharp": "0.35.5",
     "typescript": "7.0.2"

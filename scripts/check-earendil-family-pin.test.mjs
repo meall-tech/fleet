@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // The currently agreed family version (issue #142: 1.9.0 -> 1.9.1).
-const FAMILY_VERSION = '1.9.1';
+const FAMILY_VERSION = '1.12.0';
 const FAMILY_PACKAGES = ['chord', 'pi-ai', 'pi-durable', 'pi-schema', 'pi-tui'];
 const FAMILY_SCOPE = '@earendil-works';
 
