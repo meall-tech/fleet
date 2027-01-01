@@ -36,6 +36,8 @@ jobs:
           bun install --cwd apps/fleet-tui
           # tsc also compiles fleet-web hub sources (web-static embed path).
           npm --prefix apps/fleet-web ci --no-audit --no-fund
+          # Backend CLI imports browser companion sources; typecheck needs their dependencies.
+          npm --prefix apps/fleet-browser-bridge ci
 
       - name: Typecheck
         run: npm --prefix apps/fleet-backend run check

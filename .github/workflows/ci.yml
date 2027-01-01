@@ -98,6 +98,8 @@ jobs:
           npm --prefix apps/fleet-sdk ci
           npm --prefix apps/fleet-tui ci
           npm --prefix apps/fleet-web ci --no-audit --no-fund
+          # Backend CLI imports browser companion sources; typecheck needs their dependencies.
+          npm --prefix apps/fleet-browser-bridge ci
       - name: Backend check and tests
         run: |
           npm --prefix apps/fleet-backend run check
@@ -134,6 +136,8 @@ jobs:
           node-version: 26.13.1
       - run: |
           npm --prefix apps/fleet-web ci --no-audit --no-fund
+          # Backend CLI imports browser companion sources; typecheck needs their dependencies.
+          npm --prefix apps/fleet-browser-bridge ci
           # Web tests import backend and fleet-sdk sources.
           npm --prefix apps/fleet-backend ci
           npm --prefix apps/fleet-sdk ci
