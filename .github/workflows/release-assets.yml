@@ -34,6 +34,12 @@ on:
 permissions:
   contents: write
 
+# Publishing a release can also push its tag. Serialize those two runs so
+# --clobber cannot delete assets while the other run is still uploading them.
+concurrency:
+  group: release-assets-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
 env:
   # target id -> release asset name (fleet-<os>-<arch>, #179)
   TARGETS: "linux-x64 linux-arm64 darwin-x64 darwin-arm64"
