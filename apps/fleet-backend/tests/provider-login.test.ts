@@ -48,7 +48,12 @@ for (const input of ["", "sk-or-test-key-without-newline"]) {
     const home = await mkdtemp(join(tmpdir(), "fleet-provider-eof-"));
     const child = spawn(process.execPath, ["--import", "tsx", "scripts/provider-login.ts", "openrouter", "api_key"], {
       cwd: resolve(import.meta.dirname, ".."),
-      env: { ...process.env, FLEET_HOME: home, FLEET_ENV_FILE: join(home, "missing.env") },
+      env: {
+        ...process.env,
+        FLEET_HOME: home,
+        FLEET_ENV_FILE: join(home, "missing.env"),
+        FLEET_TOKEN: "test-fleet-token-at-least-32-characters",
+      },
       stdio: ["pipe", "pipe", "pipe"],
     });
     let output = "";
