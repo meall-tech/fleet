@@ -8,6 +8,7 @@ export function syncReleaseVersion(
   backendDir: string,
   options?: {
     repository?: string;
+    refName?: string;
     fetchImpl?: (repository: string) => Promise<{ ok: boolean; json: () => Promise<{ tag_name?: unknown }> }>;
   },
 ): Promise<string>;

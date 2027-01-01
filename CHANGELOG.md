@@ -21,6 +21,8 @@ All notable changes to MeAll Fleet are documented here. The format follows
 - Embedded frontend assets are isolated from bundled deployment sources;
   validator images include canonical bundled-pack catalog metadata.
 - Bootstrap installer accepts combined flags and explicit release versions.
+- Tagged binaries report their exact release version; build-time latest-release
+  discovery no longer downgrades a prepared release version.
 
 ### Changed
 
