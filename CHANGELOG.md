@@ -5,6 +5,43 @@ All notable changes to MeAll Fleet are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-01
+
+### Added
+
+- Opt-in desktop Dock layout (beta), with draggable/splittable conversations,
+  persisted layouts, and independently owned session, job, device and pack panels.
+- Persistent flat conversation tabs on mobile, preserving independent drafts and
+  background feeds without exposing desktop grids or panel menus.
+- Compact conversation navigation, responsive panel shortcuts, a collapsible and
+  resizable Network sidebar, exclusive Everything/Active/Archive filters, and a
+  dedicated Hub operations dialog.
+
+### Changed
+
+- Context usage now shows progress toward compaction, with the reserve boundary
+  and automatic-compaction marker; model, prompt-mode and send/stop controls use
+  minimal styling with distinct red stop feedback.
+- Tool calls share compact expanded/collapsed headers, readable three-line bash
+  commands, useful argument/error previews, smaller expanded content, filter-style
+  JSON views, and reduced-motion-aware Pending/Running shimmer.
+
+### Fixed
+
+- Width-resize reflow of off-screen transcript history while retaining reader
+  position, latest-response following, drafts and background streams.
+- Optional push discovery and stalled control requests no longer block stream
+  setup; replay bounds and subscription pressure recovery keep streams responsive.
+- Inactive pack UI modules no longer load eagerly, and contextual panels do not
+  retarget when another conversation becomes selected.
+
+## [1.2.5] - 2026-12-29
+
+### Changed
+
+- Updated the @earendil-works dependency family to 1.12.0 in lockstep, refreshed
+  low-risk secondary dependencies, and aligned shipped pack compatibility (#211).
+
 ## [1.2.4] - 2026-12-28
 
 ### Added
