@@ -2,9 +2,12 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspectPack, MAX_PACK_ARCHIVE } from "../src/pack-validation.js";
+import fleetPackage from "../package.json" with { type: "json" };
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 import { validatePackRuntime } from "../src/pack-workflow.js";
 
-const args = process.argv.slice(2);
+export async function validatePackCommand(args: string[]) {
 let path: string | undefined, runtime = false, json = false;
 try {
   for (const arg of args) {
@@ -16,7 +19,7 @@ try {
   if (!path) throw Error("Usage: validate-pack.ts ZIP [--runtime] [--json]");
   const info = await stat(path);
   if (!info.isFile() || info.size > MAX_PACK_ARCHIVE) throw Error("ZIP must be a regular file of at most 64 MiB");
-  const bytes = await readFile(path), pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const bytes = await readFile(path), pkg = fleetPackage;
   const report = inspectPack(bytes, { sdk: 1, fleetApi: 1, piDurable: pkg.dependencies["@earendil-works/pi-durable"] });
   if (runtime && report.static.status === "passed") {
     const directory = await mkdtemp(join(tmpdir(), "fleet-pack-validation-"));
@@ -33,3 +36,6 @@ try {
   if (json) console.log(JSON.stringify({ error: message })); else console.error(message);
   process.exitCode = 1;
 }
+
+}
+if (process.argv[1] && /[\\/]scripts[\\/]validate-pack\.[cm]?[jt]s$/.test(process.argv[1]) && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) await validatePackCommand(process.argv.slice(2));

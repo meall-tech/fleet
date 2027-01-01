@@ -21,7 +21,14 @@ const usage = `Usage: fleet COMMAND
   serve              Run the fleet-backend server (explicit subcommand)
   ui                 Run the local Web UI hub (frontend embedded in the binary)
   tui [device...]    Run the TUI
+  device ...         Add, update, start, edit or remove a device
+  network ...        Manage network membership and transfers
+  core ...           Manage a configured core
+  pack ...           Manage reviewed packs on a core
+  browser bridge ... Run the explicitly authorized Chromium companion
   status [--json]    Show configured devices via the local Web UI hub
+  provider login PROVIDER [oauth|api_key]  Authenticate on this core host
+  provider status [--json]  List providers and saved credential types (no secrets)
   version            Print the fleet version embedded in this binary
   service install|update|start|stop|restart|status|uninstall  Manage the local Web UI service
   install [--core]   First-run install: token + core service + pack bundle, and (unless
@@ -70,10 +77,15 @@ export function prepareTuiProcessArgv(
 
 export async function runCli(argv = process.argv.slice(2)): Promise<void> {
   const [command, ...rest] = argv;
+  process.env.FLEET_BINARY_PATH = process.execPath;
   // #175 UX hardening: a bare `fleet` shows the help screen (like ./fleet with
   // no arguments) instead of silently starting a server that collides with the
   // running service's database lock. `fleet serve` stays the explicit backend
   // command, and the installed service units always name their subcommand.
+  if (["ui", "device", "core", "pack"].includes(command ?? "")) {
+    const { prepareDeploymentSources } = await import("./cli/deployment-sources.js");
+    await prepareDeploymentSources();
+  }
   switch (command ?? "help") {
     case "help":
     case "--help":
@@ -121,6 +133,34 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
       void import("#fleet-bundled/tui");
       return;
     }
+    case "device": {
+      const { deviceCommand } = await import("../../fleet-sdk/scripts/device.js");
+      return deviceCommand(rest);
+    }
+    case "network": {
+      const { networkCommand } = await import("../../fleet-sdk/scripts/network.js");
+      return networkCommand(rest);
+    }
+    case "core": {
+      if (rest[0] === "pack") {
+        const { localPackCommand } = await import("./cli/pack.js");
+        if (await localPackCommand(rest.slice(1))) return;
+        const { packCommand } = await import("../../fleet-sdk/scripts/pack.js");
+        return packCommand(rest.slice(1));
+      }
+      const { coreCommand } = await import("../../fleet-sdk/scripts/core.js");
+      return coreCommand(rest, process.execPath);
+    }
+    case "pack": {
+      const { localPackCommand } = await import("./cli/pack.js");
+      if (await localPackCommand(rest)) return;
+      const { packCommand } = await import("../../fleet-sdk/scripts/pack.js");
+      return packCommand(rest);
+    }
+    case "browser": {
+      const { browserCommand } = await import("../../fleet-browser-bridge/src/cli.js");
+      return browserCommand(rest);
+    }
     case "status":
       return statusCommand(rest);
     case "service": {
@@ -130,7 +170,14 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
       let commands = serviceCommands(undefined, undefined, undefined, defaultHubGuardDeps()) as unknown as Record<string, (options?: { ifInstalled?: boolean }) => void>;
       if (args[0] === "ui" || args[0] === "core") {
         const component = args.shift();
-        if (component === "core") commands = coreServiceCommands(defaultCoreSpec()) as unknown as typeof commands;
+        if (component === "core") {
+          const core = coreServiceCommands(defaultCoreSpec());
+          commands = Object.fromEntries((["install", "update", "start", "stop", "restart", "status", "uninstall"] as const).map(name => [name, (options?: { ifInstalled?: boolean }) => {
+            const result = name === "update" ? core.update(options) : core[name]();
+            if (!result.ok) { console.error(result.message); process.exitCode = 1; }
+            else if (result.note) console.log(result.note);
+          }])) as typeof commands;
+        }
       }
       const action = args[0];
       const fn = commands[action as keyof typeof commands];
@@ -153,6 +200,21 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void> {
         return await (commands.update as (options?: { ifInstalled?: boolean }) => Promise<void>)({ ifInstalled });
       }
       return await (fn as () => Promise<void>)();
+    }
+    case "provider": {
+      const [action, ...args] = rest;
+      if (action === "login") {
+        const { loginProvider } = await import("./cli/provider-login.js");
+        if (args.length < 1 || args.length > 2) throw Error("Usage: fleet provider login PROVIDER [oauth|api_key]");
+        await loginProvider(args);
+        console.log("Credentials saved. Restart your core with `fleet service core restart` (or restart foreground `fleet serve`) to refresh models. Existing session models are unchanged.");
+        return;
+      }
+      if (action === "status" || action === "list") {
+        const { providerStatus } = await import("./cli/provider-status.js");
+        return providerStatus(args);
+      }
+      throw Error("Usage: fleet provider login PROVIDER [oauth|api_key] | status [--json]");
     }
     case "install":
       // Full first-run experience (token, core service, pack bundle, Web UI

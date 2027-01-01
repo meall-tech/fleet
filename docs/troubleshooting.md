@@ -1,5 +1,15 @@
 # Troubleshooting
 
+## Release binary: start here
+
+- `fleet --version` identifies the installed release; `fleet help` lists supported commands. If `fleet` is not found after installation, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile and open a new shell.
+- `fleet service status` checks the **hub**; `fleet service core status` checks the **core**. Both are user services, without sudo.
+- Without a Linux systemd user bus, installation cannot finish service setup. Run `fleet serve` and `fleet ui` in separate terminals instead, keeping their data/environment consistent. Do not start a second core against an already-running core's `FLEET_HOME`.
+- A successful `fleet install` registers the local core without replacing conflicting identities or credentials. If the device list is empty, check install output or attach through **Network → Manage devices**. Authenticate with `fleet provider login PROVIDER`, then `fleet service core restart`.
+- The binary supports `device`, `core`, `network`, `pack`, and `browser`; docs building and component dependency installs remain checkout-only. Reinstall npm dependencies only for checkout tooling, not to repair the standalone executable.
+
+Keep tokens, environment files, and network bundles out of diagnostics you share.
+
 Start with read-only diagnostics. `device start`, `device update`, rotation, and removal can change a core; they are not health checks.
 
 ## The launcher will not start
@@ -33,11 +43,11 @@ The check builds and validates the site; it does not execute the deployment exam
 
 ## `fleet status` cannot connect
 
-`./fleet status` queries the **hub**, defaulting to `127.0.0.1:14781`. It does not query a core directly.
+`fleet status` queries the **hub**, defaulting to `127.0.0.1:14781`. It does not query a core directly.
 
-1. Start `./fleet ui` in another terminal, or `./fleet service start` if installed.
+1. Start `fleet ui` in another terminal, or `fleet service start` if installed.
 2. Check the same `FLEET_HUB_HOST` / `FLEET_HUB_PORT` used by the running service.
-3. Retry `./fleet status --json` for the full browser-safe network response.
+3. Retry `fleet status --json` for the full browser-safe network response.
 
 A Web app started directly with npm defaults to port **4781**, not the launcher's 14781.
 
@@ -83,9 +93,9 @@ SSH/exe.dev attach reads `FLEET_TOKEN` from the configured home, not from your c
 
 1. Verify the exact configured SSH target works with noninteractive authentication. SSH aliases need not match HTTP hostnames; set `--url` accordingly.
 2. Confirm remote shell access, `curl`, `bash`, rsync, and writable code/home directories. Provisioning installs nvm and the configured Node version; arbitrary SSH hosts must supply other system prerequisites.
-3. Check the configured service manager. Linux uses the system unit `meall-fleet-backend.service`; macOS uses `com.meall.fleet.backend` in the user's launchd domain.
+3. Check the configured service manager. Linux uses the user unit `meall-fleet-backend.service`; macOS uses `com.meall.fleet.backend` in the user's launchd domain.
 
-Install/uninstall checks `sudo -n` first and can ask for a hidden password. Low-level restart/stop/rotation use noninteractive sudo on systemd; they can fail when passwordless authorization is unavailable. Core login uses an interactive restart and may show a sudo prompt.
+Current managed core services run in user scope (`systemctl --user` on Linux, launchd on macOS), without sudo. A legacy system-level unit is a migration conflict, not a reason to run the installer as root; use `fleet migrate` and review the explicit cleanup instructions it prints.
 
 If Node is missing during service installation, provision that device's configured version and inspect the reported path before installing the service again.
 

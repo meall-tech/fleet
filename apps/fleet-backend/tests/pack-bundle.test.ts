@@ -86,7 +86,7 @@ test("parseBundleManifest validates entries and rejects malformed manifests", ()
 });
 
 test("the shipped bundle manifest lists exactly the five core packs", async () => {
-  const { manifest } = await loadBundle();
+  const { manifest } = await loadBundle(join(process.cwd(), "..", ".."));
   assert.deepEqual([...manifest.packs.map((pack) => pack.id)].sort(), [
     "fleet-agent-safety", "fleet-browser", "fleet-kanban", "fleet-project-github-issues", "fleet-watcher",
   ]);

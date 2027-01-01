@@ -122,7 +122,7 @@ npm --prefix apps/fleet-web run dev
 npm --prefix apps/fleet-tui start -- --help
 ```
 
-The launcher `./fleet ui` uses port 14781 by default, unlike the direct npm Web commands. Configure cores through network YAML/SDK tools; the browser hub reads device definitions and proxies authenticated requests, not provisioning operations.
+The launcher `./fleet ui` uses port 14781 by default, unlike the direct npm Web commands. The browser hub can attach existing cores and perform supported Docker/exe.dev provisioning when the source build inputs are available; local/SSH source deployments use network YAML/SDK tools.
 
 ### TUI integration smoke
 
@@ -186,6 +186,6 @@ keep them consistent with `docs/`, which stays authoritative.
 
 ## Release and distribution limits
 
-Fleet is distributed as this source checkout; native installers, Windows packaging, and a published SDK package are not provided. Updates deploy the selected checkout version, not an automatic release download. Network bundles move connection definitions/tokens, not core data.
+Fleet distributes compiled Linux/macOS x64/arm64 binaries and `get-fleet.sh` through GitHub releases. The operator path needs no Node/npm or checkout; see [installation](install-and-upgrade.md). Source deployment remains a separate developer workflow: `./fleet device update` deploys the selected checkout, not a release download. Windows packaging and a published SDK package are not provided. Network bundles move connection definitions/tokens, not core data.
 
 Preserve vendored Tuxee license/attribution/third-party notices. Do not commit network YAML, credential databases, backend env files, tokens, or secret-bearing exports. See [security](security.md) for operational boundaries.

@@ -24,7 +24,7 @@ esac
 `, { mode: 0o700 });
     process.env.PATH = `${bin}:${saved.PATH}`;
     process.env.FLEET_CONTAINER_STATE = state;
-    const config = { ...parseNetworkConfig("devices:\n  managed:\n    kind: docker\n"), root };
+    const config = { ...parseNetworkConfig("devices:\n  managed:\n    kind: docker\n"), root, sourceRoot: root };
     await assert.rejects(drivers.docker.update!(config.devices.managed!, {
       config, registry, args: [], log() {},
     }), /build files are missing:.*vendor\/tuxee\/go\.mod/);

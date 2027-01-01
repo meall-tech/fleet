@@ -8,7 +8,7 @@ import { NetworkRegistry } from "../src/node/registry.js";
 import { desktopSecretPath } from "../src/node/docker-device.js";
 import { drivers, runDeviceAdd } from "../src/node/drivers.js";
 import { requireDockerBuildInputs } from "../src/node/docker-build.js";
-import { requireSourceDeployInputs } from "../src/node/source-checkout.js";
+import { deploymentRoot, requireSourceDeployInputs } from "../src/node/source-checkout.js";
 import { readHidden } from "../src/node/secret-prompt.js";
 import { run, SSH_OPTS } from "../src/node/ops.js";
 
@@ -141,8 +141,8 @@ async function add(id: string, type: string, parsed: ParsedArgs) {
   if (attach && !reachable && type !== "url" && !dockerManaged && !forceAttach)
     throw Error(`${id}: endpoint is not responding; refusing to overwrite. Use --attach to attempt attachment or verify the URL.`);
   if (!attach) {
-    if (device.kind === "docker") requireDockerBuildInputs(config.root);
-    else if (device.kind === "exe-dev") requireSourceDeployInputs(config.root, device.service);
+    if (device.kind === "docker") requireDockerBuildInputs(deploymentRoot(config));
+    else if (device.kind === "exe-dev") requireSourceDeployInputs(deploymentRoot(config), device.service);
   }
   const backup = writeNetworkDocument(file, next);
   const registry = new NetworkRegistry();
@@ -245,7 +245,7 @@ async function edit(id: string, parsed: ParsedArgs) {
     const updated = config.devices[id]!;
     const recreateDocker = updated.kind === "docker"
       && ["docker-bind", "port", "desktop-port"].some((key) => parsed.values.has(key));
-    if (recreateDocker) requireDockerBuildInputs(config.root);
+    if (recreateDocker) requireDockerBuildInputs(deploymentRoot(config));
     const backup = writeNetworkDocument(file, document);
     syncConfigToRegistry(config, registry);
     const tokenFile = parsed.values.get("token-file");

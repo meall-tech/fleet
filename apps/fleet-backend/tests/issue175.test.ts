@@ -42,7 +42,7 @@ test("ensureBundledDeps installs only apps whose deps are missing/incomplete (#1
     await import("../scripts/ensure-deps.mjs");
   const dirs = bundledAppDirs();
   // #175 hardening: build:full bundles the TUI, so apps/fleet-tui is a bundled app too.
-  assert.deepEqual(dirs, ["apps/fleet-backend", "apps/fleet-sdk", "apps/fleet-tui"]);
+  assert.deepEqual(dirs, ["apps/fleet-backend", "apps/fleet-sdk", "apps/fleet-tui", "apps/fleet-browser-bridge"]);
   assert.ok(requiredPackages("apps/fleet-sdk").includes("@earendil-works/pi-durable/package.json"));
   assert.ok(requiredPackages("apps/fleet-tui").includes("@earendil-works/pi-tui/package.json"));
 

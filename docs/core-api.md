@@ -19,6 +19,8 @@ Every `/v1/*` route requires `Authorization: Bearer <token>`. `X-Fleet-Token` is
 
 The token is one shared device credential, not a user account or scoped permission. See [Security](security.md) for remote access guidance.
 
+All-entry history uses `GET /v1/sessions/:s/agents/:a/entries` with `scope=all`, `limit`, and an opaque `cursor`. Follow the response’s `next` value for another page; `scope=active` returns active context without paging.
+
 ## Choose stable addresses
 
 - **Device:** persistent `uid` from `/v1/device`; `apiVersion` is `1`.

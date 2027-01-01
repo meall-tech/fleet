@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { readPackArchive } from "../../src/pack-validation.js";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { DpiClient } from "../../../fleet-sdk/src/client.js";
@@ -33,7 +34,8 @@ async function until(check: () => Promise<boolean>, description: string) {
 // Unlike the compiled Store harness, this runs the exact distribution artifact,
 // copied out of the checkout. The runner supplies data; the executable has no
 // repository cwd, node_modules, real credentials or real network device tools.
-test("release executable serves sessions, embedded UI and pack metadata without a checkout", async () => {
+for (const bundleMode of ["override", "embedded"] as const) {
+test(`release executable serves sessions, embedded UI and ${bundleMode} pack metadata without a checkout`, async () => {
   const root = await mkdtemp(join(tmpdir(), "fleet-artifact-"));
   const children: ChildProcess[] = [];
   let logs = "";
@@ -43,11 +45,13 @@ test("release executable serves sessions, embedded UI and pack metadata without 
     const bundle = join(root, "bundle");
     const manifestBytes = await readFile(join(repo, "packs/bundle.json"));
     const manifest = JSON.parse(manifestBytes.toString()) as { packs: { id: string; archive: string }[] };
-    await mkdir(join(bundle, "packs"), { recursive: true });
-    await writeFile(join(bundle, "packs/bundle.json"), manifestBytes);
-    for (const pack of manifest.packs) {
-      await mkdir(dirname(join(bundle, pack.archive)), { recursive: true });
-      await copyFile(join(repo, pack.archive), join(bundle, pack.archive));
+    if (bundleMode === "override") {
+      await mkdir(join(bundle, "packs"), { recursive: true });
+      await writeFile(join(bundle, "packs/bundle.json"), manifestBytes);
+      for (const pack of manifest.packs) {
+        await mkdir(dirname(join(bundle, pack.archive)), { recursive: true });
+        await copyFile(join(repo, pack.archive), join(bundle, pack.archive));
+      }
     }
     const home = join(root, "home");
     const work = join(root, "work");
@@ -58,10 +62,18 @@ test("release executable serves sessions, embedded UI and pack metadata without 
     const hubPort = await freePort();
     const token = "isolated-artifact-test-token-not-real-credentials";
     const key = "a".repeat(64);
+    const tools = join(root, "tools");
+    await mkdir(tools);
+    for (const command of ["docker", "ssh"]) {
+      const file = join(tools, command);
+      await writeFile(file, "#!/bin/sh\necho 'isolated artifact test: provider unavailable' >&2\nexit 1\n");
+      await chmod(file, 0o755);
+    }
     const env = {
-      HOME: root, PATH: "/usr/bin:/bin", FLEET_HOME: home,
+      HOME: root, PATH: `${tools}:/usr/bin:/bin`, FLEET_HOME: home,
       FLEET_START_DIRS: work, FLEET_PROVIDER: "faux", FLEET_TOKEN: token,
-      FLEET_HOST: "127.0.0.1", FLEET_PORT: String(port), FLEET_PACK_BUNDLE_DIR: bundle,
+      FLEET_HOST: "127.0.0.1", FLEET_PORT: String(port),
+      ...(bundleMode === "override" ? { FLEET_PACK_BUNDLE_DIR: bundle } : {}),
       FLEET_HUB_HOST: "127.0.0.1", FLEET_HUB_PORT: String(hubPort),
       FLEET_NETWORK_FILE: network, FLEET_HUB_OPERATOR_KEY: key,
     };
@@ -85,12 +97,36 @@ test("release executable serves sessions, embedded UI and pack metadata without 
     const result = await client.agent(session.id, "main").send("artifact test", "followUp", "artifact-test", 5_000);
     assert.ok(result.status === "done");
     assert.equal(result.answer.text, "Echo: artifact test");
+    // With no boot-time bundle override, install archives through the public
+    // API. Classification must still come from the executable's embedded
+    // canonical manifest, not a manifest in its working directory.
+    if (bundleMode === "embedded") {
+      for (const pack of manifest.packs) {
+        await client.installPack(new Uint8Array(await readFile(join(repo, pack.archive))));
+      }
+    }
     const packs = await client.request<{ id: string; bundled?: boolean }[]>("GET", "/v1/packs");
     for (const expected of manifest.packs) assert.equal(packs.find(pack => pack.id === expected.id)?.bundled, true, expected.id);
-    const html = await (await fetch(hub + "/")).text();
-    const asset = html.match(/(?:src|href)="\/?(assets\/[^" ]+\.js)"/)?.[1];
+    let asset: string | undefined;
+    await until(async () => {
+      const response = await fetch(hub + "/");
+      const html = await response.text();
+      if (!asset && !logs.includes("Frontend response:")) logs += `\nFrontend response: ${response.status} ${html}\n`;
+      asset = html.match(/(?:src|href)="\/?(assets\/[^" ]+\.js)"/)?.[1];
+      return Boolean(asset);
+    }, "embedded frontend ready");
     assert.ok(asset, "embedded HTML must reference JavaScript");
-    assert.equal((await fetch(hub + "/" + asset)).status, 200);
+    const script = await fetch(hub + "/" + asset);
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get("content-type") ?? "", /javascript/);
+    const scriptBody = await script.text();
+    assert.ok(scriptBody.length > 100, "embedded JavaScript must not be empty");
+    assert.doesNotMatch(scriptBody, /^\s*<!doctype html/i, "asset route must not fall back to HTML");
+    for (const privatePath of ["/src/main.ts", "/apps/fleet-backend/src/main.ts", "/fleet-sources/apps/fleet-backend/src/main.ts"]) {
+      const response = await fetch(hub + privatePath);
+      assert.ok(response.status === 404 || (response.headers.get("content-type") ?? "").includes("text/html"), `${privatePath} must not expose embedded sources`);
+      assert.doesNotMatch(await response.text(), /from ["'].*(?:store|express|pi-durable)/);
+    }
     const post = (path: string, body: unknown) => fetch(`${hub}/api/network/management/${path}`, {
       method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}`, origin: hub }, body: JSON.stringify(body),
     });
@@ -104,7 +140,7 @@ test("release executable serves sessions, embedded UI and pack metadata without 
         return status?.state === "failed";
       }, `${kind} checkout preflight`);
       assert.equal(status?.definitionSaved, false);
-      assert.match(status?.message ?? "", /checkout|source|build files/i);
+      assert.match(status?.message ?? "", /Docker access|exe.dev access/i);
       assert.equal(await readFile(network, "utf8"), "devices: {}\n");
     }
   } catch (error) {
@@ -118,4 +154,38 @@ test("release executable serves sessions, embedded UI and pack metadata without 
     }));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+}
+
+// Exercise the compiled Bun builder, then load its output in Node: successful
+// compilation alone does not establish CommonJS interoperability at runtime.
+test("release pack builder bundles a CommonJS dependency into Node-loadable output", async () => {
+  const root = await mkdtemp(join(tmpdir(), "fleet-artifact-cjs-"));
+  try {
+    const source = join(root, "source");
+    const dependency = join(source, "node_modules/local-cjs");
+    await mkdir(join(source, "backend"), { recursive: true });
+    await mkdir(dependency, { recursive: true });
+    await writeFile(join(dependency, "package.json"), JSON.stringify({ name: "local-cjs", version: "1.0.0", main: "index.cjs" }));
+    await writeFile(join(dependency, "index.cjs"), 'const path = require("node:path"); module.exports = { value: path.basename("/a/commonjs") };');
+    await writeFile(join(source, "backend/index.ts"), 'import dep from "local-cjs"; export const value = dep.value; export function register() { return {}; }');
+    await writeFile(join(source, "fleet-pack.json"), JSON.stringify({
+      schemaVersion: 1, id: "binary-cjs", version: "1.0.0", title: "CommonJS test", description: "Dependency integration test", activation: "core",
+      compatibility: { sdk: 1, fleetApi: { min: 1, max: 1 }, piDurable: ">=1.12.0 <1.13.0" },
+      runtime: { backendEntry: "backend/index.mjs" }, components: { extensions: [], tools: [], jobs: [], ui: [], triggers: [] },
+    }));
+    const binary = resolve(process.env.FLEET_TEST_BINARY ?? join(repo, "dist/fleet-linux-x64"));
+    const built = JSON.parse(execFileSync(binary, ["pack", "build", source, "--json"], {
+      cwd: root, encoding: "utf8", env: { HOME: root, FLEET_HOME: join(root, "home"), PATH: "/nonexistent" }, timeout: 15_000,
+    }));
+    assert.equal(built.validation.static.status, "passed");
+    const files = readPackArchive(await readFile(built.path));
+    const output = join(root, "isolated.mjs");
+    await writeFile(output, files.get("backend/index.mjs")!);
+    await rm(source, { recursive: true });
+    const loaded = await import(pathToFileURL(output).href);
+    assert.equal(loaded.value, "commonjs");
+    assert.equal(typeof loaded.register, "function");
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

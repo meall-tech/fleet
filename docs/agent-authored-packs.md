@@ -1,5 +1,8 @@
 # Agent-authored packs
 
+!!! note "Release binary vs checkout tools"
+    The release binary supports `fleet pack build`, `fleet pack validate`, `fleet pack validator`, pack review/management, and `fleet browser bridge`. Examples using `./fleet` or `npm` retain the source-checkout workflow. Docker runtime validation needs Docker Engine; compiling a pack that imports third-party packages requires those dependencies in the pack workspace. See [CLI scope](cli-reference.md).
+
 An agent can build a reusable capability without changing Fleet's source. It writes the pack in its workspace, builds an archive, validates it, and asks an operator to review the exact bytes.
 
 The agent cannot approve its own request through an agent tool. Installation and activation happen only after an operator decision. This is a product workflow, not a sandbox around an agent that already has shell access as the core's user.

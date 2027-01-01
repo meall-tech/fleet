@@ -44,7 +44,7 @@ no_setup=0
 
 usage() {
   cat <<EOF
-Usage: get-fleet.sh [--help] [--core-only] [--no-setup] [VERSION]
+Usage: get-fleet.sh [--help] [--core-only] [--no-setup] [--version VERSION | VERSION]
 
 Bootstrap-install the fleet single binary from a GitHub release.
 
@@ -52,7 +52,8 @@ Options:
   --help       Show this help and exit.
   --core-only  Hand off to \`fleet install --core\` (skip the Web UI service).
   --no-setup   Install only the binary; skip the \`fleet install\` handoff.
-  VERSION      Install this release tag (default: latest). Same as
+  --version VERSION (or VERSION)
+               Install this release tag (default: latest). Same as
                FLEET_INSTALL_VERSION.
 
 Environment:
@@ -87,16 +88,27 @@ api_get() {
   fi
 }
 
-first_arg=${1:-}
-case "$first_arg" in
-  "") ;;
-  --help|-h) usage; exit 0 ;;
-  --core-only) core_only=1 ;;
-  --no-setup) no_setup=1 ;;
-  -*) usage >&2; echo "get-fleet: unknown option: $first_arg" >&2; exit 1 ;;
-  *) version="$first_arg" ;;
-esac
-version="${FLEET_INSTALL_VERSION:-$version}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --help|-h) usage; exit 0 ;;
+    --core-only) core_only=1 ;;
+    --no-setup) no_setup=1 ;;
+    --version)
+      shift
+      if [ "$#" -eq 0 ] || [ -z "$1" ]; then
+        echo "get-fleet: --version needs a release tag" >&2; exit 1
+      fi
+      case "$1" in -*) echo "get-fleet: --version needs a release tag" >&2; exit 1 ;; esac
+      if [ -n "$version" ]; then echo "get-fleet: supply only one version" >&2; exit 1; fi
+      version="$1" ;;
+    -*) usage >&2; echo "get-fleet: unknown option: $1" >&2; exit 1 ;;
+    *)
+      if [ -n "$version" ]; then echo "get-fleet: supply only one version" >&2; exit 1; fi
+      version="$1" ;;
+  esac
+  shift
+done
+version="${version:-${FLEET_INSTALL_VERSION:-}}"
 
 # --- 1. OS/arch detection -> fleet-<os>-<arch> (asset naming from #179) -------
 case "$(uname -s)" in

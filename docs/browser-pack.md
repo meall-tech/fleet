@@ -1,5 +1,8 @@
 # Browser capability
 
+!!! note "Release binary vs checkout tools"
+    The release binary supports `fleet pack build`, `fleet pack validate`, `fleet pack validator`, pack review/management, and `fleet browser bridge`. Examples using `./fleet` or `npm` retain the source-checkout workflow. Docker runtime validation needs Docker Engine; compiling a pack that imports third-party packages requires those dependencies in the pack workspace. See [CLI scope](cli-reference.md).
+
 **Fleet Browser** is an optional pack. It adds real Chromium tools, a durable capture job and a connection panel through the public Pack SDK. Fleet Core and the Web UI do not need browser-specific implementation branches.
 
 The Browser pack is part of the [core pack bundle](extensions.md#the-core-pack-bundle): provisioning installs it **inactive**, and enabling it — activating the pack and selecting the `fleet.browser` extension per agent — stays a deliberate choice.

@@ -1,5 +1,7 @@
 # Extensions and pack integrations
 
+The release binary installs bundled packs inactive and supports `fleet core pack` review/management and `fleet pack build`. Use `fleet` in place of `./fleet` for shared pack commands below. Rebuilding the shipped bundle (`./fleet install packs`) remains checkout-only.
+
 Core capabilities are always part of Fleet. An optional **extension** adds behavior to an agent; a **pack** groups optional capabilities. A manifest describes those capabilities, not their implementation.
 
 Use this page to choose optional agent behavior. To install executable backend/UI modules, see [Packs](packs.md). To author them, see [Pack development](pack-development.md).
@@ -38,7 +40,7 @@ Every new Fleet install ships a default bundle of five core capability packs, **
 | `fleet-browser` | Core | Real Chromium navigation, inspection and captures |
 | `fleet-watcher` | Core | Jev log watcher, incident agents and rollout dashboard |
 
-Provisioning (`fleet install all`, device provisioning) builds the bundle with `./fleet install packs`, installs every archive inactive and leaves the choice to the operator. Re-run `./fleet core pack bundle-install TARGET` to install a rebuilt bundle on an existing core; provisioning never replaces archives an operator already has. Passing `--refresh` is the one documented replacement path: the bundled archive replaces the installed bytes with the same drain-then-validate-then-swap semantics as a reviewed upgrade, so live work is drained and preserved data is never destroyed. Without `--refresh`, an installed pack with different archive bytes is left untouched.
+The release binary extracts its embedded bundle during `fleet install`; it does not build pack sources. Checkout provisioning (`./fleet install all`, device provisioning) builds the bundle with `./fleet install packs`, installs every archive inactive and leaves the choice to the operator. Re-run `./fleet core pack bundle-install TARGET` to install a rebuilt bundle on an existing core; provisioning never replaces archives an operator already has. Passing `--refresh` is the one documented replacement path: the bundled archive replaces the installed bytes with the same drain-then-validate-then-swap semantics as a reviewed upgrade, so live work is drained and preserved data is never destroyed. Without `--refresh`, an installed pack with different archive bytes is left untouched.
 
 In Fleet Web, select an agent, open the Inspector, then **Extend** (**Packs & extensions**). Installed core packs and per-agent packs have separate groups. Optional extensions appear inside their owning pack, with individual switches below its group switch. Core capabilities are not presented as optional extensions.
 

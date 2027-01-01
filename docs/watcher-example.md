@@ -1,5 +1,8 @@
 # Fleet Watcher pack example
 
+!!! note "Release binary vs checkout tools"
+    The release binary supports `fleet pack build`, `fleet pack validate`, `fleet pack validator`, pack review/management, and `fleet browser bridge`. Examples using `./fleet` or `npm` retain the source-checkout workflow. Docker runtime validation needs Docker Engine; compiling a pack that imports third-party packages requires those dependencies in the pack workspace. See [CLI scope](cli-reference.md).
+
 `fleet-watcher` reviews a log stream with Jev, investigates incidents in isolated worktrees, and gates a **simulated** rollout behind human approval; it does not deploy a real service. Set the `streamCommand` setting to any line-producing command (`kubectl logs -f ...`, `tail -f app.log`) and the watcher spawns it and judges each line; with no external stream configured it reviews its own bounded mock stream. Jev questions, provider/model selection, thresholds, the incident playbook, and the incident-agent tool allowlist are agent-editable settings (a changed stream command waits for a human decision).
 
 The pack includes a backend module, a dashboard, a transcript review card, and a mock repository template. Its source is `packs/watcher/`; the builder is `apps/fleet-backend/scripts/build-watcher-pack.ts`.

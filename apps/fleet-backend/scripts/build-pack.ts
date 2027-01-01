@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import fleetPackage from "../package.json" with { type: "json" };
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -9,7 +10,7 @@ const backendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** Bundle runtime outputs and a bounded, credential-filtered editable source snapshot. */
 export async function buildPack(directory: string, output?: string) {
   const source = await realpath(directory);
-  const pkg = JSON.parse(await readFile(join(backendDir, "package.json"), "utf8"));
+  const pkg = fleetPackage;
   const versions = { sdk: 1 as const, fleetApi: 1 as const, piDurable: pkg.dependencies["@earendil-works/pi-durable"] as string };
   const manifestPath = join(source, "fleet-pack.json");
   if (!(await lstat(manifestPath)).isFile()) throw Error("fleet-pack.json must be a regular file, not a link");
@@ -37,6 +38,20 @@ export async function buildPack(directory: string, output?: string) {
     if (!entry) throw Error("No backend/index.ts, .mts, .mjs or .js entry exists");
     if (!(await lstat(join(source, "backend"))).isDirectory()) throw Error("Backend directory must not be a link");
     backendEntry = entry;
+    const bun = (globalThis as unknown as { Bun?: { build(options: Record<string, unknown>): Promise<{
+      success: boolean; logs: unknown[]; outputs: { arrayBuffer(): Promise<ArrayBuffer> }[];
+      metafile: { inputs: Record<string, unknown> };
+    }> } }).Bun;
+    if (bun && process.env.FLEET_DEPLOYMENT_SOURCE_ROOT) {
+      const result = await bun.build({
+        entrypoints: [entry], root: source, bundle: true, target: "node", format: "esm",
+        external: ["node:*"], write: false, metafile: true,
+      });
+      if (!result.success) throw Error(`Pack build failed: ${result.logs.join("; ")}`);
+      if (result.outputs.length !== 1) throw Error("Pack backend must compile to a single module");
+      add("backend/index.mjs", Buffer.from(await result.outputs[0].arrayBuffer()));
+      backendInputs = Object.keys(result.metafile.inputs).map(input => resolve(input));
+    } else {
     const result = await build({
       entryPoints: [entry], absWorkingDir: source, bundle: true, packages: "bundle", platform: "node", format: "esm", target: "node22",
       external: ["node:*"], nodePaths: [join(backendDir, "node_modules")], write: false, outfile: "index.mjs", sourcemap: false, legalComments: "none", metafile: true,
@@ -45,6 +60,7 @@ export async function buildPack(directory: string, output?: string) {
     });
     add("backend/index.mjs", Buffer.from(result.outputFiles[0].contents));
     backendInputs = Object.keys(result.metafile.inputs);
+    }
   }
   if (manifest.runtime?.uiEntry) {
     if (!(await lstat(join(source, "ui"))).isDirectory() || !(await lstat(join(source, "ui/index.js"))).isFile()) throw Error("Declared ui/index.js must be a regular file in a real directory");
@@ -132,7 +148,7 @@ export async function buildPack(directory: string, output?: string) {
   return { path, validation };
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+if (process.argv[1] && /[\\/]scripts[\\/]build-pack\.[cm]?[jt]s$/.test(process.argv[1]) && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2);
   let directory: string | undefined, output: string | undefined, json = false;
   try {

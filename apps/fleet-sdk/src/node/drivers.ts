@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 // every machine-specific fact comes from fleet-network.yaml.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { DeviceKind } from "../api.js";
 import { DpiClient } from "../client.js";
@@ -11,7 +11,7 @@ import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./conf
 import { NetworkRegistry } from "./registry.js";
 import { exeDev, q, remote, rsync, run, shPath, sleep } from "./ops.js";
 import { requireDockerBuildInputs } from "./docker-build.js";
-import { requireSourceDeployInputs } from "./source-checkout.js";
+import { deploymentRoot, requireSourceDeployInputs } from "./source-checkout.js";
 import { desktopPasswordMount } from "./docker-device.js";
 
 export interface DriverContext {
@@ -100,26 +100,32 @@ echo "node: $(nvm which ${device.node})"`,
 }
 
 async function deploy(device: NetDevice, ctx: DriverContext) {
-  requireSourceDeployInputs(ctx.config.root, device.service);
+  requireSourceDeployInputs(deploymentRoot(ctx.config), device.service);
   const code = device.codeDir.replace(/^~\//, "");
   ctx.log(`deploy ${device.id}: sync apps/fleet-backend + apps/fleet-sdk → ${device.codeDir}/apps`);
   await exec(
     device,
     `mkdir -p "${shPath(device.codeDir)}/apps" "${shPath(device.codeDir)}/e2e" "${shPath(device.homeDir)}" && chmod 700 "${shPath(device.homeDir)}"`,
   );
-  await rsync(device, ["apps/fleet-backend", "apps/fleet-sdk"], `${code}/apps/`, ctx.config.root);
+  await rsync(device, ["apps/fleet-backend", "apps/fleet-sdk"], `${code}/apps/`, deploymentRoot(ctx.config));
   // Core pack bundle: sources plus prebuilt inactive-install archives (#154).
-  if (existsSync(join(ctx.config.root, "packs", "bundle.json"))) {
-    await rsync(device, ["packs"], `${code}/packs/`, ctx.config.root);
-    if (existsSync(join(ctx.config.root, "dist"))) await rsync(device, ["dist"], `${code}/dist/`, ctx.config.root);
+  if (existsSync(join(deploymentRoot(ctx.config), "packs", "bundle.json"))) {
+    await rsync(device, ["packs"], `${code}/packs/`, deploymentRoot(ctx.config));
+    const manifest = JSON.parse(readFileSync(join(deploymentRoot(ctx.config), "packs/bundle.json"), "utf8"));
+    for (const pack of manifest.packs ?? []) {
+      if (typeof pack.archive !== "string" || !/^dist\/[A-Za-z0-9][A-Za-z0-9._-]*\.zip$/.test(pack.archive)) throw Error("Invalid bundled archive path");
+      await exec(device, `mkdir -p "${shPath(device.codeDir)}/dist"`);
+      // Explicit archive files, not all of dist (which can contain unrelated builds).
+      await rsync(device, [pack.archive.split("/").at(-1)!], `${code}/dist/`, join(deploymentRoot(ctx.config), dirname(pack.archive)));
+    }
   }
   const hasUi = await exec(device, `if [ -f "${shPath(device.codeDir)}/apps/fleet-web/package.json" ]; then echo yes; fi`);
   if (hasUi.stdout.trim() === "yes") {
-    requireDockerBuildInputs(ctx.config.root);
+    requireDockerBuildInputs(deploymentRoot(ctx.config));
     ctx.log(`deploy ${device.id}: sync Docker sandbox build inputs for installed Web UI`);
     await exec(device, `mkdir -p "${shPath(device.codeDir)}/vendor"`);
-    await rsync(device, ["vendor/tuxee"], `${code}/vendor/`, ctx.config.root);
-    await rsync(device, [".dockerignore"], `${code}/`, ctx.config.root);
+    await rsync(device, ["vendor/tuxee"], `${code}/vendor/`, deploymentRoot(ctx.config));
+    await rsync(device, [".dockerignore"], `${code}/`, deploymentRoot(ctx.config));
   }
   await exec(device, `rm -rf "${shPath(device.codeDir)}/apps/mock-repo-template"`);
   ctx.log(`deploy ${device.id}: npm ci`);
@@ -137,7 +143,7 @@ async function writeEnv(device: NetDevice, ctx: DriverContext, rotate = false) {
   if (missing.length) ctx.log(`warning: ${missing.join(", ")} not found in ${join(ctx.config.root, ".env")} or the environment`);
   const home = shPath(device.homeDir);
   const bundleEntries = device.kind === "local"
-    ? (existsSync(join(ctx.config.root, "packs", "bundle.json")) ? [`FLEET_PACK_BUNDLE_DIR=${ctx.config.root}`] : [])
+    ? (localBinary(device) ? [`FLEET_PACK_BUNDLE_DIR=${device.homeDir}/pack-bundle`] : existsSync(join(deploymentRoot(ctx.config), "packs", "bundle.json")) ? [`FLEET_PACK_BUNDLE_DIR=${deploymentRoot(ctx.config)}`] : [])
     : [`FLEET_PACK_BUNDLE_DIR=${device.codeDir}`];
   const body = [
     `FLEET_DEVICE_NAME=${device.id}`,
@@ -183,11 +189,25 @@ function fill(template: string, values: Record<string, string>) {
   });
 }
 
+function localBinary(device: NetDevice): string | undefined {
+  return device.kind === "local" ? process.env.FLEET_BINARY_PATH : undefined;
+}
+
+function localBinaryEnv(device: NetDevice): NodeJS.ProcessEnv {
+  const home = device.homeDir === "~" ? homedir() : device.homeDir.startsWith("~/") ? join(homedir(), device.homeDir.slice(2)) : resolve(device.homeDir);
+  return { ...process.env, FLEET_HOME: home, FLEET_ENV_FILE: join(home, "backend.env") };
+}
+
 async function installService(device: NetDevice, ctx: DriverContext) {
   if (!device.service) throw Error(`${device.id} has no service in fleet-network.yaml`);
+  const binary = localBinary(device);
+  if (binary) {
+    await run(binary, ["install", "--core"], { env: localBinaryEnv(device), echo: true });
+    return;
+  }
   const f = await facts(device);
   if (!f.node) throw Error(`${device.id}: node ${device.node} not found; run: npm --prefix apps/fleet-sdk run net -- provision ${device.id}`);
-  const app = device.kind === "local" ? join(ctx.config.root, "apps/fleet-backend") : `${abs(device.codeDir, f.home)}/apps/fleet-backend`;
+  const app = device.kind === "local" ? join(deploymentRoot(ctx.config), "apps/fleet-backend") : `${abs(device.codeDir, f.home)}/apps/fleet-backend`;
   const fleetHome = abs(device.homeDir, f.home);
   const nodeDir = f.node.replace(/\/node$/, "");
   // Preserve the operator's tool managers and user bins, but pin Fleet's Node first.
@@ -206,7 +226,7 @@ async function installService(device: NetDevice, ctx: DriverContext) {
     LOG: `${fleetHome}/backend.log`,
     PATH: commandPath,
   };
-  const deployDir = join(ctx.config.root, "apps/fleet-backend/deploy");
+  const deployDir = join(deploymentRoot(ctx.config), "apps/fleet-backend/deploy");
   if (device.service === "launchd") {
     const plist = fill(readFileSync(join(deployDir, "fleet-backend.plist"), "utf8"), {
       ...values, PATH: commandPath.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
@@ -365,7 +385,7 @@ const sshDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async update(d, ctx) {
-    requireSourceDeployInputs(ctx.config.root, d.service);
+    requireSourceDeployInputs(deploymentRoot(ctx.config), d.service);
     await provision(d, ctx);
     await deploy(d, ctx);
     await writeEnv(d, ctx);
@@ -374,7 +394,7 @@ const sshDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async up(d, ctx) {
-    requireSourceDeployInputs(ctx.config.root, d.service);
+    requireSourceDeployInputs(deploymentRoot(ctx.config), d.service);
     await provision(d, ctx);
     await deploy(d, ctx);
     await writeEnv(d, ctx);
@@ -446,7 +466,7 @@ const exeDevDriver: Driver = {
   expose: exeExpose,
   destroy: exeDestroy,
   async up(d, ctx) {
-    requireSourceDeployInputs(ctx.config.root, d.service);
+    requireSourceDeployInputs(deploymentRoot(ctx.config), d.service);
     await exeCreate(d, ctx);
     await provision(d, ctx);
     await deploy(d, ctx);
@@ -482,7 +502,7 @@ const localDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async update(d, ctx) {
-    await exec(d, `cd "${ctx.config.root}/apps/fleet-sdk" && npm ci --no-audit --no-fund --loglevel=error && cd ../fleet-backend && npm ci --no-audit --no-fund --loglevel=error`, { timeoutMs: 900_000 });
+    if (!localBinary(d)) await exec(d, `cd "${deploymentRoot(ctx.config)}/apps/fleet-sdk" && npm ci --no-audit --no-fund --loglevel=error && cd ../fleet-backend && npm ci --no-audit --no-fund --loglevel=error`, { timeoutMs: 900_000 });
     await writeEnv(d, ctx);
     await installService(d, ctx);
     await register(d, ctx);
@@ -490,14 +510,15 @@ const localDriver: Driver = {
   },
   uninstall,
   async up(d, ctx) {
-    ctx.log(`install ${d.id}: backend dependencies`);
-    await exec(d, `cd "${ctx.config.root}/apps/fleet-sdk" && npm ci --no-audit --no-fund --loglevel=error && cd ../fleet-backend && npm ci --no-audit --no-fund --loglevel=error`, { timeoutMs: 900_000 });
+    ctx.log(`install ${d.id}: ${localBinary(d) ? "binary core (no Node/npm required)" : "backend dependencies"}`);
+    if (!localBinary(d)) await exec(d, `cd "${deploymentRoot(ctx.config)}/apps/fleet-sdk" && npm ci --no-audit --no-fund --loglevel=error && cd ../fleet-backend && npm ci --no-audit --no-fund --loglevel=error`, { timeoutMs: 900_000 });
     await writeEnv(d, ctx);
     await register(d, ctx);
     if (d.service) {
       await installService(d, ctx);
       await waitOnline(d, ctx);
-    } else ctx.log(`up ${d.id}: env ready. Start it with: npm --prefix apps/fleet-backend start   (it reads ${d.homeDir}/backend.env)`);
+    } else if (localBinary(d)) ctx.log(`up ${d.id}: env ready. Start it with FLEET_HOME=${q(localBinaryEnv(d).FLEET_HOME!)} ${q(localBinary(d)!)} serve`);
+    else ctx.log(`up ${d.id}: env ready. Start it with: npm --prefix apps/fleet-backend start   (it reads ${d.homeDir}/backend.env)`);
   },
 };
 
@@ -554,7 +575,7 @@ const dockerDriver: Driver = {
       token = await dockerToken(d, ctx);
       ctx.log(`up ${d.id}: existing Fleet container started`);
     } else {
-      requireDockerBuildInputs(ctx.config.root);
+      requireDockerBuildInputs(deploymentRoot(ctx.config));
       const image = dockerImage(d);
       const data = dockerDataVolume(d);
       const work = dockerWorkVolume(d);
@@ -567,7 +588,7 @@ const dockerDriver: Driver = {
       }
       ctx.log(`build ${d.id}: MeAll Fleet Tuxee sandbox image`);
       await run("docker", ["build", "--progress=plain", "-f", "apps/fleet-backend/Dockerfile.tuxee", "-t", image, "."], {
-        cwd: ctx.config.root, timeoutMs: 1_800_000, echo: !ctx.freshOnly,
+        cwd: deploymentRoot(ctx.config), timeoutMs: 1_800_000, echo: !ctx.freshOnly,
       });
       for (const volume of [data, work, dockerTuxeeStateVolume(d), dockerTuxeeRootVolume(d), dockerTuxeeInitVolume(d)])
         await run("docker", ["volume", "create", volume]);
@@ -613,7 +634,7 @@ const dockerDriver: Driver = {
     await waitOnline(d, ctx);
   },
   async update(d, ctx) {
-    requireDockerBuildInputs(ctx.config.root);
+    requireDockerBuildInputs(deploymentRoot(ctx.config));
     const container = dockerName(d);
     const found = await run("docker", ["inspect", "--format", "{{ index .Config.Labels \"meall.fleet.device\" }}", container], { allowFail: true });
     if (found.code !== 0 || found.stdout.trim() !== d.id) throw Error(`${d.id}: no Fleet-managed Docker core exists to update`);

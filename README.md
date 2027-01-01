@@ -10,7 +10,7 @@ flowchart LR
   CoreB -->|persistent storage| Workspace[Workspace and agent state]
 ```
 
-Fleet is distributed as this source checkout; there is no native installer. The launcher is a POSIX shell script.
+Fleet ships as a self-contained Linux/macOS executable with embedded Web UI, TUI, core packs, and deployment tools. Source development uses the separate `./fleet` POSIX launcher.
 
 ## Contents
 
@@ -44,7 +44,8 @@ The vendored Tuxee source under `vendor/tuxee/` keeps its upstream MIT license a
 
 ## Requirements
 
-- **Node.js 26.13.1 LTS and npm**. The backend pins 26.13.1 in `apps/fleet-backend/.nvmrc`; its compatibility minimum remains Node.js 22.19.
+- **Release binary:** no Node.js, npm, or checkout required. Docker sandboxes need Docker Engine; SSH/exe.dev provisioning needs SSH/rsync and installs Node on the remote target. Agent jobs may need separately installed tools.
+- **Source development: Node.js 26.13.1 LTS and npm**. The backend pins 26.13.1 in `apps/fleet-backend/.nvmrc`; its compatibility minimum remains Node.js 22.19.
 - **Operating systems:**
 
 | Platform | Full install (`./fleet install all`) | Component install | Managed SSH core targets |
@@ -102,7 +103,18 @@ Component-only setup:
 
 ## Quick start
 
-From this repository root:
+For a release-binary install:
+
+```sh
+fleet install
+fleet provider login openrouter api_key
+fleet service core restart
+fleet tui local
+```
+
+`fleet install` registers the local core without overwriting conflicting registry identities or credentials. Device/network/core commands, pack building/validation and the browser companion are also available directly from the binary. See [CLI reference](docs/cli-reference.md) for external tool requirements.
+
+For source-checkout development, from this repository root:
 
 ```sh
 ./fleet install all           # Linux with systemd, or macOS

@@ -2,10 +2,10 @@ import { spawn } from "node:child_process";
 import { cp, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isPrivatePackPath } from "../src/pack-validation.js";
 
-const args = process.argv.slice(2);
+export async function buildPackValidatorCommand(args: string[]) {
 let image = "fleet-pack-validator:local";
 async function includeSource(path: string) {
   if (isPrivatePackPath(basename(path))) return false;
@@ -19,7 +19,9 @@ try {
     image = args[1];
   }
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._/@:-]*$/.test(image)) throw Error("Invalid validator image name");
-  const backend = resolve(dirname(fileURLToPath(import.meta.url)), ".."), sdk = resolve(backend, "../fleet-sdk");
+  const backend = process.env.FLEET_DEPLOYMENT_SOURCE_ROOT
+    ? join(process.env.FLEET_DEPLOYMENT_SOURCE_ROOT, "apps/fleet-backend")
+    : resolve(dirname(fileURLToPath(import.meta.url)), ".."), sdk = resolve(backend, "../fleet-sdk");
   const context = await mkdtemp(join(tmpdir(), "fleet-pack-validator-build-"));
   try {
     // Deliberate allowlist, not the repository root: no .env, auth DB, HOME, source packs or candidate archives.
@@ -30,10 +32,15 @@ try {
       await cp(join(source, "src"), join(destination, "src"), { recursive: true, filter: includeSource });
     }
     await cp(join(backend, "prompts"), join(context, "fleet-backend/prompts"), { recursive: true, filter: includeSource });
+    // Backend catalog metadata imports the canonical shipped manifest even when
+    // automatic bundle installation is disabled. Ship metadata, not pack code.
+    await mkdir(join(context, "packs"));
+    await cp(join(backend, "../../packs/bundle.json"), join(context, "packs/bundle.json"));
     await mkdir(join(context, "fleet-backend/scripts"));
     await cp(join(backend, "scripts/pack-validator-runtime.ts"), join(context, "fleet-backend/scripts/pack-validator-runtime.ts"));
     await writeFile(join(context, "Dockerfile"), `FROM node:26.13.1-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends bash git ripgrep ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY packs/bundle.json /opt/fleet/packs/bundle.json
 COPY fleet-sdk /opt/fleet/apps/fleet-sdk
 COPY fleet-backend /opt/fleet/apps/fleet-backend
 RUN chmod -R a+rX /opt/fleet/apps
@@ -54,3 +61,6 @@ ENTRYPOINT ["node", "--disable-sigusr1", "--import", "tsx", "scripts/pack-valida
     console.log(`Built trusted validator image ${image}. Runtime validation uses only this image, a read-only candidate ZIP, and disposable tmpfs state.`);
   } finally { await rm(context, { recursive: true, force: true }); }
 } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
+
+}
+if (process.argv[1] && /[\\/]scripts[\\/]build-pack-validator\.[cm]?[jt]s$/.test(process.argv[1]) && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) await buildPackValidatorCommand(process.argv.slice(2));

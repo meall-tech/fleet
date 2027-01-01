@@ -145,7 +145,7 @@ export function submitProvision(
               }
             : { kind, vm: id, port, service: "systemd", host: "0.0.0.0", ...(input.icon ? { icon: input.icon } : {}) };
         const next = { ...doc, devices: { ...doc.devices, [id]: entry } };
-        const config = { ...parseNetworkConfig(JSON.stringify(next), file), root };
+        const config = { ...parseNetworkConfig(JSON.stringify(next), file), sourceRoot: root };
         const device = config.devices[id]!;
         let desktopPasswordFile: string | undefined;
         try {

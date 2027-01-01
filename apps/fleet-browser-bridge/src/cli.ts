@@ -15,8 +15,8 @@ channel, then pair the endpoint and token in the Browser pack UI. Tokens are nev
 printed or accepted in URL query strings. Do not use an everyday personal profile.
 --no-sandbox is an explicit test/container escape hatch, not the default.
 `;
-try {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+export async function browserCommand(args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     profile: { type: "string" }, "consent-profile": { type: "boolean" }, "token-file": { type: "string" },
     bind: { type: "string" }, port: { type: "string" }, "allow-network": { type: "boolean" },
     "tls-cert": { type: "string" }, "tls-key": { type: "string" }, origin: { type: "string" }, chromium: { type: "string" },
@@ -32,4 +32,11 @@ try {
     const stop = () => { if (!stopping) { stopping = true; void bridge.close().then(() => { process.exitCode = 0; }, (error) => { console.error(String(error)); process.exitCode = 1; }); } };
     process.on("SIGINT", stop); process.on("SIGTERM", stop);
   }
-} catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
+}
+
+if (process.argv[1]?.endsWith("fleet-browser-bridge/src/cli.ts")) {
+  void browserCommand(process.argv.slice(2)).catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+}

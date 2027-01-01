@@ -1,5 +1,7 @@
 # Contributing to MeAll Fleet
 
+Operator installation uses the release binary and [one-command installer](docs/install-and-upgrade.md). This guide is for **source-checkout development**; its `./fleet`, Node/npm, and docs-build requirements are not base-runtime prerequisites.
+
 Thanks for your interest in contributing. MeAll Fleet is source-available,
 free for noncommercial use under the [PolyForm Noncommercial 1.0.0](LICENSE).
 Contributions are accepted on the same terms; by opening a pull request you

@@ -42,3 +42,30 @@ test("OpenRouter API-key login accepts hidden input and persists the credential"
     await rm(home, { recursive: true, force: true });
   }
 });
+
+for (const input of ["", "sk-or-test-key-without-newline"]) {
+  test(`API-key input handles EOF ${input ? "after key" : "without key"} without hanging`, { timeout: 10_000 }, async () => {
+    const home = await mkdtemp(join(tmpdir(), "fleet-provider-eof-"));
+    const child = spawn(process.execPath, ["--import", "tsx", "scripts/provider-login.ts", "openrouter", "api_key"], {
+      cwd: resolve(import.meta.dirname, ".."),
+      env: { ...process.env, FLEET_HOME: home, FLEET_ENV_FILE: join(home, "missing.env") },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let output = "";
+    child.stdout.on("data", chunk => { output += chunk; });
+    child.stderr.on("data", chunk => { output += chunk; });
+    try {
+      child.stdin.end(input);
+      const code = await new Promise<number | null>((done, reject) => {
+        child.once("error", reject);
+        child.once("close", done);
+      });
+      assert.equal(code, input ? 0 : 1, output);
+      assert.ok(!input || !output.includes(input), "credential must never be echoed");
+      if (!input) assert.match(output, /Input ended before a credential was supplied/);
+    } finally {
+      child.kill("SIGKILL");
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+}
