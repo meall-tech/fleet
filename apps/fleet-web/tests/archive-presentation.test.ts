@@ -2,17 +2,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const component = (name: string) => readFileSync(new URL(`../apps/fleet-web-fe/src/components/${name}.vue`, import.meta.url), 'utf8');
-test('archive toggle is icon-only, accessible and adjacent to management', () => {
+test('network header separates identity from labeled view controls', () => {
  const source = component('NetworkSidebar');
- const button = source.slice(source.indexOf('<FleetButton', source.indexOf('<header class="tree-head">')), source.indexOf('aria-label="Manage devices"'));
- assert.match(button, /:aria-pressed="showArchived"/);
- assert.match(button, /:aria-label="showArchived \?/);
- assert.match(button, /:title="showArchived \?/);
- assert.match(button, /ArchiveRestore/);
- assert.doesNotMatch(button, />Active<|>Archived</);
- assert.match(source, /Archive \(\{\{ network.devices.value.reduce/);
- assert.match(source, /sessions\)/);
- assert.match(source, /v-else[\s\S]*NETWORK/);
+ const header = source.slice(source.indexOf('<header class="tree-head">'), source.indexOf('</header>'));
+ assert.match(header, /class="network-heading"/);
+ assert.match(header, /NETWORK/);
+ assert.match(header, /class="network-device-count"/);
+ assert.match(header, /network-header-actions network-view-switcher/);
+ assert.match(header, /role="radiogroup" aria-label="Network views"/);
+ assert.match(header, /role="radio"/);
+ assert.match(header, /:aria-checked="networkView === view.id"/);
+ assert.match(header, /@click="chooseNetworkView\(view.id\)"/);
+ assert.match(header, /aria-label="Collapse network"/);
+ assert.doesNotMatch(header, /Hub ops|manage-trigger|HubOperations/);
+ for (const name of ["Everything", "Active", "Archive"]) assert.ok(source.includes(`title: "${name}"`));
+ assert.match(source, /showActiveOnly.value = view === "active"/);
+ assert.match(source, /showArchived.value = view === "archive"/);
 });
 test('archive suppresses activity but surfaces archived run rows with a restore action', () => {
  const sidebar = component('NetworkSidebar');
@@ -29,4 +34,17 @@ test('archive suppresses activity but surfaces archived run rows with a restore 
  assert.match(row, /!showArchived.value && \(session.value\?\.busy/);
  assert.match(row, /v-if="!showArchived && background"/);
  assert.match(row, /!showArchived && node.type === 'agent' && !busy/);
+});
+
+test('Hub operations belongs to the app header before settings, independent of sidebar mounting', () => {
+ const app = readFileSync(new URL('../apps/fleet-web-fe/src/App.vue', import.meta.url), 'utf8');
+ const header = app.slice(app.indexOf('<div class="top-actions">'), app.indexOf('<!-- issue-121 operator follow-up: floating overlay.'));
+ assert.match(header, /<HubOperations \/>/);
+ assert.ok(header.indexOf('<HubOperations />') < header.indexOf('title="About and settings"'));
+ const hub = component('HubOperations');
+ assert.match(hub, /aria-label="Hub operations"/);
+ assert.match(hub, /<Waypoints/);
+ assert.match(hub, /managementDialog.value\?\.showModal\(\)/);
+ assert.match(hub, /manageTrigger.value\?\.focus\(\)/);
+ assert.doesNotMatch(component('NetworkSidebar'), /managementDialog|manageOpen/);
 });

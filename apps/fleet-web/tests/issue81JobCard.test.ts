@@ -66,6 +66,7 @@ const clientJobs = {
  pending: Vue.ref<string | undefined>(undefined),
  now: Vue.ref(1_000_000),
  seconds: (ms:number) => `${Math.round(ms/1000)}s`,
+ scopedJobs: () => ({ ...clientJobs, jobDef: (id:string) => clientJobs.jobDef(id), now: clientJobs.now, seconds: clientJobs.seconds, pending: clientJobs.pending }),
 };
 
 const baseRun = (over: Record<string, unknown> = {}) => ({
@@ -75,7 +76,8 @@ const baseRun = (over: Record<string, unknown> = {}) => ({
   { id:'p2', label:'Ship', status:'running', steps:[] },
  ], approval: undefined, error: undefined, background: true, phase: 'p2', ...over,
 });
-const load = () => compileVue('src/components/JobCard.vue', { '../client/jobs': clientJobs, '@sdk/jobs': sdkJobs });
+const chatStub = { useChat: () => ({ device: { value: undefined }, agentState: { value: { docs: {} } }, agentHandle: { value: undefined }, sessionHandle: { value: undefined } }), CHAT_KEY: Symbol('chat') };
+const load = () => compileVue('src/components/JobCard.vue', { '../client/jobs': clientJobs, '../client/chat': chatStub, '../client/dock': { openDockPanelWhenActive: () => false, isDockActive: () => false }, '@sdk/jobs': sdkJobs });
 const detailsOverlay = (root:any) => maybeFind(root, n => n.props['data-job-details-overlay'] !== undefined);
 const openDetails = async (root:any) => {
  const zoom = find(root, n => isButton(n) && n.props['data-job-zoom'] !== undefined);
@@ -165,8 +167,8 @@ test('the details view is an in-place overlay, not a dialog: Escape and lifecycl
 
 test('with long inputs, stepper, phases, steps, approval, error and Stop are exactly as before', async () => {
  const decisions: unknown[] = []; const stops: any[] = [];
- const jobs = { ...clientJobs, decide: (r:any, ok:boolean) => decisions.push(ok), stopRun: (r:any) => stops.push(r) };
- const C = compileVue('src/components/JobCard.vue', { '../client/jobs': jobs, '@sdk/jobs': sdkJobs });
+ const jobs = { ...clientJobs, decide: (r:any, ok:boolean) => decisions.push(ok), stopRun: (r:any) => stops.push(r), scopedJobs: () => jobs };
+ const C = compileVue('src/components/JobCard.vue', { '../client/jobs': jobs, '../client/chat': chatStub, '../client/dock': { openDockPanelWhenActive: () => false, isDockActive: () => false }, '@sdk/jobs': sdkJobs });
  const run = baseRun({
   status: 'waiting', approval: 'pending',
   input: { prompt: 'z'.repeat(4000) },

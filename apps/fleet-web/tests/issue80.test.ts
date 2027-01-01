@@ -25,7 +25,7 @@ function storeFunctions(names: string[], context: Record<string, unknown>) {
 const cell = (value: any) => ({ value });
 
 test('#80.1: settings modal tiles wrap titles and long strings inside the tile', () => {
-  const sidebar = source('components/NetworkSidebar.vue');
+  const sidebar = source('components/HubOperations.vue');
   assert.match(sidebar, /\.management-action-grid \.management-tile \{[^}]*white-space:normal;/,
     'FleetButton nowrap is overridden for the action-grid tiles');
   assert.match(sidebar, /\.management-tile strong \{[^}]*min-width:0;/);
@@ -116,6 +116,9 @@ test('#80.8: selecting an entry closes both sidebars on mobile', () => {
     narrow: cell(true),
     overviewDeviceId: cell(undefined),
     selected: cell(undefined),
+    dockLayoutActive: cell(false),
+    openDockPanel: () => {},
+    chatPanelId: () => '',
     toggle: () => {}, reveal: () => {}, pendingReveal: null,
   });
   fn.select({ deviceId: 'd', sessionId: 's', agentId: 'a' });
@@ -129,6 +132,10 @@ test('#80.9: at most one mobile sidebar; desktop behavior unchanged', () => {
     ui: { drawer: false, inspectorOverlay: false, tab: 'session' },
     narrow: cell(true),
     layout: { tree: false, inspector: false },
+    // Dock mode is inactive in this fixture; the dock panel openers are stubs.
+    dockLayoutActive: cell(false),
+    openDockPanel: () => {},
+    toggleDockPanel: () => {},
   });
   // Opening the inspector overlay closes the network drawer.
   fns.ui.drawer = true;
@@ -150,6 +157,9 @@ test('#80.9: at most one mobile sidebar; desktop behavior unchanged', () => {
     ui: { drawer: false, inspectorOverlay: false, tab: 'session' },
     narrow: cell(false),
     layout: { tree: false, inspector: false },
+    dockLayoutActive: cell(false),
+    openDockPanel: () => {},
+    toggleDockPanel: () => {},
   });
   desktop.ui.drawer = true;
   desktop.showInspector();
@@ -160,4 +170,16 @@ test('#80.9: at most one mobile sidebar; desktop behavior unchanged', () => {
   assert.equal(desktop.ui.drawer, true, 'desktop never touches the mobile drawer state');
   assert.match(source('App.vue'), /@click="toggleTree\(\)"/, 'header routes through the store');
   assert.doesNotMatch(source('App.vue'), /@click="ui\.drawer = !ui\.drawer"/);
+});
+
+test('desktop dock mode collapses the permanent Network sidebar instead of ignoring its toggle', () => {
+  const desktop = storeFunctions(['toggleTree'], {
+    dockLayoutActive: cell(true), narrow: cell(false), layout: { tree: true },
+    ui: { drawer: false, inspectorOverlay: false },
+  });
+  desktop.toggleTree();
+  assert.equal(desktop.layout.tree, false);
+  assert.equal(desktop.ui.drawer, false);
+  desktop.toggleTree();
+  assert.equal(desktop.layout.tree, true);
 });

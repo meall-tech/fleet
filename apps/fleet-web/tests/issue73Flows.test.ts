@@ -15,7 +15,7 @@ function functions(file: string, names: string[], context: Record<string, unknow
 const cell = (value: any) => ({ value });
 test('App State reset, optimistic save, validation, conflict and transport failure preserve drafts', async () => {
  let request: any;
- const c = functions('Inspector', ['resetStateDraft', 'saveStateJson'], {
+ const c = functions('panels/StatePanel', ['resetStateDraft', 'saveStateJson'], {
   shared: cell({ value: { initial: true }, revision: 3 }), stateDraft: cell(''), stateBaseline: cell(''), stateDraftRevision: cell(0), stateError: cell('old'), stateSaving: cell(false),
   json: JSON.stringify, message: (e: Error) => e.message, notify: () => {},
   agentHandle: cell({ updateState: async (change: any) => { request = change; return { value: change.value, revision: 4 }; } }),
@@ -31,7 +31,7 @@ test('App State reset, optimistic save, validation, conflict and transport failu
 });
 test('all Settings sections clear secrets and restore heading focus on navigation', async () => {
  let focused = 0;
- const c = functions('NetworkSidebar', ['chooseManagementSection'], { managementSection: cell(''), desktopPassword: cell('secret'), nextTick: async () => {}, document: { getElementById: () => ({ focus: () => focused++ }) } });
+ const c = functions('HubOperations', ['chooseManagementSection'], { managementSection: cell(''), desktopPassword: cell('secret'), nextTick: async () => {}, document: { getElementById: () => ({ focus: () => focused++ }) } });
  for (const section of ['attach','saved','docker','provision','desktop','']) {
   c.desktopPassword.value = 'secret'; await c.chooseManagementSection(section);
   assert.equal(c.managementSection.value, section); assert.equal(c.desktopPassword.value, '');

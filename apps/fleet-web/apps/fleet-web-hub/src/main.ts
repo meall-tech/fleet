@@ -173,7 +173,13 @@ if (args.includes("--dev")) {
   const { createServer: createVite } = (await import(viteSpecifier)) as typeof import("vite");
   vite = await createVite({
     configFile: resolve(appDir, "apps/fleet-web-fe/vite.config.ts"),
-    server: { middlewareMode: true, hmr: { server } },
+    // Vite validates Host headers itself and compares bare hostnames; the hub's
+    // allowed authorities carry ports (FLEET_HUB_ALLOWED_HOSTS), so strip them.
+    server: {
+      middlewareMode: true,
+      hmr: { server },
+      allowedHosts: [...allowedHosts].map((authority) => authority.replace(/:\d+$/, "").replace(/^\[/, "").replace(/\]$/, "")),
+    },
   });
   app.use(vite.middlewares);
 } else {

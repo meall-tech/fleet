@@ -4,7 +4,10 @@
 // from its server snapshot.
 import type { Frame, MuxFrame, NetworkDevice } from "@sdk/api";
 
-export type Slot = "device" | "session" | "agent";
+/** A subscription handle. The classic feeds use "device"/"session"/"agent";
+ * per-conversation chat scopes use "agent:<id>"/"session:<id>" handles, so many
+ * conversations can be subscribed concurrently (frames route by key). */
+export type Slot = string;
 export type StreamState = "connecting" | "live" | "offline";
 
 // Presence heartbeat (#99, cadence revised by #103): while the page is open
@@ -152,7 +155,10 @@ export class HubStream {
     const set = this.routes.get(slot) ?? new Set();
     set.add(fn);
     this.routes.set(slot, set);
-    return () => void set.delete(fn);
+    return () => {
+      set.delete(fn);
+      if (!set.size) this.routes.delete(slot);
+    };
   }
 
   onNetwork(fn: (devices: NetworkDevice[]) => void) {
@@ -330,11 +336,13 @@ export class HubStream {
 
   /** Presence heartbeat: an unconditional PUT carrying the current presence
    * (and subscription set — idempotent hub-side, replay-safe). The install id
-   * is re-resolved first (#101) so a changed subscription is reported at once. */
+   * is refreshed alongside the report (#101), without gating conversation control. */
   private sendPresence() {
     if (!this.streamId) return;
+    // Push/SW discovery is optional and may never settle (notably in dev).
+    // Never put it in the serialized conversation-control queue.
+    void this.refreshInstallId();
     this.flushing = this.flushing.then(async () => {
-      await this.refreshInstallId();
       if (this.streamId) await this.put(this.streamId, [...new Set(this.slots.values())]);
     });
     void this.flushing;
@@ -357,8 +365,12 @@ export class HubStream {
         streamId,
         subs.filter((k) => !reopen.includes(k)),
       ))
-    )
+    ) {
+      for (const key of reopen) this.fresh.add(key);
+      this.presenceDirty ||= presenceChanged;
+      this.schedule(1000);
       return;
+    }
     if (subs.join("\n") !== this.applied.join("\n") || reopen.length || presenceChanged)
       await this.put(streamId, subs);
   }
@@ -367,6 +379,8 @@ export class HubStream {
     try {
       const r = await this.fetcher(`/api/stream/${streamId}`, {
         method: "PUT",
+        // One stalled control request must not block every conversation forever.
+        signal: AbortSignal.timeout(10_000),
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           subs,
@@ -374,6 +388,9 @@ export class HubStream {
         }),
       });
       if (r.ok) {
+        await r.text();
+        // A late response from an old SSE connection is not current state.
+        if (streamId !== this.streamId) return false;
         this.applied = subs;
         return true;
       }

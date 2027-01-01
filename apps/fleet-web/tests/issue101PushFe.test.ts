@@ -235,7 +235,7 @@ test("currentPushSubscriptionId derives the hub's subscription id from the endpo
     value: {
       ...globalThis.navigator,
       serviceWorker: {
-        ready: Promise.resolve({
+        getRegistration() { return this.ready; }, ready: Promise.resolve({
           pushManager: { getSubscription: async () => sub },
         }),
       },
@@ -248,7 +248,7 @@ test("currentPushSubscriptionId derives the hub's subscription id from the endpo
       configurable: true,
       value: {
         ...globalThis.navigator,
-        serviceWorker: { ready: Promise.resolve({ pushManager: { getSubscription: async () => null } }) },
+        serviceWorker: { getRegistration() { return this.ready; }, ready: Promise.resolve({ pushManager: { getSubscription: async () => null } }) },
       },
     });
     assert.equal(await currentPushSubscriptionId(), undefined);
@@ -340,7 +340,7 @@ function makeSubscription(endpoint: string): StubSubscription {
 function stubNavigator(swReady?: Promise<unknown>) {
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: { ...globalThis.navigator, ...(swReady ? { serviceWorker: { ready: swReady } } : {}) },
+    value: { ...globalThis.navigator, ...(swReady ? { serviceWorker: { getRegistration() { return this.ready; }, ready: swReady } } : {}) },
   });
 }
 
@@ -360,3 +360,27 @@ function json(body: unknown, ok = true, status = 200): Response {
 function stubNotification(permission: string) {
   globalAny.Notification = { permission };
 }
+
+test("push identity discovery settles when SW readiness never resolves and no worker exists", async () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const originalNotification = globalAny.Notification;
+  globalAny.Notification = { permission: "default" };
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { serviceWorker: {
+      ready: new Promise(() => {}),
+      getRegistration: async () => undefined,
+    } },
+  });
+  try {
+    const result = await Promise.race([
+      currentPushSubscriptionId(),
+      new Promise((_, reject) => setTimeout(() => reject(Error("discovery waited for a nonexistent worker")), 200)),
+    ]);
+    assert.equal(result, undefined);
+  } finally {
+    if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+    else Reflect.deleteProperty(globalThis, "navigator");
+    globalAny.Notification = originalNotification;
+  }
+});

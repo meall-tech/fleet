@@ -19,7 +19,9 @@ import {
   X,
 } from "@lucide/vue";
 import { jobRunDone, type JobPhaseRun, type JobRun, type JobStep } from "@sdk/jobs";
-import { decide, jobDef, now, openAgent, pending, seconds, stopRun } from "../client/jobs";
+import { scopedJobs } from "../client/jobs";
+import { useChat } from "../client/chat";
+const { decide, jobDef, now, pending, seconds, stopRun, openAgent } = scopedJobs(useChat());
 
 const props = defineProps<{ run: JobRun; expand?: boolean }>();
 const def = computed(() => jobDef(props.run.job));

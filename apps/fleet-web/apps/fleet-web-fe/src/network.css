@@ -826,9 +826,7 @@
 .tree-head .network-device-count { font-size: .75rem; letter-spacing: normal; white-space: nowrap; }
 .tree-head .manage-trigger { margin-inline-start: auto; min-width: 28px; min-height: 28px; color: var(--muted); border-radius: 6px; }
 .tree-head .manage-trigger:is(:hover,:focus-visible) { background: var(--line); color: var(--text); }
-/* Reserve reading space for the left sidebar at its saved maximum (27vw cap);
-   issue 146 removed the inspector's max-size bound, so it has no media cap. */
-@media (min-width: 761px) { .net-workspace > .network-sidebar:not(.collapsed) { max-width: 27vw; } }
+/* Desktop Network widths are user-controlled, not capped to a fixed viewport fraction. */
 
 .creation-menu-wrap { position: relative; }
 .creation-trigger { width: 36px; height: 36px; }
@@ -852,3 +850,6 @@
 .creation-menu button:disabled { opacity: .5; cursor: not-allowed; }
 .creation-menu small { opacity: .75; }
 @media (max-width: 480px) { .creation-menu { position: fixed; top: 60px; left: 12px; right: 12px; width: auto; } }
+
+/* Anchor the dock panel picker to its header trigger, not the page bottom. */
+.panels-menu-wrap { position: relative; }

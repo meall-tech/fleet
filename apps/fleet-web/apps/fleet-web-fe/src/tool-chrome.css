@@ -1,0 +1,58 @@
+/* The tool header is identical in both disclosure states. */
+.tool-call > summary {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto 12px;
+  gap: 4px 8px;
+}
+.tool-call > summary > svg { grid-column: 1; grid-row: 1; }
+.tool-call > summary > strong { grid-column: 2; grid-row: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; }
+.tool-call > summary > .tool-status { grid-column: 3; grid-row: 1; font-size: 11px; margin: 0; }
+.tool-call > summary:after { grid-column: 4; grid-row: 1; margin: 0; }
+.tool-call > summary > .tool-preview { grid-column: 2 / -1; grid-row: 2; }
+.tool-preview { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
+.tool-call > summary .tool-preview-input,
+.tool-result > summary .tool-preview-error,
+.tool-call > summary .tool-preview-error {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--foreground-soft);
+}
+.tool-call > summary .tool-preview-error,
+.tool-result > summary .tool-preview-error { -webkit-line-clamp: 1; color: var(--danger); }
+.tool-call.failed > summary > .tool-status { color: var(--danger); }
+.tool-result.failed > summary { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto 12px; gap: 4px 8px; }
+.tool-result.failed > summary:after { grid-column: 5; grid-row: 1; margin: 0; }
+.tool-result > summary > .tool-result-error-preview { grid-column: 2 / -1; grid-row: 2; }
+.tool-call, .tool-result, .live-tool { font-size: 12px; line-height: 1.5; }
+.tool-call .json-view, .tool-result .json-view, .live-tool .json-view,
+.tool-call pre, .tool-result pre, .live-tool pre { font-size: 12px; line-height: 1.5; }
+.tool-call .tool-section-label, .live-tool .tool-section-label { font-size: 11px; padding: 8px 12px; }
+.live-tool > .live-tool-header { font-size: 13px; }
+.live-tool > .live-tool-header > span { font-size: 11px; }
+/* Keep the sweep behind the text, clipped to the header and never interactive. */
+.tool-call > summary, .live-tool-header { position: relative; overflow: hidden; isolation: isolate; }
+.tool-call > summary > *, .tool-call > summary:after,
+.live-tool-header > * { position: relative; z-index: 1; }
+.tool-call:is([data-tool-status="running"], [data-tool-status="pending"]) > summary:before,
+.live-tool:is([data-tool-status="running"], [data-tool-status="pending"]) > .live-tool-header:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 15%, rgb(var(--accent-rgb) / .08) 35%, rgb(var(--accent-rgb) / .20) 50%, rgb(var(--accent-rgb) / .08) 65%, transparent 85%);
+  animation: tool-running-shimmer 2.4s linear infinite;
+}
+@keyframes tool-running-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .tool-call:is([data-tool-status="running"], [data-tool-status="pending"]) > summary:before,
+  .live-tool:is([data-tool-status="running"], [data-tool-status="pending"]) > .live-tool-header:before { animation: none; transform: none; opacity: .5; }
+}

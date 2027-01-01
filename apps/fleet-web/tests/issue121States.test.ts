@@ -53,8 +53,10 @@ function compileVue(relPath: string, mocks: Record<string, unknown> = {}) {
     return id;
   };
   const req = (id: string) => {
+    if (id === '../client/jobs' && id in mocks) { const jobs = mocks[id] as any; return { ...jobs, scopedJobs: jobs.scopedJobs ?? (() => jobs) }; }
     if (id in mocks) return mocks[id];
     if (id.endsWith('client/store') || id === './store' || id === '../client/store') return storeMocks.get(relPath) ?? {};
+    if (id.endsWith('client/chat')) return { useChat: () => { const scope = storeMocks.get(relPath) ?? {}; return { ...scope, target: scope.target ?? scope.selected }; }, CHAT_KEY: Symbol('chat') };
     if (id.startsWith('@sdk/')) return sdkRequire(id);
     const resolved = resolveId(id);
     if (resolved.endsWith('.vue')) return compileVue(resolved.replace(/^.*fleet-web-fe\//, ''), mocks);
@@ -126,7 +128,7 @@ test('#121: TypingEllipsis renders the icon slot (icon above ellipsis in lg)', (
 test('#121: no hand-rolled typing markup remains; the design primitive is the only source', () => {
   const files = [
     'src/App.vue', 'src/components/AgentView.vue', 'src/components/TranscriptItem.vue',
-    'src/components/NetworkSidebar.vue', 'src/components/OperatorInputPanel.vue',
+    'src/components/NetworkSidebar.vue', 'src/components/HubOperations.vue', 'src/components/OperatorInputPanel.vue',
     'src/components/Inspector.vue', 'src/components/TasksPanel.vue', 'src/components/SidebarJobs.vue',
   ];
   for (const f of files) assert.doesNotMatch(read(f), /class="typing"/, `${f} must use TypingEllipsis`);
@@ -167,6 +169,9 @@ function loadStore() {
   const networkFns: ((d: unknown[]) => void)[] = [];
   const stateFns: ((s: string) => void)[] = [];
   const fakeStream: Record<string, unknown> = {
+    route: (_slot: string, _fn: unknown) => () => {},
+    set: () => {},
+
     state: 'connecting',
     onNetwork: (fn: (d: unknown[]) => void) => (networkFns.push(fn), () => void 0),
     onState: (fn: (s: string) => void) => (stateFns.push(fn), () => void 0),
@@ -225,7 +230,7 @@ test('#121: NetworkSidebar renders the animated loading state before the first f
   assert.match(sidebar, /class="tree-loading"/, 'animated waiting state exists');
   assert.match(sidebar, /Fetching your fleet/, 'loading copy present');
   assert.match(sidebar, /v-else-if="networkTreeState\(\{ rowCount: rows\.length, networkReady, activeOnlyEmpty: activeOnlyEmpty \}\) === 'empty'"/, 'empty hint gated on the first frame');
-  assert.match(sidebar, /Checking hub management…\s*\n\s*<TypingEllipsis/s, 'device-management progress uses the ellipsis');
+  assert.match(read('src/components/HubOperations.vue'), /Checking hub management…\s*\n\s*<TypingEllipsis/s, 'device-management progress uses the ellipsis');
 });
 
 // ------------------------------------------------------------------ AgentView chat states
@@ -280,10 +285,13 @@ function mountAgentView(over: Record<string, unknown> = {}) {
     '@lucide/vue': LucideStub,
     './TranscriptItem.vue': nullComponent,
     './DeviceIcon.vue': nullComponent,
+    './ConversationBreadcrumbs.vue': nullComponent,
+    './ConversationPanels.vue': nullComponent,
     './Composer.vue': nullComponent,
     './OperatorInputPanel.vue': nullComponent,
     './ModelDropdown.vue': nullComponent,
-    '../client/contextUsage': { used: m.used },
+    './ComposerContext.vue': nullComponent,
+    '../client/contextUsage': { createUsage: () => m.used, used: m.used },
     '../client/operator-input': {},
     '../design/appIcon': { appIconUrl: '' },
     '../client/jobs': jobsStub,
@@ -378,7 +386,9 @@ function mountTranscriptItem(item: unknown) {
     detail: Vue.ref(undefined),
     device: Vue.ref(undefined),
     selected: Vue.ref(undefined),
+    target: Vue.ref(undefined),
     json: (v: unknown) => JSON.stringify(v),
+    scopedJobs: () => m,
     jobRuns: Vue.ref([]), runById: () => undefined, runByCall: () => undefined,
     devicePacks: () => [], loadPackUi: () => undefined, packUiAvailable: () => false,
   };

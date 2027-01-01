@@ -89,7 +89,7 @@ test("Inspector: runtime pack panel tabs use the manifest-declared icon resolver
   const { descriptor } = parse(inspector);
   const compiled = compileScript(descriptor, { id: "review" });
   // The tabs computed resolves runtime panel icons through packPanelIcon.
-  assert.match(compiled.content, /\.map\(\(\{ component, id \}\) => \(\{ id, label: component\.title, icon: packPanelIcon\(component\.icon\) \}\)\)/);
+  assert.match(compiled.content, /\.map\(\(\{ id, component \}\) => \(\{\n    id,\n    label: component\.title,\n    icon: packPanelIcon\(component\.icon\),\n  \}\)\)/);
   // Resolver is imported.
   assert.match(compiled.content, /import \{ packPanelIcon \} from "\.\.\/design\/packIcons"/);
 });

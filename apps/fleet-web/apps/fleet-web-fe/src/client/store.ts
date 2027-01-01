@@ -1,9 +1,9 @@
+import { rememberMobileConversation, loadMobileConversations } from "./mobile-tabs";
 import { observeReply, replyKey } from "./unread-replies.js";
 // App-wide state: one hub stream, the network, the selected agent and its session/device feeds,
 // plus the command helpers every component shares.
 import { computed, reactive, ref, shallowRef, watch } from "vue";
-import type { AgentDetail, AgentSummary, ModelInfo, NetworkDevice, TaskNode } from "@sdk/api";
-import { sumUsage } from "@sdk/transcript";
+import type { AgentSummary, NetworkDevice } from "@sdk/api";
 import { agentTree, lineage, type TreeNode } from "@sdk/models";
 import { HubStream } from "./stream";
 import { deviceClient, hub, message } from "./hub";
@@ -14,8 +14,9 @@ import {
   onPushSubscriptionChange,
   resolvePushCredential,
 } from "../pwa/notifications";
-import { useAgent, useDevice, useNetwork, useSession, type AgentTarget } from "./composables";
-import { createHistoryPaging, loadOlderPreservingScroll } from "./history";
+import { useDevice, useNetwork, type AgentTarget } from "./composables";
+import { toggleDockPanel, openDockPanel, setDockActive, chatPanelId, contextPanelId, openConversationPanel, openPanels, dockApi } from "./dock";
+import { createChatScope, setActiveChat, dockChats, mobileChats } from "./chat";
 
 export const stream = new HubStream();
 export const streamState = ref(stream.state);
@@ -67,35 +68,61 @@ export const treeWidth = ref(300);
 export const inspectorWidth = ref(450);
 /** Which side panels are expanded (persisted). Collapsed panels shrink to an icon rail. */
 export const layout = reactive({ tree: true, inspector: true });
+/** Free-form dockable panel layout (DockView) instead of the fixed three columns.
+ * Beta: applies on wide screens; narrow screens keep the classic overlay layout. */
+export const dockMode = ref(false);
 const uiLoaded = ref(false);
 
 export const deviceId = computed(() => overviewDeviceId.value ?? selected.value?.deviceId);
 export const device = computed(() => network.devices.value.find((d) => d.id === deviceId.value));
 export const online = computed(() => device.value?.status === "online");
-export const sessionTarget = computed(() =>
-  selected.value
-    ? { deviceId: selected.value.deviceId, sessionId: selected.value.sessionId }
-    : undefined,
-);
-export const session = useSession(stream, sessionTarget);
-export const agent = useAgent(stream, selected);
 export const deviceFeed = useDevice(stream, deviceId);
 
-export const sessionSummary = computed(() =>
-  device.value?.tree?.sessions.find((s) => s.id === selected.value?.sessionId),
-);
-export const client = computed(() => (deviceId.value ? deviceClient(deviceId.value) : undefined));
-export const agentHandle = computed(() =>
-  selected.value && client.value
-    ? client.value.agent(selected.value.sessionId, selected.value.agentId)
-    : undefined,
-);
-export const sessionHandle = computed(() =>
-  selected.value && client.value ? client.value.session(selected.value.sessionId) : undefined,
-);
+// The classic layout's conversation: one chat scope bound to the selection.
+// Dock conversation panels create their own scopes (client/chat.ts); this
+// global scope keeps every existing consumer working unchanged.
+export const chat = createChatScope(stream, selected, {
+  devices: () => network.devices.value,
+  notify,
+  attempt,
+});
+setActiveChat(chat);
 
-export function select(target: AgentTarget | undefined, revealSelection = true) {
+// Back-compat aliases: the selected conversation's scoped views.
+export const session = chat.session;
+export const agent = chat.agent;
+export const agentState = chat.agentState;
+export const sessionAgents = chat.sessionAgents;
+export const agentSummary = chat.agentSummary;
+export const activeLineage = chat.activeLineage;
+export const tasks = chat.tasks;
+export const busy = chat.busy;
+export const usage = chat.usage;
+export const currentModel = chat.currentModel;
+export const models = chat.models;
+export const sessionSummary = chat.sessionSummary;
+export const client = chat.client;
+export const agentHandle = chat.agentHandle;
+export const sessionHandle = chat.sessionHandle;
+export const detail = chat.detail;
+export const detailError = chat.detailError;
+export const refreshDetail = chat.refreshDetail;
+export const reconnectAgent = chat.reconnectAgent;
+export const interrupting = chat.interrupting;
+export const interrupt = chat.interrupt;
+export const historyPaging = chat.historyPaging;
+export const loadOlderHistory = chat.loadOlderHistory;
+
+export function select(target: AgentTarget | undefined, revealSelection = true, openPanel = true) {
   overviewDeviceId.value = undefined;
+  // Dock mode: a selected conversation opens (or activates) as its own panel
+  // tab; the previously open conversation stays live beside it.
+  if (dockLayoutActive.value && target && openPanel) {
+    const sessionName = network.devices.value
+      .find((d) => d.id === target.deviceId)
+      ?.tree?.sessions.find((s) => s.id === target.sessionId)?.name;
+    openDockPanel(chatPanelId(target), sessionName ?? "Conversation");
+  }
   selected.value = target;
   ui.drawer = false;
   /* #80 item 8: anything that reveals the conversation (tree entries, job-run
@@ -109,6 +136,7 @@ export function select(target: AgentTarget | undefined, revealSelection = true) 
 export function openDevice(id: string) {
   select(undefined);
   overviewDeviceId.value = id;
+  if (dockLayoutActive.value) openDockPanel(`device:${encodeURIComponent(id)}`, "Device");
   toggle(id, true);
 }
 
@@ -171,19 +199,23 @@ watch(
 watch(treeWidth, (v) => uiLoaded.value && saveLater("tree.width", v));
 watch(inspectorWidth, (v) => uiLoaded.value && saveLater("inspector.width", v));
 watch(layout, (v) => uiLoaded.value && saveLater("layout.panels", { ...v }));
+watch(dockMode, (v) => uiLoaded.value && saveLater("layout.dock", v));
 
 export async function boot() {
   stream.start();
+  if (narrow.value) void loadMobileConversations();
   try {
-    const [net, sel, width, rightWidth, panels, overview] = await Promise.all([
+    const [net, sel, width, rightWidth, panels, overview, dock] = await Promise.all([
       hub.network(),
       hub.uiGet<AgentTarget>("tree.selected"),
       hub.uiGet<number>("tree.width"),
       hub.uiGet<number>("inspector.width"),
       hub.uiGet<{ tree: boolean; inspector: boolean }>("layout.panels"),
       hub.uiGet<string>("device.overview"),
+      hub.uiGet<boolean>("layout.dock"),
     ]);
     if (panels) Object.assign(layout, panels);
+    if (typeof dock === "boolean") dockMode.value = dock;
     if (net.configFile) configFile.value = net.configFile;
     if (!network.model.devices.length)
       network.model.apply({ type: "network", devices: net.devices });
@@ -250,122 +282,8 @@ watch(
   },
 );
 
-// ------------------------------------------------------------------ derived agent views
 
-export const models = computed<ModelInfo[]>(() => device.value?.info?.models ?? []);
-export const agentState = agent.state;
-export const sessionAgents = computed(() =>
-  session.state.value.agents.length
-    ? session.state.value.agents
-    : (sessionSummary.value?.agents ?? []),
-);
-export const agentSummary = computed(() =>
-  sessionAgents.value.find((a) => a.id === selected.value?.agentId),
-);
-export const activeLineage = computed(() =>
-  selected.value ? lineage(sessionAgents.value, selected.value.agentId) : [],
-);
 
-/** Tasks of this agent and every subagent it owns (transitively), with inherited background. */
-export const tasks = computed(() => {
-  const id = selected.value?.agentId;
-  if (id === undefined) return [] as (TaskNode & { effectiveBackground: boolean })[];
-  const agents = sessionAgents.value;
-  const owned = new Set([id]);
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const a of agents)
-      if (a.ownerAgentId !== undefined && owned.has(a.ownerAgentId) && !owned.has(a.id)) {
-        owned.add(a.id);
-        changed = true;
-      }
-  }
-  const all = session.state.value.tasks;
-  const byId = new Map(all.map((t) => [t.id, t]));
-  const ownerTask = new Map(agents.map((a) => [a.id, a.ownerTaskId]));
-  return all
-    .filter((t) => owned.has(t.conversationId))
-    .map((task) => {
-      let current: TaskNode | undefined = task;
-      let effectiveBackground = false;
-      const seen = new Set<number>();
-      while (current && !seen.has(current.id)) {
-        seen.add(current.id);
-        if (current.background) {
-          effectiveBackground = true;
-          break;
-        }
-        const ownerId: number | undefined = current.owner ?? ownerTask.get(current.conversationId);
-        current = ownerId === undefined ? undefined : byId.get(ownerId);
-      }
-      return { ...task, effectiveBackground };
-    });
-});
-export const busy = computed(
-  () =>
-    agentState.value.running ||
-    tasks.value.some((t) => !t.effectiveBackground && t.conversationId === selected.value?.agentId),
-);
-export const usage = computed(() => sumUsage(agentState.value.usage));
-export const currentModel = computed(() => {
-  const m = agentState.value.agent.model;
-  return models.value.find((x) => x.provider === m?.provider && x.id === m?.modelId);
-});
-
-/** Tools and extensions come from GET agent (not streamed); refresh on selection and config changes. */
-export const detail = shallowRef<AgentDetail>();
-// #121: a failed agent-detail fetch is surfaced (inline error + Retry in the
-// chat) instead of silently degrading to "no tools/extensions configured".
-export const detailError = ref("");
-let detailSeq = 0;
-export async function refreshDetail() {
-  const handle = agentHandle.value;
-  const seq = ++detailSeq;
-  if (!handle || !online.value) {
-    detailError.value = "";
-    return void (detail.value = undefined);
-  }
-  try {
-    const d = await handle.get();
-    if (seq === detailSeq) {
-      detailError.value = "";
-      detail.value = d;
-    }
-  } catch (e) {
-    if (seq === detailSeq) {
-      detail.value = undefined;
-      detailError.value = message(e);
-    }
-  }
-}
-watch([agentHandle, online], () => void refreshDetail(), { immediate: true });
-
-// #121: Retry affordance for the agent-connecting chat state. Re-arms the
-// agent feed for a fresh snapshot; detail reloads through its existing watcher.
-export function reconnectAgent() {
-  if (!selected.value) return;
-  agent.reconnect();
-  void refreshDetail();
-}
-
-// #162: scroll-up history paging. The initial snapshot is bounded; older entries load from the
-// device's cursor-paged /entries endpoint while the reader scrolls to the top of the transcript.
-export const historyPaging = createHistoryPaging({
-  handle: () => agentHandle.value,
-  state: () => agentState.value,
-  prepend: (entries) => agent.model.prependHistory(entries),
-  // Selection changes and fresh snapshots (reconnect/resync re-window the transcript) re-arm paging.
-  resetKey: () =>
-    selected.value
-      ? `${selected.value.deviceId}/${selected.value.sessionId}/${selected.value.agentId}:${agentState.value.snapshotEpoch}`
-      : "",
-});
-/** Load one older page, prepending it without jumping the reader's scroll position. */
-export function loadOlderHistory(): Promise<void> {
-  return loadOlderPreservingScroll(historyPaging, () =>
-    document.querySelector<HTMLElement>(".chat-scroll") ?? undefined,
-  );
-}
 
 // ------------------------------------------------------------------ UI chrome
 
@@ -382,11 +300,11 @@ export const ui = reactive({
 
 export type Dialog =
   | { kind: "new-session"; deviceId?: string }
-  | { kind: "models" }
+  | { kind: "models"; owner?: string }
   | { kind: "settings"; section?: string }
   | { kind: "thread-push" }
   | { kind: "path"; path: string }
-  | { kind: "compaction" }
+  | { kind: "compaction"; owner?: string }
   | {
       kind: "prompt";
       title: string;
@@ -428,8 +346,7 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
  * muted threads are never re-added). Best effort: any failure is ignored,
  * messaging must never depend on push bookkeeping.
  */
-export async function autoSubscribeSelectedThread(): Promise<void> {
-  const t = selected.value;
+export async function autoSubscribeSelectedThread(t = selected.value): Promise<void> {
   if (!t) return;
   try {
     const id = await currentPushSubscriptionId();
@@ -450,8 +367,16 @@ export async function autoSubscribeSelectedThread(): Promise<void> {
 }
 
 export function preset(text: string) {
+  // Dock mode: the draft belongs to the active conversation's panel.
+  const scope = selected.value
+    ? (dockLayoutActive.value ? dockChats.get(chatPanelId(selected.value)) : narrow.value ? mobileChats.get(chatPanelId(selected.value)) : chat) ?? chat
+    : chat;
+  if (scope) scope.draft.value = text;
   ui.composer = text;
-  setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
+  setTimeout(() => {
+    const inputs = document.querySelectorAll<HTMLTextAreaElement>(".composer textarea");
+    for (const input of inputs) if (input.getClientRects().length) input.focus();
+  });
 }
 
 // ------------------------------------------------------------------ archived agents
@@ -554,21 +479,15 @@ export function ago(ms?: number) {
   return `${Math.round(s / 86400)}d ago`;
 }
 
-// ------------------------------------------------------------------ shared agent commands
-
-export const interrupting = ref(false);
-/** Escape and the Interrupt button: stop foreground work and owned subagents; background jobs continue. */
-export async function interrupt() {
-  if (!busy.value || interrupting.value || !agentHandle.value) return;
-  interrupting.value = true;
-  const done = await attempt(() => agentHandle.value!.abort(false));
-  if (done) notify("Foreground work interrupted. Background jobs continue.");
-  interrupting.value = false;
-}
 
 // ------------------------------------------------------------------ panel layout
 
 const narrowQuery = window.matchMedia("(max-width: 1100px)");
+/** The dock layout is active: enabled in settings and only on wide screens. */
+export const dockLayoutActive = computed(() => dockMode.value && !narrow.value);
+watch(dockLayoutActive, (v) => setDockActive(v), { immediate: true });
+setDockActive(dockLayoutActive.value);
+
 /** Below 1100px the inspector never takes a column; it opens over the chat. */
 export const narrow = ref(narrowQuery.matches);
 narrowQuery.addEventListener("change", (e) => {
@@ -578,12 +497,22 @@ narrowQuery.addEventListener("change", (e) => {
     ui.inspectorOverlay = false;
   }
 });
+watch([selected, narrow], ([target, mobile]) => {
+  if (mobile && target) rememberMobileConversation(target);
+  if (mobile) void loadMobileConversations();
+}, { immediate: true });
 export const inspectorExpanded = computed(() =>
-  narrow.value ? ui.inspectorOverlay : layout.inspector,
+  dockLayoutActive.value ? !!selected.value && openPanels.value.has(contextPanelId("session", selected.value)) : narrow.value ? ui.inspectorOverlay : layout.inspector,
 );
 
 /** Show the inspector, optionally on a tab: expand its column, or open it over the chat when narrow. */
-export function showInspector(tab?: string) {
+export function showInspector(tab?: string, context?: AgentTarget) {
+  if (dockLayoutActive.value) {
+    // Dock mode: every inspector tab is its own independent panel.
+    const target = context ?? selected.value;
+    if (target) openConversationPanel(tab ?? "session", target);
+    return;
+  }
   if (tab) ui.tab = tab;
   /* #80 item 9: at most one sidebar on mobile — opening the inspector overlay
      closes the network drawer. Desktop is unaffected. */
@@ -594,11 +523,13 @@ export function showInspector(tab?: string) {
 }
 
 export function hideInspector() {
+  if (dockLayoutActive.value) { if (selected.value) dockApi.value?.getPanel(contextPanelId("session", selected.value))?.api.close(); return; }
   if (narrow.value) ui.inspectorOverlay = false;
   else layout.inspector = false;
 }
 
 export function toggleTree() {
+  // The permanent Network sidebar can collapse to its rail in either desktop layout.
   if (!narrow.value) layout.tree = !layout.tree;
   else {
     /* #80 item 9: at most one sidebar on mobile — opening the network drawer
@@ -612,6 +543,14 @@ export function toggleTree() {
 }
 
 export function toggleInspector() {
+  if (dockLayoutActive.value) {
+    if (selected.value) {
+      const id = contextPanelId("session", selected.value);
+      if (dockApi.value?.getPanel(id)) toggleDockPanel(id);
+      else openConversationPanel("session", selected.value);
+    }
+    return;
+  }
   if (inspectorExpanded.value) hideInspector();
   else showInspector();
 }

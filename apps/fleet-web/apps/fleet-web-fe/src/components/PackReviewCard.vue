@@ -5,7 +5,8 @@ import { ref, shallowRef, watch } from "vue";
 import type { PackProposal } from "@sdk/pack-workflow";
 import { decidePackProposal, getPackProposal } from "../client/packReviews";
 import { loadDevicePacks } from "../client/packRuntime";
-import { refreshDetail, selected } from "../client/store";
+import { useChat } from "../client/chat";
+const { refreshDetail, target: selected } = useChat();
 
 const props = defineProps<{ deviceId: string; proposalId: string }>();
 const proposal = shallowRef<PackProposal>();

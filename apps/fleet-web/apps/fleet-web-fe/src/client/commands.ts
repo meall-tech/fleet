@@ -12,6 +12,18 @@ import {
   showInspector,
   ui,
 } from "./store";
+import type { AgentTarget } from "./composables";
+
+/** The conversation the commands act on: the classic layout binds the global
+ * store; a dock chat panel binds its own scope (client/chat.ts). */
+export interface CommandScope {
+  device: { value?: { info?: { capabilities?: string[] } } };
+  agentHandle: { value?: { continue(): Promise<unknown>; config(): Promise<{ maxTurns?: number | null }>; configure(patch: Record<string, unknown>): Promise<{ maxTurns?: number | null }>; compact(arg?: string): Promise<unknown>; reset(arg?: string): Promise<unknown>; fork(o: { entryId: number; name?: string }): Promise<{ id: number; name?: string }>; rename(name: string): Promise<unknown> } };
+  agentState: { value: { entries: Array<{ kind: string; id?: number }> } };
+  sessionHandle: { value?: { createAgent(init?: { name?: string }): Promise<{ id: number; name?: string }> } };
+  target: { value?: AgentTarget };
+  refreshDetail?: () => Promise<void>;
+}
 
 export interface SlashCommand {
   name: string;
@@ -20,12 +32,14 @@ export interface SlashCommand {
   run: (arg: string) => unknown | Promise<unknown>;
 }
 
-const need = <T>(value: T | undefined, what: string): T => {
-  if (value === undefined) throw Error(`No ${what} selected`);
-  return value;
-};
-
-export const commands: SlashCommand[] = [
+export function buildCommands(bind: CommandScope): SlashCommand[] {
+  const { agentHandle, agentState, device, sessionHandle, target } = bind;
+  const refreshDetail = bind.refreshDetail ?? (async () => {});
+  const need = <T>(value: T | undefined, what: string): T => {
+    if (value === undefined) throw Error(`No ${what} selected`);
+    return value;
+  };
+  return [
   {
     name: "continue",
     description: "Continue unanswered work without adding a message",
@@ -74,7 +88,7 @@ export const commands: SlashCommand[] = [
     args: "[name]",
     description: "New agent in this workspace",
     run: async (arg) => {
-      const t = need(selected.value, "workspace");
+      const t = need(target.value, "workspace");
       const created = await need(sessionHandle.value, "workspace").createAgent(
         arg ? { name: arg } : {},
       );
@@ -93,7 +107,7 @@ export const commands: SlashCommand[] = [
       const entryId =
         explicit ?? agentState.value.entries.filter((e) => e.kind === "pi.assistant").at(-1)?.id;
       if (entryId === undefined) throw Error("Nothing to fork yet");
-      const t = need(selected.value, "agent");
+      const t = need(target.value, "agent");
       const created = await need(agentHandle.value, "agent").fork({
         entryId,
         name: name || undefined,
@@ -134,11 +148,17 @@ export const commands: SlashCommand[] = [
     description: "How this works, keys and commands",
     run: () => (ui.dialog = { kind: "settings", section: "help" }),
   },
-];
+  ];
+}
+
+/** The classic layout's commands: bound to the selected conversation. */
+export const commands = buildCommands({
+  device, agentHandle, agentState, sessionHandle, target: selected, refreshDetail: () => refreshDetail(),
+});
 
 /** `/name rest` → the command and its argument, or undefined when the text is not a known command. */
-export function parseCommand(text: string) {
+export function parseCommand(text: string, list: SlashCommand[] = commands) {
   const m = text.trim().match(/^\/(\S+)\s*([\s\S]*)$/);
-  const command = m && commands.find((c) => c.name === m[1]);
+  const command = m && list.find((c) => c.name === m[1]);
   return command ? { command, arg: m![2].trim() } : undefined;
 }

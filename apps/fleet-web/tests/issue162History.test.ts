@@ -297,10 +297,10 @@ test("#162 FE: the chat wires scroll-up history loading and preserves the reader
   assert.match(view, /data-testid="history-loading"/);
   assert.match(view, /data-testid="history-start"/);
   assert.match(view, /Start of conversation/);
-  // store.ts owns the preserved-scroll wrapper around the pager.
-  const store = await read("src/client/store.ts");
-  assert.match(store, /createHistoryPaging\(/);
-  assert.match(store, /loadOlderPreservingScroll\(historyPaging/, "the chat loads older pages without jumping");
+  // The chat scope owns the preserved-scroll wrapper around the pager.
+  const chat = await read("src/client/chat.ts");
+  assert.match(chat, /createHistoryPaging\(/);
+  assert.match(chat, /loadOlderPreservingScroll\(historyPaging/, "the chat loads older pages without jumping");
   const history = await read("src/client/history.ts");
   assert.match(history, /restoreScrollTop\(before\.height, before\.top, after\.scrollHeight\)/);
 });

@@ -68,3 +68,21 @@ test("pack UI imports are keyed by immutable archive bytes as well as device ide
   assert.notEqual(first, packUiUrl("device-b", pack));
   assert.notEqual(first, packUiUrl("device-a", { ...pack, archiveSha256: "b".repeat(64) }));
 });
+
+test("panel discovery fetches catalogs without importing inactive runtime assets", async () => {
+  const { syncPackPanels, packPanels } = await import("../apps/fleet-web-fe/src/client/packPanels.js");
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+  const pack = {
+    id: "inactive", title: "Inactive", version: "1.0.0", description: "",
+    activation: "core", installed: true, builtIn: false, active: false, lifecycle: "inactive",
+    runtime: { uiEntry: "ui/index.js" },
+    components: { extensions: [], tools: [], jobs: [], triggers: [], ui: [{ id: "overview", title: "Overview" }] },
+  };
+  globalThis.fetch = async (url) => { calls.push(String(url)); return new Response(JSON.stringify([pack])); };
+  try {
+    await new Promise<void>(resolve => syncPackPanels("inactive-catalog", resolve));
+    assert.deepEqual(calls, ["/api/devices/inactive-catalog/v1/packs"]);
+    assert.deepEqual(packPanels("inactive-catalog", new Set()), []);
+  } finally { globalThis.fetch = originalFetch; }
+});

@@ -1,0 +1,49 @@
+/* Quiet, text-first composer controls; native selects retain their keyboard UX. */
+.composer-toolbar .queue-mode select {
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--foreground-soft);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.composer-toolbar .queue-mode select:hover { color: var(--foreground); background: var(--hover); }
+/* Native selects remain focused after closing. Never retain the shared field
+   accent ring; a quiet underline still identifies keyboard focus. */
+.composer-toolbar .queue-mode select:focus { border-color: transparent; box-shadow: none; outline: none; }
+.composer-toolbar .queue-mode select:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
+.composer-toolbar .model-select select { padding-left: 25px; width: calc(var(--mode-width, 14ch) + 26px); max-width: 24ch; }
+.composer-toolbar .model-select img { position: absolute; pointer-events: none; object-fit: contain; left: 4px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; }
+.composer-toolbar .send-actions .queue-mode select { min-width: 0; width: max-content; }
+.composer-toolbar .send.fleet-btn {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--foreground);
+  border-radius: 50%;
+}
+.composer-toolbar .send.fleet-btn:not(:disabled):hover { background: var(--hover); color: var(--accent); }
+.composer-toolbar .send.fleet-btn.is-abort { color: var(--danger); }
+.composer-toolbar .send.fleet-btn.is-abort:not(:disabled):is(:hover, :active) { color: var(--danger); background: rgb(var(--danger-rgb) / .12); }
+.composer-toolbar .send.fleet-btn.is-abort:focus-visible { outline-color: var(--danger); }
+.composer-toolbar .send.fleet-btn:disabled { background: transparent; opacity: .35; }
+.composer-toolbar #composer-context-shortcut { font-weight: 400; gap: 7px; color: var(--foreground-soft); }
+.composer-context-meter { position: relative; display: inline-block; flex: 0 0 42px; width: 42px; height: 6px; border-radius: 3px; background: var(--line); }
+.composer-context-fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }
+.composer-context-auto { position: absolute; top: -2px; bottom: -2px; width: 2px; transform: translateX(-1px); background: var(--foreground); border-radius: 1px; }
+@media (max-width: 760px) {
+  .composer-toolbar .queue-mode select { min-height: 28px; height: 28px; font-size: 11px; }
+  .composer-toolbar .model-select img { width: 12px; height: 12px; }
+  .composer-toolbar .model-select select { padding-left: 21px; }
+  .composer-context-meter { flex-basis: 34px; width: 34px; }
+}
+@media (forced-colors: active) {
+  .composer-context-meter { outline: 1px solid CanvasText; }
+  .composer-context-fill { background: Highlight; forced-color-adjust: none; }
+  .composer-context-auto { background: CanvasText; forced-color-adjust: none; }
+}

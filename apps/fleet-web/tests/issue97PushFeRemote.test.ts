@@ -39,7 +39,7 @@ interface StubRegistration {
 function stubNavigator(swReady?: Promise<StubRegistration>) {
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: { ...globalThis.navigator, ...(swReady ? { serviceWorker: { ready: swReady } } : {}) },
+    value: { ...globalThis.navigator, ...(swReady ? { serviceWorker: { getRegistration() { return this.ready; }, ready: swReady } } : {}) },
   });
 }
 
@@ -300,7 +300,7 @@ function stubbedServiceWorker() {
     value: {
       ...globalThis.navigator,
       serviceWorker: {
-        ready: Promise.resolve({ pushManager: {} } as unknown as StubRegistration),
+        getRegistration() { return this.ready; }, ready: Promise.resolve({ pushManager: {} } as unknown as StubRegistration),
         addEventListener: (_t: string, fn: (event: { type?: unknown }) => void) =>
           listeners.push(fn),
         removeEventListener: (_t: string, fn: (event: { type?: unknown }) => void) => {

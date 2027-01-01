@@ -231,7 +231,7 @@ try {
 
   // A real unavailable exe.dev provider fails asynchronously; a fresh submission
   // must remain possible, with its own operation rather than stale success UI.
-  await page.getByRole("button", { name: "Manage devices", exact: true }).click();
+  await page.getByRole("button", { name: "Hub operations", exact: true }).click();
   await page.locator(".management-action-grid").getByRole("button").filter({ hasText: "Provision" }).click();
   const provisionSection = page.locator(".management-card").filter({ has: page.getByRole("heading", { name: "Provision a device", exact: true }) });
   for (const id of ["unavailable-provider-first", "unavailable-provider-retry"]) {
@@ -772,18 +772,18 @@ try {
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
   for (const width of [1280, 900]) {
     await page.setViewportSize({ width, height: 900 });
-    const toggle = page.getByRole("button", { name: "Show archived agents", exact: true });
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(toggle).toHaveAttribute("title", "Show archived agents");
-    await expect(toggle).toHaveText("");
-    expect(await toggle.evaluate(el => el.nextElementSibling?.getAttribute("aria-label"))).toBe("Manage devices");
+    const toggle = page.getByRole("radio", { name: "Archive", exact: true });
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(toggle).toHaveAttribute("title", "Archived agents and runs");
+    await expect(toggle).toHaveText("Archive");
+    await expect(page.locator(".top-actions .hub-operations-trigger")).toBeVisible();
     await toggle.click();
-    const activeToggle = page.getByRole("button", { name: "Show active agents", exact: true });
-    await expect(activeToggle).toHaveAttribute("aria-pressed", "true");
-    await expect(activeToggle).toHaveAttribute("title", "Show active agents");
-    const sessions = await page.locator(".tree-row.session").count();
-    await expect(page.locator(".tree-head")).toContainText(`Archive (${sessions} sessions)`);
-    await expect(page.locator(".network-device-count")).toHaveCount(0);
+    const activeToggle = page.getByRole("radio", { name: "Everything", exact: true });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(activeToggle).toHaveAttribute("aria-checked", "false");
+    await expect(activeToggle).toHaveAttribute("title", "All non-archived agents");
+    await expect(page.locator(".tree-head")).toContainText("NETWORK");
+    await expect(page.locator(".network-device-count")).toContainText("online");
     await expect(page.locator(`.tree-row[data-key="${archivedJobKey}"]`)).toBeVisible();
     await expect(page.locator(".tree-row .bg-count, .tree-row .dot.work, .tree-row.needsInput, .tree-row [aria-label='Unread completed reply'], .job-link")).toHaveCount(0);
     await activeToggle.click();
@@ -791,11 +791,11 @@ try {
     await expect(page.locator(".network-device-count")).toContainText("online");
   }
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.getByRole("button", { name: "Show archived agents", exact: true }).click();
+  await page.getByRole("radio", { name: "Archive", exact: true }).click();
   const restoredOwner = page.locator(`.tree-row[data-key="${archivedJobKey}"]`);
   await restoredOwner.hover();
   await restoredOwner.getByRole("button", { name: /Unarchive agent/ }).click();
-  await page.getByRole("button", { name: "Show active agents", exact: true }).click();
+  await page.getByRole("radio", { name: "Everything", exact: true }).click();
   await expect(restoredOwner).toBeVisible();
   // Archiving clears the selected owner. Unarchiving restores the row, not
   // selection: explicitly restore it before the private-input fixture reload.
@@ -1156,7 +1156,7 @@ try {
   await page.locator(".modal").getByRole("button", { name: "Archive agent", exact: true }).click();
   await expect(agentRowByText("Child 0")).toHaveCount(0, { timeout: 10000 });
   await expect(page.locator(".tree-row.session").filter({ hasText: "archived" }).first()).toBeVisible({ timeout: 10000 });
-  await page.getByRole("button", { name: "Show archived agents", exact: true }).click();
+  await page.getByRole("radio", { name: "Archive", exact: true }).click();
   const archivedRow = agentRowByText("Child 0");
   await expect(archivedRow).toBeVisible({ timeout: 10000 });
   const archivedKey = await archivedRow.getAttribute("data-key");
@@ -1173,7 +1173,7 @@ try {
   pass("archived input owner: attention navigates to archived owner without unarchiving");
   await archivedRow.hover();
   await archivedRow.getByRole("button", { name: /Unarchive agent/ }).click();
-  await page.getByRole("button", { name: "Show active agents", exact: true }).click();
+  await page.getByRole("radio", { name: "Everything", exact: true }).click();
   await expect(agentRowByText("Child 0")).toBeVisible({ timeout: 10000 });
   await page.locator(`.tree-row[data-key="${beforeArchivedInput}"]`).click();
   pass("agent archive: hide, archived-only view, unarchive with history intact");
@@ -1504,7 +1504,7 @@ try {
 
   if (process.env.FLEET_TEST_DOCKER === "1") {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole("button", { name: "Manage devices", exact: true }).click();
+    await page.getByRole("button", { name: "Hub operations", exact: true }).click();
     await page.locator(".management-action-grid").getByRole("button").filter({ hasText: "Provision" }).click();
     await provisionSection.locator('select[name="kind"]').selectOption("docker");
     await provisionSection.locator('input[name="id"]').fill(dockerId);

@@ -1,0 +1,221 @@
+/* Shared workspace geometry: tabs + content header align with the Network head. */
+:root {
+  --conversation-tabs-height: 36px;
+  --conversation-header-height: 44px;
+}
+.net-workspace .chat-header,
+.chat-header.panel-context-header {
+  height: var(--conversation-header-height);
+  min-height: var(--conversation-header-height);
+  flex: 0 0 var(--conversation-header-height);
+  box-sizing: border-box;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow: hidden;
+}
+.net-workspace .chat-header > .conversation-lineage,
+.chat-header.panel-context-header > .conversation-lineage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 33px;
+  max-width: min(220px, 30%);
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.08);
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-height: 30px;
+  box-sizing: border-box;
+}
+.conversation-heading > svg { flex: 0 0 auto; }
+.active-item-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.net-workspace .chat-header > .chat-header-actions {
+  flex: 0 0 auto;
+  width: auto;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.dock-inspector-pane > .inspector-body {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  overflow: auto;
+}
+.net-workspace .network-sidebar .tree-head {
+  height: calc(var(--conversation-tabs-height) + var(--conversation-header-height));
+  min-height: calc(var(--conversation-tabs-height) + var(--conversation-header-height));
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 0 12px;
+  gap: 0;
+  background: var(--surface-2);
+}
+.network-heading {
+  height: var(--conversation-tabs-height);
+  flex: 0 0 var(--conversation-tabs-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+.network-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.net-workspace .tree-head .network-header-actions > button {
+  display: inline-flex;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  flex: 1 1 0;
+  gap: 5px;
+  min-width: 0;
+  min-height: 32px;
+  margin: 0;
+  padding: 4px 2px;
+  font-size: 11px;
+  letter-spacing: normal;
+  color: var(--muted);
+}
+.network-header-actions button[aria-checked="true"] {
+  background: rgb(var(--accent-rgb) / 0.08);
+  color: var(--accent) !important;
+}
+.mobile-conversations {
+  order: 3;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.mobile-conversation-tabs {
+  display: flex;
+  flex: 0 0 var(--conversation-tabs-height);
+  height: var(--conversation-tabs-height);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.mobile-conversation-tab {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  max-width: min(440px, 95vw);
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.mobile-conversation-tab.active {
+  background: rgb(var(--accent-rgb) / 0.08);
+  border-bottom-color: var(--accent);
+  color: var(--foreground-strong);
+}
+.mobile-conversation-tab button {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.mobile-conversation-tab [role="tab"] {
+  min-width: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-tab-close { display: grid; place-items: center; padding: 0 8px; flex: 0 0 30px; }
+.mobile-conversation {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.mobile-conversation > .chat-panel { flex: 1 1 0; min-height: 0; }
+@media (max-width: 760px) {
+  .net-workspace .chat-header { padding-inline: 8px; gap: 6px; }
+  .net-workspace .chat-header > .chat-header-actions { gap: 0; }
+  .net-workspace .chat-header-actions .fleet-btn--icon { width: 30px; min-width: 30px; min-height: 36px; }
+}
+
+/* Compact context paths are shared by desktop dock and flat mobile tabs. */
+.workspace-tab-title { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; font-size: 12px; font-weight: 500; }
+.tab-context-segment { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.tab-context-segment > svg { flex: 0 0 auto; }
+.tab-context-segment > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-context-segment:not(.tab-active-segment) { color: var(--muted); flex: 0 1 auto; }
+.tab-active-segment { flex: 0 0 auto; max-width: 180px; }
+.fleet-tab-content { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 480px; height: 100%; }
+.fleet-tab-content > .workspace-tab-title { flex: 1 1 auto; }
+.fleet-tab-content .dv-default-tab-action { flex: 0 0 22px; width: 22px; min-width: 22px; height: 24px; min-height: 24px; padding: 0; color: inherit; }
+.fleet-dock .dv-tabs-overflow-container .fleet-tab-content { max-width: min(480px, 75vw); }
+.net-workspace .chat-header-actions > .fleet-btn--icon { width: 30px; min-width: 30px; height: 32px; min-height: 32px; padding: 0; }
+@media (max-width: 760px) {
+  .net-workspace .chat-header > .conversation-lineage { max-width: 25%; }
+  .net-workspace .chat-header { gap: 4px; }
+}
+
+.mobile-conversation-tab .tab-context-segment:not(.tab-active-segment) { min-width: 32px; }
+.mobile-conversation-tab .tab-active-segment { max-width: 150px; }
+
+/* Only selected tabs promote the entire path; inactive paths retain their muted hierarchy. */
+.fleet-dock .dv-active-tab .tab-context-segment,
+.mobile-conversation-tab.active .tab-context-segment { color: var(--foreground-strong); }
+.fleet-dock .dv-active-tab .workspace-tab-title svg,
+.mobile-conversation-tab.active .workspace-tab-title svg { color: var(--accent); }
+.network-heading .network-collapse { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; color: var(--muted); }
+.network-view-switcher { flex-wrap: nowrap; }
+.net-workspace .tree-head .network-view-switcher > button { flex: 1 1 auto; border-radius: 5px; font-size: 11px; gap: 3px; white-space: nowrap; padding-inline: 1px; }
+
+.chat-header.panel-context-header > .conversation-heading { max-width: 100%; }
+.workspace-tab-title { column-gap: 10px; }
+
+/* Mobile uses the right inspector; reclaim the shortcut row's space for its title. */
+@media (max-width: 1100px) {
+  .net-workspace .chat-header > .conversation-lineage { max-width: calc(100% - 110px); }
+}
+
+.tree-resizer { touch-action: none; }
+.tree-resizer:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+@media (min-width: 1101px) {
+  .net-workspace > .network-sidebar:not(.collapsed),
+  .dock-row > .network-sidebar:not(.collapsed) { max-width: calc(100vw - 320px); }
+}
+
+/* Keep transcript DOM, selection, find-in-page and live Vue scopes intact, but
+   don't reflow every off-screen message when a column changes width. The auto
+   intrinsic size remembers measured heights; scroll anchoring tracks the reader. */
+.chat-scroll > .entry {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
+}
+/* While following, anchor to the real tail, not an estimated-height message.
+   Reading history restores normal entry anchoring as soon as the reader moves up. */
+.chat-scroll.following-latest > :not(.chat-tail-anchor) { overflow-anchor: none; }
+.chat-tail-anchor { height: 1px; overflow-anchor: auto; }

@@ -50,7 +50,7 @@ interface StubRegistration {
 function stubNavigator(swReady?: Promise<StubRegistration>) {
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: { ...globalThis.navigator, ...(swReady ? { serviceWorker: { ready: swReady } } : {}) },
+    value: { ...globalThis.navigator, ...(swReady ? { serviceWorker: { getRegistration() { return this.ready; }, ready: swReady } } : {}) },
   });
 }
 
@@ -198,7 +198,7 @@ test("subscribeToPush state machine: unsupported / no-worker / permission / no-f
   stubNotification("granted");
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: { ...globalThis.navigator, serviceWorker: { ready: Promise.reject(new Error("no sw")) } },
+    value: { ...globalThis.navigator, serviceWorker: { getRegistration() { return this.ready; }, ready: Promise.reject(new Error("no sw")) } },
   });
   assert.equal(await subscribeToPush("key"), "no-worker");
 
@@ -450,7 +450,7 @@ function stubServiceWorkerMessaging(): SwMessageStub {
   const listeners: ((event: MessageEvent) => void)[] = [];
   const removed: ((event: MessageEvent) => void)[] = [];
   const sw = {
-    ready: Promise.reject(new Error("not ready")).catch(() => undefined),
+    getRegistration() { return this.ready; }, ready: Promise.reject(new Error("not ready")).catch(() => undefined),
     addEventListener(type: string, listener: (event: MessageEvent) => void) {
       if (type === "message") listeners.push(listener);
     },

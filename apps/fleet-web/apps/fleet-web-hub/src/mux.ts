@@ -99,21 +99,21 @@ export const HUB_WRITE_CAP = 4_000_000;
 
 /** The outgoing-frame path of one browser stream, extracted from `StreamMux.open` for unit testing. */
 export function createFrameSink(res: { readonly writableLength: number; write: (chunk: string) => unknown }) {
-  let resyncing = false;
+  const resyncing = new Set<string>();
   return {
     get resyncing() {
-      return resyncing;
+      return resyncing.size > 0;
     },
     send(frame: MuxFrame) {
       if (res.writableLength > HUB_WRITE_CAP) {
-        if (!resyncing) {
-          resyncing = true;
+        if (!resyncing.has(frame.sub)) {
+          resyncing.add(frame.sub);
           // The marker is the whole point of skipping: write it even while over the cap (it is tiny).
           res.write(`data: ${JSON.stringify({ sub: frame.sub, frame: { type: "resync", reason: "frame skipped: hub output buffer over its cap; re-subscribing to resync" } })}\n\n`);
         }
         return;
       }
-      resyncing = false;
+      resyncing.clear();
       res.write(`data: ${JSON.stringify(frame)}\n\n`);
     },
   };

@@ -73,7 +73,7 @@ test('Composer lifecycle rebinds slot roots, refits on resize and disconnects', 
   const {readFileSync} = await import('node:fs');
   const {default:ts} = await import('typescript');
   const src = readFileSync(new URL('../apps/fleet-web-fe/src/components/Composer.vue',import.meta.url),'utf8');
-  const lifecycle = src.slice(src.indexOf('let observer: ResizeObserver'),src.indexOf('watch(() => ui.composer'));
+  const lifecycle = src.slice(src.indexOf('let observer: ResizeObserver'),src.indexOf('watch(() => draft.value'));
   const f = toolbar(380); Object.assign(f.element,{children:f.items});
   const observers: Observer[] = [];
   class Observer {

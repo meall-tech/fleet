@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FleetButton from "../design/Button.vue";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
+import { ListTree, Code, Table } from "@lucide/vue";
 import { parseJson, jsonTokens, exceedsJsonDepth } from "../client/jsonPresentation";
 const props = defineProps<{ text: string; depth?: number }>();
 const mode = ref("Tree");
@@ -23,18 +24,32 @@ const rows = computed(() =>
     : [],
 );
 const columns = computed(() => [...new Set(rows.value.flatMap(Object.keys))].slice(0, 20));
+const modes = computed(() => rows.value.length ? ['Tree', 'Raw', 'Table'] : ['Tree', 'Raw']);
+const switcher = ref<HTMLElement>();
+watch(modes, tabs => { if (!tabs.includes(mode.value)) mode.value = 'Tree'; });
+function navigateModes(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const tabs = modes.value;
+  const current = tabs.indexOf(mode.value);
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+    : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+  mode.value = tabs[index];
+  void nextTick(() => switcher.value?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
+}
 const stringify = (value: unknown) => JSON.stringify(value, null, 2);
 </script>
 <template>
   <section class="json-view">
-    <div v-if="parsed && !depth" role="group" aria-label="JSON view">
-      <FleetButton variant="secondary"
-        v-for="tab in rows.length ? ['Tree', 'Raw', 'Table'] : ['Tree', 'Raw']"
+    <div v-if="parsed && !depth" ref="switcher" class="json-mode-switcher" role="radiogroup" aria-label="JSON view" @keydown="navigateModes">
+      <FleetButton variant="ghost" role="radio"
+        v-for="tab in modes"
         :key="tab"
-        :aria-pressed="mode === tab"
+        :aria-checked="mode === tab"
+        :tabindex="mode === tab ? 0 : -1"
         @click="mode = tab"
       >
-        {{ tab }}
+        <component :is="tab === 'Tree' ? ListTree : tab === 'Raw' ? Code : Table" :size="14" aria-hidden="true" /><span>{{ tab }}</span>
       </FleetButton>
     </div>
     <p v-if="!parsed && text.length > 200000">
@@ -127,11 +142,8 @@ summary {
   cursor: pointer;
   padding: 0;
 }
-button {
-  margin-right: 0.4rem;
-}
-button[aria-pressed="true"] {
-  font-weight: bold;
-  text-decoration: underline;
-}
+.json-mode-switcher { display: flex; align-items: center; gap: 3px; margin-bottom: 6px; }
+.json-mode-switcher > button { border: 0; border-radius: 5px; background: transparent; color: var(--foreground-soft); min-height: 28px; padding: 3px 8px; gap: 4px; font-size: 11px; font-weight: 400; }
+.json-mode-switcher > button:hover { background: var(--hover); }
+.json-mode-switcher > button[aria-checked="true"] { background: rgb(var(--accent-rgb) / .08); color: var(--accent); }
 </style>

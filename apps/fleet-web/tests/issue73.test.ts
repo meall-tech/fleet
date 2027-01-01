@@ -21,15 +21,15 @@ test("draft precedence and interrupt protections remain wired to one action", ()
  assert.ok(s.includes("action.kind === 'abort' ? interrupt() : send()"));
  assert.ok(s.includes("const action = computed(() => composerAction("));
  assert.ok(s.includes("dpi.pending-send"));
- assert.ok(s.includes("ui.composer ="));
+ assert.ok(s.includes("draft.value"), "the composer writes its conversation-scoped draft");
 });
 test("state modes retain accessible navigation and distinct renderers", () => {
- const s=read("src/components/Inspector.vue");
+ const s=read("src/components/panels/StatePanel.vue");
  for (const mode of ["Raw JSON", "Visualizer", "Editor"]) assert.ok(s.includes(`stateMode === '${mode}'`));
  for (const marker of ["@keydown=\"navigateTabs\"", "<JsonView", "<HighlightedEditor", "<StateEditor", "state-workspace"]) assert.ok(s.includes(marker));
 });
 test("settings tiles preserve every management form in single-column detail", () => {
- const s=read("src/components/NetworkSidebar.vue");
+ const s=read("src/components/HubOperations.vue");
  for (const key of ["attach", "saved", "docker", "provision", "desktop"]) assert.ok(s.includes(`managementSection === '${key}'`));
  assert.match(s, /\.management-content\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
  assert.ok(s.includes("← All device actions"));

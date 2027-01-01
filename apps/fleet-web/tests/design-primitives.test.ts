@@ -29,6 +29,7 @@ const stylesheets: Array<[string, string]> = [
   ['src/mobile.css', read('src/mobile.css')],
   ['src/components/OperatorInputPanel.vue', read('src/components/OperatorInputPanel.vue')],
   ['src/components/NetworkSidebar.vue', read('src/components/NetworkSidebar.vue')],
+  ['src/components/HubOperations.vue', read('src/components/HubOperations.vue')],
   ['src/components/DeviceOverview.vue', read('src/components/DeviceOverview.vue')],
   ...readdirSync(join(fePath, 'src/components')).filter((f) => f.endsWith('.vue'))
     .map((f) => ['src/components/' + f, read('src/components/' + f)]),

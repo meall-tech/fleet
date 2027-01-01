@@ -3,10 +3,10 @@
 // source-level assertions (pattern follows tests/issue133PanelConsistency.test.ts).
 // Fails if any cap reappears:
 //   1. resizeInspector drag clamp has no Math.min upper bound; left resize()
-//      keeps Math.max(220, Math.min(560, ...)).
+//      now uses the viewport-space limit rather than the old fixed 560px cap.
 //   2. inspector.width restore clamps only at 320; tree.width restore unchanged.
 //   3. network.css has no max-width on .net-workspace > .inspector and no
-//      34vw/560 inspector media rule; the 27vw left-sidebar rule remains.
+//      34vw/560 inspector media rule; Network also no longer has a 27vw cap.
 //   4. Preserved behavior: 320px minimum, mobile overlay min(420px, 90vw),
 //      chat panel flex/min-width.
 import { test } from 'node:test';
@@ -34,16 +34,16 @@ function ruleBlocks(cssText: string, selector: string): string[] {
   return blocks;
 }
 
-test('resizeInspector drag clamp has no upper bound; left resize() unchanged', () => {
+test('resizeInspector drag clamp has no upper bound; Network resizing uses viewport space rather than a fixed cap', () => {
   const move = app.match(
     /inspectorWidth\.value = ([^;]+);/,
   )?.[1];
   assert.ok(move, 'expected inspectorWidth move assignment in src/App.vue');
   assert.match(move, /Math\.max\(320,/);
   assert.doesNotMatch(move, /Math\.min\(/, 'inspector drag must have no upper clamp');
-  const left = app.match(/treeWidth\.value = ([^;]+);/)?.[1];
-  assert.ok(left, 'expected treeWidth move assignment in src/App.vue');
-  assert.match(left, /Math\.max\(220, Math\.min\(560,/);
+  assert.match(app, /treeWidth.value = Math.max\(220, Math.min\(networkWidthLimit\(\), width\)\)/);
+  assert.match(app, /window.innerWidth - 320/);
+  assert.doesNotMatch(app, /Math.min\(560,/);
 });
 
 test('inspector.width restore clamps only at 320; tree.width restore unchanged', () => {
@@ -58,7 +58,7 @@ test('inspector.width restore clamps only at 320; tree.width restore unchanged',
   assert.match(store, /if \(width\) treeWidth\.value = width;/);
 });
 
-test('network.css has no max-width cap on the inspector; 27vw sidebar rule remains', () => {
+test('network.css has no fixed max-width cap on either desktop sidebar', () => {
   for (const block of ruleBlocks(css, '.net-workspace > .inspector')) {
     assert.doesNotMatch(
       block,
@@ -67,11 +67,7 @@ test('network.css has no max-width cap on the inspector; 27vw sidebar rule remai
     );
   }
   assert.doesNotMatch(css, /34vw/, 'the 34vw inspector media cap must stay removed');
-  assert.match(
-    css,
-    /\.network-sidebar:not\(\.collapsed\)\s*\{\s*max-width:\s*27vw/,
-    'left sidebar 27vw cap must remain',
-  );
+  assert.doesNotMatch(css, /max-width:\s*27vw/, 'Network no longer has a fixed viewport-fraction cap');
 });
 
 test('preserved behavior: 320px minimum, mobile overlay width, chat panel layout', () => {

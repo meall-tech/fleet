@@ -81,3 +81,18 @@ test("#162: the mux wires the frame sink and the FE hub client resubscribes on r
   const fe = await readFile(new URL("../apps/fleet-web-fe/src/client/stream.ts", import.meta.url), "utf8");
   assert.match(fe, /frame\.type === "resync"/, "the tab resubscribes the affected slot on a resync marker");
 });
+
+test("backpressure reports every dropped conversation, not just the first subscription", () => {
+  const h = sinkHarness();
+  const sink = createFrameSink(h.res);
+  h.setLength(HUB_WRITE_CAP + 1);
+  const keys = ["dev1/agent/s1/1", "dev1/agent/s1/2", "dev1/session/s1"];
+  for (const key of keys) {
+    sink.send(frame(key, "snapshot"));
+    sink.send(frame(key, "batch"));
+  }
+  const markers = h.writes.map(w => JSON.parse(w.slice(6)));
+  assert.deepEqual(markers.map(m => m.sub), keys);
+  assert.ok(markers.every(m => m.frame.type === "resync"));
+  assert.equal(h.ended(), false);
+});

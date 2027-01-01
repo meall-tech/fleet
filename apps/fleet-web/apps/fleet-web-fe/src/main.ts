@@ -7,6 +7,7 @@ import "./style.css";
 import "./network.css";
 import "./jobs.css";
 import "./extensions.css";
+import "./dock.css";
 
 initTheme();
 initAppIcon();
@@ -36,3 +37,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     });
   });
 }
+
+import "./workspace-chrome.css";
+import "./composer-chrome.css";
+import "./tool-chrome.css";

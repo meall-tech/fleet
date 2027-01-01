@@ -87,6 +87,12 @@ function pickColor(next: ColorTheme) {
   setColorTheme(next);
 }
 
+// Dock layout (beta): toggled here, applied live by App.vue.
+import { dockMode } from "../client/store";
+function toggleDock() {
+  dockMode.value = !dockMode.value;
+}
+
 const active = ref<SettingsSection>(
   isSection(props.initialSection) ? props.initialSection : "about",
 );
@@ -342,6 +348,18 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
                   >{{ c }}</FleetButton
                 >
               </div>
+            </div>
+            <div class="settings-row" role="switch" :aria-checked="dockMode">
+              <span class="settings-row-label">Dock layout (beta)</span>
+              <FleetButton
+                variant="secondary"
+                role="switch"
+                :aria-checked="dockMode"
+                :class="{ active: dockMode }"
+                data-test="dock-mode-toggle"
+                @click="toggleDock()"
+                >{{ dockMode ? "On" : "Off" }}</FleetButton
+              >
             </div>
             <p class="settings-note">
               Changes apply immediately and persist on this device. The header theme picker shows

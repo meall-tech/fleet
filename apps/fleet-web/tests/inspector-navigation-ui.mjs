@@ -60,15 +60,18 @@ for(const width of [1440,390]) {
   await network(); await first.locator(".name").click();
  }
  await open(); await network(); await first.locator(".name").click();
- if(width<760) await expect(page.locator(".inspector.overlay")).toHaveCount(1); else await expect(inspector).not.toHaveClass(/collapsed/);
+ // Opening the network drawer closes the inspector (#80: one mobile sidebar).
+ if(width<760) await expect(page.locator(".inspector.overlay")).toHaveCount(0); else await expect(inspector).not.toHaveClass(/collapsed/);
  console.log(`PASS unchanged conversation width=${width}`);
  await network(); await page.locator('.tree-row.device .name').click();
  await expect(page.getByRole("region",{name:"Device overview",exact:true})).toBeVisible();
  await page.getByRole("region",{name:"Device overview",exact:true}).getByRole("button",{name:"Main",exact:true}).first().click();
- if(width<760) await expect(page.locator(".inspector.overlay")).toHaveCount(1); else await expect(inspector).not.toHaveClass(/collapsed/);
+ // Opening the network drawer closes the inspector (#80: one mobile sidebar).
+ if(width<760) await expect(page.locator(".inspector.overlay")).toHaveCount(0); else await expect(inspector).not.toHaveClass(/collapsed/);
  console.log(`PASS device overview width=${width}`);
  await network(); await page.locator(".tree-row.session").filter({hasText:"Empty"}).locator(".name").click();
- if(width<760) await expect(page.locator(".inspector.overlay")).toHaveCount(1); else await expect(inspector).not.toHaveClass(/collapsed/);
+ // Opening the network drawer closes the inspector (#80: one mobile sidebar).
+ if(width<760) await expect(page.locator(".inspector.overlay")).toHaveCount(0); else await expect(inspector).not.toHaveClass(/collapsed/);
  console.log(`PASS empty session width=${width}`);
  await page.close();
 }

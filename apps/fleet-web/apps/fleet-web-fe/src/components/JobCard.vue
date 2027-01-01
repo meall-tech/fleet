@@ -6,7 +6,10 @@ import FleetButton from "../design/Button.vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { Braces, Repeat, Workflow, X, ZoomIn } from "@lucide/vue";
 import type { JobRun } from "@sdk/jobs";
-import { jobDef, now, seconds } from "../client/jobs";
+import { scopedJobs } from "../client/jobs";
+import { useChat } from "../client/chat";
+const scope = useChat();
+const { jobDef, now, seconds } = scopedJobs(scope);
 import JobParamsTable from "./JobParamsTable.vue";
 import JobRunBody from "./JobRunBody.vue";
 
@@ -22,10 +25,17 @@ const statusText: Record<JobRun["status"], string> = {
   declined: "Declined",
 };
 
-// Zoom-to-details: an in-place overlay that covers the conversation view (not a modal
-// dialog). Esc and the "Hide details" button return to the conversation.
+// Zoom-to-details: in the classic layout an in-place overlay covers the
+// conversation view (not a modal dialog); Esc and "Hide details" return to the
+// conversation. In the dock layout the details open as their own independent
+// panel instead, so the conversation stays visible. dock.ts stays
+// dependency-light so component tests never load the whole app store.
+import { jobPanelId, openDockPanelWhenActive } from "../client/dock";
 const zoomed = ref(false);
 function openDetails() {
+  const id = scope.target?.value ? jobPanelId(scope.target.value, props.run.id) : `job:${props.run.id}`;
+  if (openDockPanelWhenActive(id, `${props.run.title} — task #${props.run.id}`))
+    return;
   zoomed.value = true;
 }
 function closeDetails() {

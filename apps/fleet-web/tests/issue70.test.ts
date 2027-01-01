@@ -211,7 +211,8 @@ test('#70.5: composer controls remain available with progressive width fallback'
  assert.match(composer, /ref="toolbar" class="composer-toolbar"/, 'fitter measures the actual toolbar');
  assert.match(view, /class="mini-usage"/, 'mini-usage block present');
  assert.doesNotMatch(view, /v-if="!\(inspectorExpanded && ui\.tab === 'session'\)"/, 'the hiding gate is gone');
- assert.match(view, /composer-context-shortcut/, 'context shortcut rendered');
+ assert.match(view, /<ComposerContext \/>/, 'scoped context shortcut rendered');
+ assert.match(read('src/components/ComposerContext.vue'), /composer-context-shortcut/, 'context shortcut retains its fitting selector');
  assert.match(view, /<ModelDropdown \/>/, 'inline model dropdown rendered');
  assert.doesNotMatch(view, /composer-model-shortcut/, 'old dialog-opening shortcut replaced');
 });
@@ -260,7 +261,10 @@ test('#70.5: ModelDropdown renders current model + full list (mounted, non-brows
   attempt: async (fn: () => Promise<unknown>) => { await fn(); return true; },
   notify: (_m: string) => {}, refreshDetail: async () => {},
  };
- const Dropdown = compileVue('src/components/ModelDropdown.vue', { '../client/store': store });
+ const Dropdown = compileVue('src/components/ModelDropdown.vue', {
+ '../client/store': store,
+ '../client/chat': { useChat: () => store, CHAT_KEY: Symbol('chat') },
+});
  const { root } = mount(Dropdown);
  const select = find(root, n => n.type === 'select');
  const options = all(select).filter(n => n.type === 'option');
