@@ -71,3 +71,9 @@ export function resolveCheckoutRoot(start: string, configFile?: string, override
   }
   return undefined;
 }
+
+/** Keep network-relative secrets/paths separate from deployment source inputs. */
+export function deploymentRoot(config: { root: string; file?: string; sourceRoot?: string }): string {
+  return config.sourceRoot ?? resolveCheckoutRoot(config.root, config.file, process.env.FLEET_CHECKOUT_ROOT)
+    ?? process.env.FLEET_DEPLOYMENT_SOURCE_ROOT ?? config.root;
+}

@@ -5,6 +5,30 @@ All notable changes to MeAll Fleet are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2027-01-01
+
+### Added
+
+- Standalone binary commands for provider login/status, local pack build and
+  validation, validator image builds, and core/device/network workflows.
+- Allowlisted embedded deployment sources for remote and Docker provisioning,
+  plus offline binary command and embedded bundle regression checks.
+
+### Fixed
+
+- Binary core service installation and updates use the installed executable
+  without requiring a source checkout or Node/npm for the local core.
+- Embedded frontend assets are isolated from bundled deployment sources;
+  validator images include canonical bundled-pack catalog metadata.
+- Bootstrap installer accepts combined flags and explicit release versions.
+- Tagged binaries report their exact release version; build-time latest-release
+  discovery no longer downgrades a prepared release version.
+
+### Changed
+
+- Documentation distinguishes standalone binary workflows from source development
+  and describes external prerequisites for remote, Docker and browser operations.
+
 ## [1.3.0] - 2027-01-01
 
 ### Added

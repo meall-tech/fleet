@@ -42,6 +42,8 @@ export interface NetDevice {
 export interface NetworkConfig {
   file: string;
   root: string;
+  /** Deployment inputs are independent of network-relative paths and secrets. */
+  sourceRoot?: string;
   devices: Record<string, NetDevice>;
 }
 

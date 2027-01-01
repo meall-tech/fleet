@@ -1,5 +1,37 @@
 # CLI reference
 
+## Release binary (operator commands)
+
+Install the [release binary](install-and-upgrade.md), then run `fleet help` or `fleet --version` from any directory. No Node.js, npm, or checkout is required for these commands.
+
+| Command | Action |
+|---|---|
+| `fleet install [--core]` | Create token, extract bundled packs, install/start user services; `--core` skips the hub |
+| `fleet migrate [--core]` | Explicitly adopt checkout-owned services; never runs sudo |
+| `fleet serve` (alias `backend`) | Run a core in the foreground |
+| `fleet ui` | Run the embedded Web UI hub in the foreground |
+| `fleet tui [device...]` | Open the terminal client; see [TUI](tui.md) |
+| `fleet status [--json]` | Query devices through the running local hub |
+| `fleet service [ui\|core] install\|update\|start\|stop\|restart\|status\|uninstall` | Manage user services; omitted component means **UI**, not core |
+| `fleet uninstall [--purge]` | Remove services; preserve data unless confirmed purge |
+| `fleet help`, `fleet version`, `fleet --version` | Usage and embedded release version |
+| `fleet provider login PROVIDER [oauth|api_key]` | Save core-local credentials and select the default provider |
+| `fleet provider status [--json]` | Show provider/credential types, never secrets |
+| `fleet device …`, `fleet network …`, `fleet core …` | Device provisioning, network transfer, and configured-core commands |
+| `fleet pack build DIR [--out ZIP] [--json]` | Build an archive without Node/npm |
+| `fleet pack validate ZIP [--runtime] [--json]` | Static validation; optional isolated Docker runtime probe |
+| `fleet pack validator [--image NAME]` | Build the trusted Docker validator image |
+| `fleet pack …`, `fleet core pack …` | Install/manage packs and inspect exact-hash human review requests |
+| `fleet browser bridge …` | Chromium companion with explicit profile consent |
+
+Service `update` accepts `--if-installed`. Binary updates use embedded assets, not npm builds. `install` and `migrate` accept only `--core`; use top-level `fleet help`, not `fleet install --help`.
+
+**Checkout-only:** docs serving/building, component dependency installs (`install ui`, `install packs`), and `install all`. The release binary embeds deployment/validator inputs: Docker builds require Docker Engine; SSH/exe.dev deployments require SSH/rsync and install Node/npm **on the target**, not the operator's machine. Local binary provisioning uses the executable. Network YAML and secrets remain relative to the network file, separate from embedded sources. Explicit `FLEET_CHECKOUT_ROOT` selects checkout deployment inputs instead.
+
+## Shared commands and checkout launcher
+
+Device, network, core, browser and pack commands below also work with the binary by using `fleet` in place of `./fleet`. Checkout install/build commands remain source-specific.
+
 Run `./fleet` from the repository root. Install command dependencies once with `./fleet install network`. Use `./fleet --help` for the top-level summary; it is not exhaustive subcommand help.
 
 File arguments to launcher-dispatched commands are relative to your invocation directory. Low-level SDK commands run in the SDK package directory unless you set `FLEET_INVOKE_DIR`.
@@ -67,7 +99,7 @@ Edit accepts `--url`, `--name`, `--ssh`, `--service`, `--docker-bind`, `--port`,
 
 Docker bind/API/desktop-port edits recreate its container and retain volumes. An API-port edit updates a matching direct endpoint's port unless `--url` explicitly overrides it; a separately ported proxy URL is retained. Other device edits change configuration only; apply managed runtime changes with an explicit update.
 
-`device update NAME` deploys the checkout version and restarts the core. It retains token/data, then refreshes a matching local UI service. URL devices cannot be updated.
+`device update NAME` deploys the selected binary/source snapshot and restarts the core. It retains token/data, then refreshes a matching local UI service. URL devices cannot be updated.
 
 Core deployment installs both backend and public Node SDK dependencies. SSH/local updates and Docker image builds include the SDK runtime required by pack jobs and artifacts; credentials and persistent session data are retained.
 

@@ -4,7 +4,17 @@ Use Fleet Web to browse devices, open agent conversations, steer work, and inspe
 
 The local **hub** serves the Vue frontend, remembers your view, and connects it to registered cores. It can run without a local core.
 
-## Start and develop
+## Start
+
+The [one-command installer](install-and-upgrade.md) starts the hub service. Open **http://127.0.0.1:14781/**. For a foreground hub instead (do not run a second hub on the same port):
+
+```sh
+fleet ui
+```
+
+The release binary includes the frontend; npm and a checkout are not needed. `fleet service status` checks the hub service; `fleet service core status` checks the separate core.
+
+## Develop (checkout only)
 
 From the checkout root:
 
@@ -27,7 +37,7 @@ Standalone hub options `--host` and `--port` override `FLEET_HUB_HOST` and `FLEE
 
 ## Open a conversation
 
-1. Add/register devices with the [network CLI](cli-reference.md), not the browser.
+1. Attach a running core through **Network → Manage devices** using its URL and token; see [devices](devices-and-network.md). The release binary embeds Docker/exe.dev source inputs; Docker, SSH and rsync remain external prerequisites.
 2. Start Fleet Web and find a device in the network sidebar.
 3. Select a session, then an agent. Roots, forks, and subagents share the tree.
 4. Use the conversation to send messages and inspect tool activity. Use the Inspector for session settings, Tasks, Tools, and Extend.

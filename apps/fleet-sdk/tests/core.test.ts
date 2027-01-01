@@ -49,3 +49,11 @@ test("exe.dev core invocation derives its SSH host from the configured VM", () =
   assert.ok(invocation.args.includes("build-vm.exe.xyz"));
   assert.ok(!invocation.args.includes("builder"));
 });
+
+test("binary local core invocation does not require the deployment checkout", () => {
+  const invocation = coreInvocation(config, config.devices.workstation!, "'/opt/fleet' provider status", false, "/opt/fleet");
+  assert.equal(invocation.cmd, "sh");
+  assert.ok(!invocation.args[1]!.includes("/checkout"));
+  assert.ok(invocation.args[1]!.includes(resolve(homedir(), "private core")));
+  assert.ok(invocation.args[1]!.endsWith("'/opt/fleet' provider status"));
+});

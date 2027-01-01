@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DpiClient } from "../src/client.js";
-import { loadNetworkConfig, syncConfigToRegistry } from "../src/node/config.js";
+import { tryLoadNetworkConfig, syncConfigToRegistry, type NetworkConfig } from "../src/node/config.js";
 import { NetworkRegistry } from "../src/node/registry.js";
 import { resolveLocalProviderDevice } from "./device.js";
 import type { PackProposal } from "../src/pack-workflow.js";
@@ -25,6 +25,17 @@ function reviewLines(proposal: PackProposal) {
     ...(proposal.note ? [`  Note       ${proposal.note}`] : []),
     ...(proposal.error ? [`  Error      ${proposal.error}`] : []),
   ];
+}
+
+export function resolveAuthenticatedPackTarget(config: NetworkConfig | undefined, registry: NetworkRegistry, target: string) {
+  const local = config ? resolveLocalProviderDevice(config, target) : undefined;
+  const locals = !config && target === "local" ? registry.list().filter(device => device.kind === "local") : [];
+  if (!config && target === "local" && locals.length !== 1)
+    throw Error(locals.length ? "Multiple local cores are registered; use an explicit device ID" : "No local core is registered");
+  const id = local?.id ?? locals[0]?.id ?? target;
+  const record = registry.get(id);
+  if (!record?.token) throw new Error(`No authenticated device "${target}" in ${config?.file ?? "the local device registry"}`);
+  return { ...record, token: record.token };
 }
 
 export async function packCommand(argv: string[]) {
@@ -53,13 +64,11 @@ export async function packCommand(argv: string[]) {
   if (operation === "approve" && !sha256) throw new Error("Approval requires --sha256 HASH. Inspect the exact archive first with: fleet core pack review TARGET REQUEST_ID");
   if (sha256 && !hashPattern.test(sha256)) throw new Error("--sha256 must be a complete SHA-256 digest (64 hexadecimal characters)");
 
-  const config = loadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
+  const config = tryLoadNetworkConfig(process.env.FLEET_INVOKE_DIR ?? process.cwd());
   const registry = new NetworkRegistry();
-  syncConfigToRegistry(config, registry);
-  const local = resolveLocalProviderDevice(config, target);
-  const id = local?.id ?? target;
-  const record = registry.get(id);
-  if (!record?.token) throw new Error(`No authenticated device "${target}" in ${config.file}`);
+  try {
+  if (config) syncConfigToRegistry(config, registry);
+  const record = resolveAuthenticatedPackTarget(config, registry, target);
   const client = new DpiClient(record.url, record.token);
   const value = values[0]!;
   const print = (result: unknown) => console.log(JSON.stringify(result, null, 2));
@@ -104,4 +113,5 @@ export async function packCommand(argv: string[]) {
       : operation === "deactivate" ? `Deactivation requested for ${value}; live work retains its recovery definitions while draining.`
       : `Uninstalled ${value}; persistent data retained.`);
   }
+  } finally { registry.close(); }
 }

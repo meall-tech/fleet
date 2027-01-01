@@ -1,5 +1,11 @@
 # Devices and network
 
+## Release-binary workflow
+
+Install Fleet on each core host with the [release installer](install-and-upgrade.md). On your client, open **Network → Manage devices** in the local hub and attach the running core by URL and bearer token. This saves a connection; it does not provision or update that host. Keep tokens private and use HTTPS or a trusted encrypted tunnel for remote connections.
+
+The release binary supports `fleet device`, `fleet core`, and `fleet network`, including encrypted connection export/import. Use `fleet` in place of `./fleet` in the shared command examples. Local provisioning runs the binary; remote SSH/exe.dev deployment uses embedded source inputs and installs Node on the remote host. Docker builds use embedded sandbox inputs and your Docker Engine. A selected `FLEET_CHECKOUT_ROOT` overrides those embedded sources. Upgrade binary-installed cores by replacing their binary; updating remote source deployments deploys the client's selected source snapshot.
+
 Add a core once, then use its device ID in the Web UI, TUI, and CLI. Definitions live in `fleet-network.yaml`; this client's bearer tokens and cached state live in `network.sqlite`. See [configuration](configuration.md) for paths.
 
 Click a device name in the network sidebar to open its overview. The chevron
@@ -20,7 +26,7 @@ than reporting successful deletion.
 
 ## Add a device
 
-First run `./fleet install network`. Choose **one** example below and replace its host/path as needed.
+For the checkout launcher, first run `./fleet install network`; the release binary needs no dependency-install step. Choose **one** example below and replace its host/path as needed.
 
 ### This machine
 
@@ -134,7 +140,7 @@ If add fails after saving YAML, do not add the same ID again. Correct its config
 
 ## Attach versus update
 
-Use `device update ID` when you intend to deploy the checkout version and restart the core. Ordinary updates preserve its token and data; Docker updates rebuild/recreate the container with existing volumes.
+Use `device update ID` when you intend to deploy the selected binary/source snapshot and restart the core. Ordinary updates preserve its token and data; Docker updates rebuild/recreate the container with existing volumes.
 
 `device edit` changes configuration. Docker port/bind edits also recreate its container. Advanced paths, backend environment, and session start directories are configured in [network YAML](configuration.md#network-yaml).
 
@@ -162,7 +168,7 @@ The separate `./fleet uninstall --purge` removes local installation data, not re
    ```
 
 2. Transfer the encrypted file securely; convey its passphrase separately.
-3. On the destination checkout, after `./fleet install network`, import:
+3. On the destination client, import (checkout users first run `./fleet install network`):
 
    ```sh
    ./fleet network import ./team.fleetbundle
@@ -181,9 +187,9 @@ Import merges matching IDs from the bundle over local entries; `--keep-existing`
 
 Different Pi engine releases do not by themselves make devices incompatible. Fleet clients negotiate the Fleet API version and use advertised capabilities to expose optional features.
 
-A core with an unsupported API version stays in the network list with an `incompatible` status. The Web UI explains that compatible client/core versions are required, and blocks operations against that device. `./fleet status` shows the same status and diagnostic. Other compatible devices remain usable.
+A core with an unsupported API version stays in the network list with an `incompatible` status. The Web UI explains that compatible client/core versions are required, and blocks operations against that device. `fleet status` shows the same status and diagnostic. Other compatible devices remain usable.
 
-For a managed local, SSH, or Docker device, update its core with `./fleet device update DEVICE`. A URL-only core must be upgraded at its installation. If the core is newer than the client, update the client checkout and rebuild its UI instead.
+For a managed local, SSH, or Docker device, update its core with `./fleet device update DEVICE`. A URL-only core must be upgraded at its installation. If the core is newer than the client, upgrade the client binary too (or rebuild the client checkout when using source mode).
 
 ### Attach a URL device from the Web UI
 
@@ -250,7 +256,7 @@ use **Check last provisioning operation**; the local Web UI supplies the
 process-private operator key automatically. For failures before saving, correct
 the problem and submit a
 new operation. For failures after saving, check for partially created resources
-before using `fleet device start <id>` or CLI cleanup. Docker recovery
+before using `./fleet device start <id>` or CLI cleanup. Docker recovery
 reuses the protected first-boot password file when the hub already created it. Repeating an operation ID does not create a
 second device. A hub restart interrupts the background worker; it does not
 blindly replay a provider operation.

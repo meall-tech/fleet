@@ -4,11 +4,11 @@ Fleet ships in two modes. **User mode** is the single compiled `fleet` binary at
 
 A full checkout install (`./fleet install all`) supports **Linux with systemd** and **macOS** (launchd, no sudo for the UI hub). Windows is unsupported.
 
-## Before you start
+## Before you start (checkout mode)
 
 - Install **Node.js 26.13.1 LTS and npm**. The backend pins 26.13.1 in `apps/fleet-backend/.nvmrc`; its compatibility minimum remains 22.19.
 - Have `curl` and a writable checkout. Dependency installation needs network access.
-- For a full install on Linux, have working system and user systemd managers; core installation may ask for your sudo password. On macOS, everything installs as the current user via launchd (no sudo); have Node.js on `PATH`.
+- For a full install on Linux, have a working user systemd manager; current core and hub services need no sudo. On macOS, everything installs as the current user via launchd (no sudo); have Node.js on `PATH`.
 - Remote devices need SSH access; Docker sandboxes need Docker Engine. exe.dev management uses `ssh exe.dev`, not a separate Fleet cloud account.
 
 ## Install the single binary (user mode)
@@ -36,8 +36,7 @@ picked up. It then hands off to `fleet install`, which sets Fleet itself up
 
 Flags: `--core-only` maps to `fleet install --core` (skip the Web UI service),
 `--no-setup` installs the binary only and skips the handoff, `--help` prints
-usage. `FLEET_INSTALL_VERSION` (or a first argument) pins a release version
-instead of the latest one.
+usage. `FLEET_INSTALL_VERSION`, a version argument, or `--version VERSION` pins a release; explicit arguments override the environment. Flags and a version can be combined. For piped installation use `sh -s -- --core-only --version vX.Y.Z`.
 
 Manual alternative (no script): download the binary for your platform from a
 release — assets are named `fleet-<os>-<arch>` — verify it against the release's
@@ -46,8 +45,10 @@ single combined `SHA256SUMS`, and put it on your `PATH`:
 ```sh
 curl -fsSLO https://github.com/meall-tech/fleet/releases/latest/download/fleet-darwin-arm64
 curl -fsSLO https://github.com/meall-tech/fleet/releases/latest/download/SHA256SUMS
-sha256sum -c <(grep ' fleet-darwin-arm64$' SHA256SUMS)
-sudo install -m 0755 fleet-darwin-arm64 /usr/local/bin/fleet   # or ~/.local/bin
+grep ' fleet-darwin-arm64$' SHA256SUMS > selected-checksum
+shasum -a 256 -c selected-checksum  # macOS; Linux: sha256sum -c selected-checksum
+mkdir -p "$HOME/.local/bin"
+install -m 0755 fleet-darwin-arm64 "$HOME/.local/bin/fleet"
 ```
 
 (The checksum file lists all four targets; grep for your platform's asset name.
@@ -66,8 +67,21 @@ This first-run install is idempotent (re-running reports the current state and r
 - Extracts the core pack bundle embedded in the binary into `$FLEET_HOME/pack-bundle`; the core installs its packs **inactive** — enable them in the Extend panel.
 - Installs and starts the core as this binary's **user-level** service: systemd user unit `meall-fleet-backend.service` on Linux (no sudo) or launchd agent `com.meall.fleet.backend` on macOS. If a checkout's *system* unit already manages a core, the binary install refuses to duplicate it and tells you so; a unit owned by another instance is never clobbered. On Linux without a systemd user bus, install prints foreground-run instructions (`fleet serve`) instead of failing with a stack trace.
 - Installs and starts the Web UI hub service (`meall-fleet-ui.service` / `meall-fleet-ui` plist).
+- Registers the local core in the shared registry after successful service installation; refuses conflicting IDs or credentials instead of overwriting them.
 - Warns when machine-level tools Fleet jobs need (`npm`, `git`, `gh`) are missing from the system PATH.
+
+The binary core service captures absolute directories from your installation shell's `PATH`. After adding a tool directory, run `fleet service core update` from a shell where the tool is available, then `fleet service core restart` to refresh the running core. Empty, relative and control-character-containing PATH entries are excluded.
 - Prints a ready summary: data dir, Web UI URL (`http://127.0.0.1:14781/` by default — set `FLEET_HUB_HOST`/`FLEET_HUB_PORT` before installing), how to attach devices, and `fleet tui`.
+
+Authenticate a provider on this core, then restart it to refresh available models (existing sessions keep their chosen models):
+
+```sh
+fleet provider login openrouter api_key
+fleet provider status
+fleet service core restart
+```
+
+The binary also provides device/network/core management, local pack build/validate, isolated Docker validator builds, and the explicit-consent browser companion. Deployment and validator inputs are embedded; Docker Engine and SSH/rsync are external tools, and SSH/exe.dev deployments install Node on the target. See [CLI reference](cli-reference.md).
 
 Core-only machines (headless server, no Web UI needed):
 

@@ -150,11 +150,33 @@ test("embeddedWebAssets strips the embedded dist prefix; absent outside the bina
   const blob = (name: string) => ({ name, arrayBuffer: async () => new ArrayBuffer(0) });
   const assets = embeddedWebAssets([
     blob("dist/index.html"),
-    blob("some/build/path/dist/assets/app-1.js"),
+    blob("some/build/path/apps/fleet-web-fe/dist/assets/app-1.js"),
+    blob("fleet-sources/vendor/tuxee/dist/index.html"),
+    blob("fleet-sources/apps/fleet-backend/src/bin.ts"),
     blob("dist/pwa/icon.png"),
   ]);
   assert.ok(assets);
   assert.deepEqual([...assets.keys()].sort(), ["assets/app-1.js", "index.html", "pwa/icon.png"]);
+});
+
+test("embeddedWebAssets never reads unrelated embedded deployment sources", async () => {
+  const copy = (value: string) => new Uint8Array(Buffer.from(value)).buffer;
+  const ignored = (name: string) => ({
+    name,
+    arrayBuffer: async (): Promise<ArrayBuffer> => {
+      assert.fail(`Non-frontend embedded file was read: ${name}`);
+    },
+  });
+  const assets = embeddedWebAssets([
+    { name: "apps/fleet-web-fe/dist/index.html", arrayBuffer: async () => copy("frontend") },
+    ignored("fleet-sources/vendor/tuxee/dist/index.html"),
+    ignored("fleet-sources/apps/fleet-backend/src/bin.ts"),
+    ignored("fleet-sources/packs/bundle.json"),
+    ignored("fleet-sources/dist/fleet-browser.zip"),
+  ]);
+  assert.ok(assets);
+  assert.deepEqual([...assets.keys()], ["index.html"]);
+  assert.equal((await assets.get("index.html"))?.toString(), "frontend");
 });
 
 // mountStaticWeb in-memory serving (single-binary mode), exercised over HTTP.

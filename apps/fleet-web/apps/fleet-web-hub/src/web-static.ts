@@ -56,9 +56,9 @@ export interface EmbeddedBlob {
 
 /**
  * Collect the embedded frontend files from a compiled Bun binary.
- * `--asset=<dist>` preserves the given path, so every embedded name ends in
- * "/dist/<relative path>"; the key is the part after the last "/dist/". Returns
- * undefined outside a compiled binary (checkout mode keeps express.static).
+ * Accept only the frontend's apps/fleet-web-fe/dist/ namespace or the legacy
+ * root dist/ namespace. Other embedded deployment sources are not web assets.
+ * Returns undefined outside a compiled binary (checkout mode keeps express.static).
  */
 export function embeddedWebAssets(
   embeddedFiles?: readonly EmbeddedBlob[],
@@ -66,11 +66,12 @@ export function embeddedWebAssets(
   if (!embeddedFiles?.length) return undefined;
   const assets = new Map<string, Promise<Buffer>>();
   for (const blob of embeddedFiles) {
-    // --asset=<dist> preserves the given path: it may appear as "dist/x" (bare
-    // last component) or ".../<something>/dist/x". The frontend dist directory
-    // is literally named "dist", so cut at the final "dist/" marker.
-    const i = blob.name.lastIndexOf("dist/");
-    const name = i >= 0 ? blob.name.slice(i + 5) : blob.name;
+    // Other embedded trees contain their own dist/index.html (notably Tuxee).
+    // Never flatten those into the frontend namespace or expose tooling sources.
+    const marker = "apps/fleet-web-fe/dist/";
+    const i = blob.name.lastIndexOf(marker);
+    const name = i >= 0 ? blob.name.slice(i + marker.length)
+      : blob.name.startsWith("dist/") ? blob.name.slice(5) : undefined;
     if (!name || name.endsWith("/")) continue;
     assets.set(name, blob.arrayBuffer().then((ab) => Buffer.from(ab)));
   }

@@ -25,6 +25,7 @@ export interface CoreServiceSpec {
   /** Absolute path of the compiled binary. */
   binaryPath: string;
   fleetHome: string;
+  commandPath?: string;
   /** Embedded/extracted core pack bundle root (FLEET_PACK_BUNDLE_DIR). */
   packBundleDir?: string;
   workDir: string;
@@ -37,6 +38,7 @@ export function defaultCoreSpec(overrides: Partial<CoreServiceSpec> = {}): CoreS
   return {
     binaryPath: resolve(process.execPath),
     fleetHome: home,
+    commandPath: [...new Set((process.env.PATH ?? "").split(":").filter(p => p.startsWith("/") && !/[\x00-\x1f\x7f]/.test(p)))].join(":"),
     packBundleDir: process.env.FLEET_PACK_BUNDLE_DIR,
     workDir: process.env.FLEET_INVOKE_DIR ?? process.cwd(),
     logFile: join(home, "backend.log"),
@@ -54,6 +56,7 @@ export function systemdCoreUnitText(spec: CoreServiceSpec): string {
     "Type=simple",
     `WorkingDirectory=${spec.workDir}`,
     `Environment=FLEET_HOME=${spec.fleetHome}`,
+    ...(spec.commandPath ? [`Environment="PATH=${spec.commandPath.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`] : []),
     ...(spec.packBundleDir ? [`Environment=FLEET_PACK_BUNDLE_DIR=${spec.packBundleDir}`] : []),
     `ExecStart=${spec.binaryPath} serve`,
     "Restart=on-failure",
@@ -84,7 +87,7 @@ export function launchdCorePlistText(spec: CoreServiceSpec): string {
   <key>WorkingDirectory</key><string>${e(spec.workDir)}</string>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>HOME</key><string>${e(homedir())}</string>
+    <key>HOME</key><string>${e(homedir())}</string>${spec.commandPath ? `\n    <key>PATH</key><string>${e(spec.commandPath)}</string>` : ""}
     <key>FLEET_HOME</key><string>${e(spec.fleetHome)}</string>${spec.packBundleDir ? `\n    <key>FLEET_PACK_BUNDLE_DIR</key><string>${e(spec.packBundleDir)}</string>` : ""}
   </dict>
   <key>RunAtLoad</key><false/>

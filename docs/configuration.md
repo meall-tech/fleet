@@ -1,6 +1,9 @@
 # Configuration and state
 
-Use the network CLI to manage connections. Configure providers and runtime settings **on each core**, not in the browser or TUI.
+!!! note "Operator and source configuration"
+    Release-binary users can use `fleet device` or **Network → Manage devices**. `./fleet` and `npm` examples retain the source workflow. `node` and `code_dir` configure source deployments, not the binary service; `env_keys` copies explicitly selected values from the network directory’s `.env` or the operator environment. See [installation](install-and-upgrade.md).
+
+Use the Web UI or network CLI to manage connections. Configure provider credentials and runtime settings **on each core**, not in the browser or TUI.
 
 ## Local home and network registry
 
@@ -88,7 +91,7 @@ A device with no icon, or with an unrecognized (legacy) value, renders with the 
 
 For CLI deployment commands, the deployment source root is the directory containing the network file. Keep an alternate network file beside the source tree's `apps/` and launcher.
 
-The Web hub finds deployment sources by searching ancestors of its app directory (the invocation directory for `fleet ui`), then ancestors of the network file's directory. Set `FLEET_CHECKOUT_ROOT` to a checkout root to override this search; relative paths resolve from that app/invocation directory. Network configuration and client storage stay in their configured locations. Docker provisioning requires the complete sandbox build inputs, including `vendor/tuxee`; exe.dev provisioning requires the backend/SDK sources, mock workspace, and service template. A standalone executable does not replace these source deployments: missing inputs fail before creating provider resources or saving device definitions or secrets. Attaching existing cores does not require a checkout.
+The Web hub finds deployment sources in ancestors of its invocation/app directory and network file, or uses `FLEET_CHECKOUT_ROOT` explicitly. The release executable falls back to its curated embedded deployment inputs, extracted to a private per-process temporary directory. Network YAML and `.env` stay relative to the network file; they are not read from that temporary source directory. Docker provisioning needs Docker Engine; SSH/exe.dev source deployments install Node on the target. Attaching an existing core needs no build inputs.
 
 For local/SSH/exe.dev, the environment writer retains an existing token and unrelated environment entries; absent provider configuration gets `FLEET_PROVIDER=faux`. Docker uses its fixed container paths and a volume-backed environment file; it does not apply the generic YAML `env`/`env_keys` writer.
 
@@ -96,13 +99,23 @@ New YAML writes are private and existing files get timestamped `.backup-*` copie
 
 ### Commands available to agents and packs
 
-Managed Linux/macOS services capture the installing user's command `PATH`, with Fleet's pinned Node directory first. This keeps user-installed tools and version-manager shims available to both agent shell tools and pack processes. Empty and relative PATH entries are excluded so project files cannot impersonate installed commands.
+Managed Linux/macOS services capture the installing user's command `PATH`, with Fleet's pinned Node directory first for checkout-managed cores. Binary services do not install Node; tools used by jobs must be installed separately. This keeps user-installed tools and version-manager shims available to both agent shell tools and pack processes. Empty and relative PATH entries are excluded so project files cannot impersonate installed commands.
 
 A system service does not otherwise run your interactive shell startup files or inherit aliases/functions. Changing your shell's PATH later requires refreshing the core service with `npm --prefix apps/fleet-sdk run net -- service DEVICE` (from the checkout root) or `./fleet device update DEVICE`. Installing another executable into an already-captured directory needs no service update. Provider credentials stay core-local; this does not copy your shell's secrets into agent subprocesses.
 
 ## Authenticate providers
 
-For an installed local core:
+For a binary-installed local core:
+
+```sh
+fleet provider status
+fleet provider login openrouter api_key
+fleet service core restart
+```
+
+Login saves credentials privately on this core and selects `FLEET_PROVIDER` in its `backend.env`. OAuth providers use `fleet provider login anthropic oauth` (or another supported provider). Restart refreshes available models; existing session model choices are unchanged. `fleet core login TARGET PROVIDER [oauth|api_key]` targets a YAML-configured core and restarts its managed service. Use the same `FLEET_HOME` as the core.
+
+For a checkout-managed local core:
 
 ```sh
 ./fleet core providers workstation

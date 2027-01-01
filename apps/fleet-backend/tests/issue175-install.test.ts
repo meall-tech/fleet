@@ -12,6 +12,7 @@ import {
   CORE_UNIT_NAME,
   SYSTEM_UNIT_FILE,
   coreServiceCommands,
+  defaultCoreSpec,
   launchdCorePlistText,
   systemdCoreUnitText,
   systemdUserAvailable,
@@ -409,4 +410,23 @@ test("backend README documents the binary install and checkout coexistence", asy
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   assert.match(readme, /single binary/i);
   assert.match(readme, /fleet install --core/);
+});
+
+
+test("core service captures only absolute, control-free PATH entries", () => {
+  const previous = process.env.PATH;
+  try {
+    process.env.PATH = "/usr/bin::relative:/opt/tools:/usr/bin:/bad\npath:/bad\tpath";
+    assert.equal(defaultCoreSpec().commandPath, "/usr/bin:/opt/tools");
+  } finally {
+    if (previous === undefined) delete process.env.PATH;
+    else process.env.PATH = previous;
+  }
+});
+
+test("core service PATH escapes systemd specifiers, quotes and XML", () => {
+  const spec = defaultCoreSpec({ commandPath: '/opt/a b:/opt/"q":/opt/%u:/opt/a&b' });
+  assert.ok(systemdCoreUnitText(spec).includes('Environment="PATH=/opt/a b:/opt/\\"q\\":/opt/%%u:/opt/a&b"'));
+  assert.ok(launchdCorePlistText(spec).includes('<key>PATH</key><string>/opt/a b:/opt/&quot;q&quot;:/opt/%u:/opt/a&amp;b</string>'));
+  assert.ok(!systemdCoreUnitText({ ...spec, commandPath: "" }).includes('PATH='));
 });

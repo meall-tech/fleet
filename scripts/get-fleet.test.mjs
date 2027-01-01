@@ -170,3 +170,26 @@ test('missing asset in SHA256SUMS is refused', () => {
   assert.ok(r.stderr.includes('not listed in'), `stderr: ${r.stderr}`);
   assert.ok(!existsSync(installedBinary(r.installDir)));
 });
+
+for (const args of [["--core-only", TAG], [TAG, "--core-only"], ["--version", TAG, "--core-only"]]) {
+  test(`combined installer flags and explicit version: ${args.join(" ")}`, () => {
+    const r = run({ mock: makeMock(), args, env: { FLEET_INSTALL_VERSION: "v-invalid-env" } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(readRecord(r.installDir).slice(-3), [installedBinary(r.installDir), "install", "--core"]);
+  });
+}
+
+test("combined no-setup and core-only skips all execution", () => {
+  const r = run({ mock: makeMock(), args: ["--core-only", "--no-setup", TAG] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(readRecord(r.installDir), []);
+});
+
+for (const args of [["--version"], ["--version", "--core-only"], [TAG, TAG], ["--core-only", "--unknown"]]) {
+  test(`invalid installer arguments fail before downloading: ${args.join(" ")}`, () => {
+    const r = run({ mock: makeMock(), args });
+    assert.notEqual(r.status, 0);
+    assert.equal(existsSync(installedBinary(r.installDir)), false);
+    assert.deepEqual(readRecord(r.installDir), []);
+  });
+}

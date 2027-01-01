@@ -1,5 +1,8 @@
 # Pack development
 
+!!! note "Release binary vs checkout tools"
+    The release binary supports `fleet pack build`, `fleet pack validate`, `fleet pack validator`, pack review/management, and `fleet browser bridge`. Examples using `./fleet` or `npm` retain the source-checkout workflow. Docker runtime validation needs Docker Engine; compiling a pack that imports third-party packages requires those dependencies in the pack workspace. See [CLI scope](cli-reference.md).
+
 A pack is a self-contained ZIP with a manifest, a backend module, optional browser code and assets. It extends a core through the public SDK; it does not import `Store` or another Fleet backend implementation file.
 
 Use [Agent-authored packs](agent-authored-packs.md) for the review workflow. This page covers the code and lifecycle contract.
@@ -296,6 +299,8 @@ For crash-safe comments, use a stable comment marker and reconcile the remote is
 Use the authenticated hub proxy for panel actions; never embed credentials. Navigate with the `fleet-navigate-agent` event below. Keep a meaningful textual job result for TUI users, since a custom browser panel has no terminal equivalent.
 
 ## Lifecycle and recovery
+
+Include an activation-level test that imports the backend entry and calls its registration function, not just helper unit tests. This catches bundled CommonJS interoperability and missing runtime imports such as `node:fs/promises` before an operator activates the pack. Clean up the test runtime afterward.
 
 Installation leaves code inactive. Activation checks compatibility before import, registers contributions and enables new-work routes. The selected agent's optional extensions remain a separate choice.
 

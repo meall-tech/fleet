@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { DpiClient } from "../../fleet-sdk/src/client.js";
-import { loadNetworkConfig, syncConfigToRegistry } from "../../fleet-sdk/src/node/config.js";
+import { tryLoadNetworkConfig, syncConfigToRegistry } from "../../fleet-sdk/src/node/config.js";
 import { NetworkRegistry } from "../../fleet-sdk/src/node/registry.js";
-import { resolveLocalProviderDevice } from "../../fleet-sdk/scripts/device.js";
+import { resolveAuthenticatedPackTarget } from "../../fleet-sdk/scripts/pack.js";
 import { installBundlePacks, loadBundle } from "../src/pack-bundle.js";
 
 const usage = "fleet core pack bundle-install TARGET [--bundle-dir DIR] [--refresh] [--json]";
@@ -19,15 +19,13 @@ export async function bundleInstallCommand(argv: string[]) {
     else throw new Error(`Unknown option: ${arg}`);
   }
   const invokeDir = process.env.FLEET_INVOKE_DIR ?? process.cwd();
-  const config = loadNetworkConfig(invokeDir);
+  const config = tryLoadNetworkConfig(invokeDir);
   const registry = new NetworkRegistry();
-  syncConfigToRegistry(config, registry);
-  const local = resolveLocalProviderDevice(config, target);
-  const id = local?.id ?? target;
-  const record = registry.get(id);
-  if (!record?.token) throw new Error(`No authenticated device "${target}" in ${config.file}`);
+  try {
+  if (config) syncConfigToRegistry(config, registry);
+  const record = resolveAuthenticatedPackTarget(config, registry, target);
   const client = new DpiClient(record.url, record.token);
-  const { dir, manifest } = await loadBundle(bundleDir);
+  const { dir, manifest } = await loadBundle(bundleDir ?? process.env.FLEET_PACK_BUNDLE_DIR ?? process.env.FLEET_DEPLOYMENT_SOURCE_ROOT);
   const packs = await client.packs();
   const installed = packs.filter((pack) => pack.active || pack.lifecycle === "active").map((pack) => pack.id);
   const result = await installBundlePacks(dir, manifest, (archive) => client.installPack(new Uint8Array(archive)), (bundleId) =>
@@ -43,4 +41,5 @@ export async function bundleInstallCommand(argv: string[]) {
   if (result.skipped.length) console.log(`  Skipped (missing archives): ${result.skipped.join(", ")}`);
   if (activated.length) console.log(`  Note: previously activated on this core (left active): ${activated.join(", ")}`);
   console.log("  Enable packs per device/agent in the Extend panel.");
+  } finally { registry.close(); }
 }

@@ -118,6 +118,10 @@ jobs:
           # Cleanup only after every check ran against live processes.
           kill "$backend_pid" "$hub_pid" 2>/dev/null || true
 
+      - name: Offline binary command parity
+        if: matrix.target == 'linux-x64'
+        run: python3 scripts/check-binary-commands.py dist/fleet-linux-x64
+
       # build:full leaves the fleet-bundle staging DIRECTORY in dist/, so upload
       # exactly the one named binary (#179: fleet-<os>-<arch>).
       - uses: actions/upload-artifact@v4

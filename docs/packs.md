@@ -1,5 +1,8 @@
 # Packs
 
+!!! note "Release binary vs checkout tools"
+    The release binary supports `fleet pack build`, `fleet pack validate`, `fleet pack validator`, pack review/management, and `fleet browser bridge`. Examples using `./fleet` or `npm` retain the source-checkout workflow. Docker runtime validation needs Docker Engine; compiling a pack that imports third-party packages requires those dependencies in the pack workspace. See [CLI scope](cli-reference.md).
+
 Packs add optional capabilities to Fleet. App State, durable jobs, history search, orchestration, file publication and coding tools belong to the core; they need no pack activation.
 
 A pack can add tools, instructions, extensions, durable workflows, watchers, Web UI panels and conversation components. Its ZIP contains the implementation, not just a list of desired features. See [Pack development](pack-development.md) to write one or [Agent-authored packs](agent-authored-packs.md) to have an agent propose one for review.

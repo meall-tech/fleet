@@ -21,14 +21,14 @@ Run agents on your own computer, a remote machine, or a Docker desktop. Connect 
 
 ## Start on one computer
 
-From a Fleet checkout (Linux with systemd, or macOS with launchd):
+Install the release binary on Linux or macOS (x64 or arm64), without a checkout or Node.js:
 
 ```sh
-./fleet install
-./fleet tui
+curl -fsSL https://github.com/meall-tech/fleet/releases/latest/download/get-fleet.sh | sh
+fleet tui
 ```
 
-The installer starts a local core and Web UI service. Open **http://127.0.0.1:14781/** for the browser client. On Linux, core installation may ask for your sudo password; on macOS everything installs via launchd as the current user, without sudo.
+The installer sets up a core and Web UI as user services (systemd on Linux, launchd on macOS), without sudo. Open **http://127.0.0.1:14781/**, then attach the core through **Network → Manage devices** using its URL and token from your private `$FLEET_HOME/backend.env`. Installation does not automatically register a device or authenticate a real model provider. See [first-run details and current limits](install-and-upgrade.md).
 
 Only want clients? See [component-only installation](install-and-upgrade.md). You don't need a local core to use remote ones.
 
@@ -86,7 +86,7 @@ Install a reviewed pack to add backend behavior and Web UI panels. Build your ow
 
 [CLI commands](cli-reference.md) · [API routes](api-reference.md) · [Configuration](configuration.md) · [Troubleshooting](troubleshooting.md)
 
-## Run these docs locally
+## Run these docs locally (checkout only)
 
 ```sh
 ./fleet docs

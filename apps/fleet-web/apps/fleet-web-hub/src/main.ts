@@ -42,7 +42,7 @@ const registry = new NetworkRegistry();
 const configFile = seedFromConfig(registry, appDir);
 const managementFile =
   configFile ?? resolve(process.env.FLEET_NETWORK_FILE ?? "fleet-network.yaml");
-const checkoutRoot = resolveCheckoutRoot(appDir, managementFile, process.env.FLEET_CHECKOUT_ROOT);
+const checkoutRoot = resolveCheckoutRoot(appDir, managementFile, process.env.FLEET_CHECKOUT_ROOT) ?? process.env.FLEET_DEPLOYMENT_SOURCE_ROOT;
 const monitor = new DeviceMonitor(registry, (id) => dockerIsPaused(managementFile, id));
 monitor.start();
 const mux = new StreamMux(registry, monitor);

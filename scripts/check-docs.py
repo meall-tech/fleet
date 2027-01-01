@@ -42,8 +42,22 @@ def nav_pages(items):
                 yield from nav_pages(value if isinstance(value, list) else [value])
 
 
+def local_target(path, decoded, site, base_path):
+    """Resolve root-relative URLs against the configured deployment prefix."""
+    if not decoded:
+        return path.resolve()
+    if decoded.startswith("/"):
+        prefix = "/" + base_path.strip("/") if base_path.strip("/") else ""
+        if prefix and (decoded == prefix or decoded.startswith(prefix + "/")):
+            decoded = decoded[len(prefix):]
+        return (site / decoded.lstrip("/")).resolve()
+    return (path.parent / decoded).resolve()
+
+
 def check():
     errors = []
+    config = yaml.safe_load((ROOT / "mkdocs.yml").read_text())
+    base_path = unquote(urlsplit(config.get("site_url", "")).path)
     pages = {p.resolve(): Page(p) for p in SITE.rglob("*.html")}
     if not pages:
         errors.append("No built HTML found. Run zensical build first.")
@@ -55,8 +69,7 @@ def check():
                 continue
             link_count += 1
             decoded = unquote(url.path)
-            target = (SITE / decoded.lstrip("/") if decoded.startswith("/") else path.parent / decoded) if decoded else path
-            target = target.resolve()
+            target = local_target(path, decoded, SITE, base_path)
             if not target.is_relative_to(SITE.resolve()):
                 errors.append(f"{path.relative_to(SITE)}: link leaves site: {href}")
                 continue
@@ -67,7 +80,6 @@ def check():
             elif url.fragment and target in pages and unquote(url.fragment) not in pages[target].anchors:
                 errors.append(f"{path.relative_to(SITE)}: missing anchor: {href}")
 
-    config = yaml.safe_load((ROOT / "mkdocs.yml").read_text())
     nav = list(nav_pages(config.get("nav", [])))
     sources = {p.relative_to(DOCS).as_posix() for p in DOCS.rglob("*.md")}
     for missing in sorted(sources - set(nav)):

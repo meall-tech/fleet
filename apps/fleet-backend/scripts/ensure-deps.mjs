@@ -25,6 +25,7 @@ export function bundledAppDirs() {
     "apps/fleet-backend",
     "apps/fleet-sdk",
     "apps/fleet-tui",
+    "apps/fleet-browser-bridge",
   ];
 }
 
@@ -33,6 +34,7 @@ export function requiredPackages(appDir) {
   const byDir = {
     "apps/fleet-backend": ["express/package.json", "ws/package.json"],
     "apps/fleet-sdk": ["@earendil-works/pi-durable/package.json"],
+    "apps/fleet-browser-bridge": ["ws/package.json"],
     "apps/fleet-tui": ["@earendil-works/pi-tui/package.json", "marked/package.json"],
   };
   return byDir[appDir] ?? [];

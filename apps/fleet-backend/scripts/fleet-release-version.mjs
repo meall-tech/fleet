@@ -3,8 +3,9 @@
 // family version. At build time the build scripts call syncReleaseVersion():
 // it queries the GitHub releases API and updates apps/fleet-backend/package.json
 // so the version embedded in the compiled binary (src/cli.ts imports the
-// manifest) matches the release the binary is distributed from. When offline,
-// the checked-in value is kept as the fallback.
+// manifest) matches the release the binary is distributed from. Tagged builds
+// use their exact tag; other builds never downgrade the checked-in version.
+// When offline, the checked-in value is kept as the fallback.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -40,18 +41,31 @@ export async function latestReleaseVersion(repository = "meall-tech/fleet", fetc
 }
 
 /**
- * Sync package.json's version to the repo's latest release. Returns the
- * version the build embeds (release version when reachable, else the
- * checked-in value). Best-effort: a network failure never fails the build.
+ * Tagged builds use the exact release tag without a mutable network lookup.
+ * Other builds may advance to the latest published release, but never downgrade
+ * a checked-in release preparation. Network failure keeps the checked-in value.
  */
-export async function syncReleaseVersion(backendDir, { repository, fetchImpl } = {}) {
-  const releaseVersion = await latestReleaseVersion(repository, fetchImpl);
-  if (!releaseVersion) return checkedInVersion(backendDir);
+export async function syncReleaseVersion(backendDir, {
+  repository, fetchImpl,
+  refName = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : "",
+} = {}) {
+  const current = checkedInVersion(backendDir);
+  const taggedVersion = /^v?\d+\.\d+\.\d+$/.test(refName ?? "") ? refName.replace(/^v/, "") : null;
+  const releaseVersion = taggedVersion ?? await latestReleaseVersion(repository, fetchImpl);
+  if (!releaseVersion) return current;
+  const newer = (left, right) => {
+    const a = left.split(".").map(Number), b = right.split(".").map(Number);
+    for (let i = 0; i < 3; i++) {
+      if (a[i] !== b[i]) return a[i] > b[i];
+    }
+    return false;
+  };
+  const version = taggedVersion || newer(releaseVersion, current) ? releaseVersion : current;
   const pkgPath = join(backendDir, "package.json");
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  if (pkg.version !== releaseVersion) {
-    pkg.version = releaseVersion;
+  if (pkg.version !== version) {
+    pkg.version = version;
     writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
   }
-  return releaseVersion;
+  return version;
 }

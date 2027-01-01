@@ -114,9 +114,9 @@ async function provisionPacks(repoRoot, bin) {
   }
 }
 
-async function stageBundle(repoRoot, stageDir) {
+async function stageBundle(repoRoot, stageDir, clear = true) {
   const { rm, mkdir, copyFile, readFile, writeFile } = await import("node:fs/promises");
-  await rm(stageDir, { recursive: true, force: true });
+  if (clear) await rm(stageDir, { recursive: true, force: true });
   await mkdir(join(stageDir, "packs"), { recursive: true });
   await copyFile(join(repoRoot, "packs", "bundle.json"), join(stageDir, "packs", "bundle.json"));
   const manifest = JSON.parse(await readFile(join(repoRoot, "packs", "bundle.json"), "utf8"));
@@ -128,13 +128,18 @@ async function stageBundle(repoRoot, stageDir) {
   }
 }
 
+const { stageDistributionSources } = await import("../../../scripts/stage-distribution-sources.mjs");
+const sourcesStage = join(distDir, "fleet-sources");
+console.log(`[build-fleet-bun] staged ${await stageDistributionSources(repoRoot, sourcesStage)} deployment/tooling source files`);
+await stageBundle(repoRoot, sourcesStage, false);
+
 await mkdir(distDir, { recursive: true });
 for (const target of targets) {
   const outfile = join(distDir, artifactName(target));
   console.log(`[build-fleet-bun] building ${target} -> ${outfile}`);
   execFileSync(
     "bun",
-    ["build", "--compile", `--target=${bunTarget(target)}`, `--asset=${feDist}`, `--asset=${bundleStage}`, `--asset=${promptsStage}`, entry, `--outfile=${outfile}`],
+    ["build", "--compile", `--target=${bunTarget(target)}`, `--asset=${feDist}`, `--asset=${bundleStage}`, `--asset=${promptsStage}`, `--asset=${sourcesStage}`, entry, `--outfile=${outfile}`],
     { cwd: backendDir, stdio: "inherit" },
   );
   const info = statSync(outfile);

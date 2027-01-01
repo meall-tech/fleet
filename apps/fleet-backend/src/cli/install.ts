@@ -21,6 +21,9 @@ import { homedir } from "node:os";
 import { embeddedBundle, embeddedFiles, extractEmbeddedBundle, type EmbeddedBundle } from "./embedded-bundle.js";
 import { coreServiceCommands, defaultCoreSpec, systemdUserAvailable } from "./core-service.js";
 import { defaultHubGuardDeps, serviceCommands } from "./service.js";
+import { NetworkRegistry } from "../../../fleet-sdk/src/node/registry.js";
+import { loadConfig } from "../config.js";
+import { registerInstalledLocalCore } from "./register-local.js";
 import { ensureFleetToken, defaultFleetEnvFile } from "./token.js";
 
 export function fleetHomeDir(env = process.env, home = homedir()): string {
@@ -122,6 +125,18 @@ export async function runInstall(argv: string[] = process.argv.slice(2)): Promis
     }
   }
 
+  if (!coreExternal && !coreFailed) {
+    const registry = new NetworkRegistry();
+    try {
+      const config = loadConfig([]);
+      const id = registerInstalledLocalCore(registry, `http://127.0.0.1:${config.port}`, config.token);
+      lines.push(`Device: ${id} registered locally (existing identities and credentials preserved)`);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      failed = true;
+    } finally { registry.close(); }
+  }
+
   // 4. Web UI hub service (skipped by --core).
   if (!coreOnly) {
     if (os === "linux" && !systemdUserAvailable()) {
@@ -161,7 +176,8 @@ export async function runInstall(argv: string[] = process.argv.slice(2)): Promis
       ? "  Web UI:    run `fleet ui` in the foreground (service install failed above)"
       : `  Web UI:    http://${host}:${port}/  (device attach/attach-docker in the hub)`,
   );
-  lines.push("  Devices:   attach in the Web UI, or add a device to fleet-network.yaml");
+  lines.push("  Devices:   the local core is registered after successful installation; attach other devices in the Web UI");
+  lines.push("  Provider:  `fleet provider login PROVIDER [oauth|api_key]`, then `fleet service core restart`");
   lines.push("  Clients:   `fleet tui [device]`, or any Web UI at http://<device-host>:14781/");
   lines.push("  Upgrade:   replace the binary, then `fleet service update` + `fleet service core update`");
   for (const line of lines) console.log(line);

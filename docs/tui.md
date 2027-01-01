@@ -4,14 +4,14 @@ Use Fleet TUI to work with one device and one selected agent at a time. Agents r
 
 ## Launch and device selection
 
-From the checkout root:
+With the release binary (or use `./fleet` from a checkout):
 
 ```sh
-./fleet tui                              # saved-device picker
-./fleet tui workstation                  # session picker on this device
-./fleet tui workstation:triage           # session name or ID
-./fleet tui workstation:triage:alt-path  # agent name or ID
-./fleet tui workstation --new review
+fleet tui                              # saved-device picker
+fleet tui workstation                  # session picker on this device
+fleet tui workstation:triage           # session name or ID
+fleet tui workstation:triage:alt-path  # agent name or ID
+fleet tui workstation --new review
 ```
 
 The reference format is `<device>[:<session>[:<agent>]]`. Session and agent names must resolve uniquely. You can also use `--session` and `--agent`.
@@ -23,7 +23,7 @@ The session picker can select or create a session. The agent picker includes roo
 ### Connect without a saved device
 
 ```sh
-npm --prefix apps/fleet-tui start -- \
+fleet tui \
   --url https://my-vm.exe.xyz --token "$FLEET_TOKEN" --save my-vm
 ```
 
@@ -34,7 +34,7 @@ npm --prefix apps/fleet-tui start -- \
 ### Start a new session
 
 ```sh
-./fleet tui workstation --new review --cwd /work/project --model provider/model-id
+fleet tui workstation --new review --cwd /work/project --model provider/model-id
 ```
 
 Choose a model ID offered by that core. Without `--cwd`, Fleet uses the first configured start directory; if none exists, supply one. The working directory is on the **device**, not your local terminal machine.
@@ -149,7 +149,7 @@ Kitty-capable terminals can display bounded raster previews. pi-tui's alternate-
 
 ## What the TUI displays and controls
 
-The TUI follows normalized agent transcripts and session/agent streams, displays supported images, downloads remote artifacts and handles operator pack reviews. It does not execute pack Web Components, host a backend, provision devices or move provider credentials. Use [Fleet Web](web-ui.md) for custom runtime panels and `./fleet device` for administration.
+The TUI follows normalized agent transcripts and session/agent streams, displays supported images, downloads remote artifacts and handles operator pack reviews. It does not execute pack Web Components, host a backend, provision devices or move provider credentials. Use [Fleet Web](web-ui.md) for custom runtime panels and **Network → Manage devices** for attaching cores. Administration uses `fleet device` in binary mode or `./fleet device` from a checkout.
 
 ## Development
 

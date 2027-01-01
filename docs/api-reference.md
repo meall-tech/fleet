@@ -107,6 +107,8 @@ When the session's or agent's abort fires — foreground abort, archive or a cor
 | `GET C/docs/:kind` | Kind is `demo.job-runs` or `demo.workspace` | `{kind,value}` |
 | `POST C/state` | `{operation,path,value?,expectedRevision?}` | `{ok:true,value,revision}` |
 
+All-entry history is cursor-paged: request the next page with `cursor=next`, using the opaque `next` value from the previous response. Active context is unpaged.
+
 `AgentSummary` fields: `{id,name,named,kind,busy,background,parentId?,forkedAt?,ownerAgentId?,ownerTaskId?,archived?,hiddenByCascade?}`. `kind` is `root|fork|subagent`; `background` is a count. `AgentDetail` adds `{sessionId,config,tools,extensions}`. Each tool has `{name,description,replay,parameters,writes,offered}`; replay is `safe|unsafe`.
 
 **Agent archiving.** `POST C/archive` stops the agent's foreground and background work — including every task-owned subagent it owns — then hides it from the default agent lists, the Web network tree and the TUI pickers. `POST C/unarchive` removes the hidden state; children hidden by cascade reappear with the parent. New work on a hidden agent is refused with the distinct `archived` fault (HTTP 409).
