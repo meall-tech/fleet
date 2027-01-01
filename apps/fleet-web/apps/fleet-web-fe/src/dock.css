@@ -1,0 +1,148 @@
+/* Dock layout (DockView) themed to Fleet: panels, tabs, sashes and floating
+   groups reuse the design tokens so the dock looks native in both modes. */
+.fleet-dock {
+  /* Structure */
+  --dv-group-view-background-color: var(--panel, #fff);
+  --dv-tabs-and-actions-container-background-color: var(--panel, #fff);
+  --dv-tabs-and-actions-container-height: 36px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-separator-border: var(--line, #e3e3e3);
+  --dv-tab-divider-color: transparent;
+  --dv-activegroup-visiblepanel-tab-background-color: rgb(var(--accent-rgb) / 0.08);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: rgb(var(--accent-rgb) / 0.08);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--foreground-strong, #111);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted, #666);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--foreground-strong);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted-foreground, #888);
+  --dv-activegroup-visiblepanel-actionbar-icon-color: var(--muted, #555);
+  --dv-border-radius: 0px;
+  --dv-tab-border-radius: 0px;
+  --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+  --dv-drag-over-border-color: transparent;
+  --dv-edge-dock-indicator-color: var(--accent, #2e7d32);
+  --dv-floating-box-shadow: var(--shadow-2, 0 12px 32px rgba(0, 0, 0, 0.25));
+  --dv-floating-border: 1px solid var(--line, #ccc);
+  --dv-icon-hover-background-color: var(--elevated-2);
+  --dv-overlay-z-index: 60;
+  --dv-paneview-active-outline-color: var(--accent, #2e7d32);
+}
+
+/* Tabs look like the classic inspector tabs. */
+.fleet-dock .dv-tabs-and-actions-container {
+  border-bottom: 1px solid var(--line, #e3e3e3);
+}
+.fleet-dock .dv-tab {
+  border: 0;
+  border-radius: 0;
+  padding: 0 12px;
+  gap: 6px;
+}
+.fleet-dock .dv-tab .dv-default-tab-content {
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+/* Panel bodies fill their group and keep the shared pane styling. */
+.fleet-dock .dv-groupview,
+.fleet-dock .dv-content-container,
+.fleet-dock .dv-render-overlay {
+  min-height: 0;
+  min-width: 0;
+}
+.fleet-dock .dock-pane {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.fleet-dock .dock-pane > * {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.fleet-dock .dock-pane-network .network-sidebar {
+  width: 100%;
+  border-right: 0;
+  height: 100%;
+}
+.fleet-dock .dock-pane-chat .chat-panel {
+  height: 100%;
+  border: 0;
+}
+.fleet-dock .inspector-body {
+  height: 100%;
+  max-height: none;
+  border: 0;
+}
+
+/* Dock mode: the network tree is a locked sidebar beside the panel grid. */
+.dock-row {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.dock-row > .network-sidebar {
+  width: var(--tree-w);
+  flex: 0 0 auto;
+  border-right: 1px solid var(--line);
+}
+/* Collapsing keeps the permanent sidebar mounted as a compact device rail. */
+.dock-row > .network-sidebar.collapsed {
+  width: var(--rail-w);
+}
+.dock-row > .dock-workspace {
+  flex: 1;
+  min-width: 0;
+}
+.welcome-empty {
+  display: grid;
+  place-content: center;
+  color: var(--muted);
+  height: 100%;
+}
+
+.fleet-dock .dv-default-tab-content {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-panels { flex: 0 0 auto; }
+
+/* Overflow popovers inherit the fleet-dock theme class even when portaled. */
+.fleet-dock .dv-tabs-overflow-container,
+.fleet-dock.dv-tabs-overflow-container {
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--foreground);
+  box-shadow: var(--shadow-2);
+  font-family: inherit;
+  font-size: 12px;
+}
+.fleet-dock .dv-tabs-overflow-container .dv-tab,
+.fleet-dock.dv-tabs-overflow-container .dv-tab {
+  min-height: 36px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 4px;
+}
+.fleet-dock .dv-tabs-overflow-container .dv-tab:hover,
+.fleet-dock.dv-tabs-overflow-container .dv-tab:hover {
+  background: var(--elevated-2);
+  color: var(--foreground-strong);
+}
+.fleet-dock .dv-tabs-overflow-container .dv-default-tab-content,
+.fleet-dock.dv-tabs-overflow-container .dv-default-tab-content {
+  max-width: min(460px, 65vw);
+  font-weight: 500;
+  letter-spacing: normal;
+}

@@ -2,30 +2,28 @@
 import { composerAction } from "./composerAction";
 import { fitComposer } from "./composerFit";
 import FleetButton from "../design/Button.vue";
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { Minimize2, Maximize2, ArrowUp, ChevronDown, Clock3, Octagon, X } from "@lucide/vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
+import { Minimize2, Maximize2, ArrowUp, Clock3, Octagon, X } from "@lucide/vue";
 import type { WhenBusy } from "@sdk/api";
 import { newId } from "../client/ids";
-import { commands, parseCommand, type SlashCommand } from "../client/commands";
 import {
-  agentHandle,
-  agentState,
   attempt,
   autoSubscribeSelectedThread,
-  busy,
-  interrupt,
-  interrupting,
-  online,
-  selected,
-  ui,
 } from "../client/store";
+import { useChat } from "../client/chat";
+import { buildCommands, parseCommand, type SlashCommand } from "../client/commands";
 
+// This composer acts on its panel's conversation (dock) or the selection (classic).
+const { agentHandle, agentState, busy, interrupt, interrupting, online, sessionHandle, draft, target: selected } = useChat();
+const commands = buildCommands(useChat());
+
+const editorId = `message-editor-${useId()}`;
 const toolbar = ref<HTMLElement>();
 let fitObserver: ResizeObserver;
 let fitMutation: MutationObserver;
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
-const action = computed(() => composerAction({ draft: ui.composer, busy: busy.value, pending: pending.value, interrupting: interrupting.value, ready: agentState.value.ready, online: online.value }));
+const action = computed(() => composerAction({ draft: draft.value, busy: busy.value, pending: pending.value, interrupting: interrupting.value, ready: agentState.value.ready, online: online.value }));
 const collapsed = ref(false);
 const multiline = ref(false);
 const editor = ref<HTMLTextAreaElement>();
@@ -67,7 +65,7 @@ onMounted(() => {
   measure();
 });
 onUnmounted(() => { observer.disconnect(); fitObserver.disconnect(); fitMutation.disconnect(); });
-watch(() => ui.composer, measure, { flush: 'post' });
+watch(() => draft.value, measure, { flush: 'post' });
 async function toggleSize() {
   collapsed.value = !collapsed.value;
   measure();
@@ -79,25 +77,25 @@ async function toggleSize() {
 const menuIndex = ref(0);
 const menuClosed = ref(false);
 const matches = computed(() => {
-  const m = ui.composer.match(/^\/(\S*)$/);
+  const m = draft.value.match(/^\/(\S*)$/);
   return m && !menuClosed.value
     ? commands.filter((c) => c.name.startsWith(m[1].toLowerCase()))
     : [];
 });
 watch(
-  () => ui.composer,
+  () => draft.value,
   () => {
     menuIndex.value = 0;
-    if (!ui.composer.startsWith("/")) menuClosed.value = false;
+    if (!draft.value.startsWith("/")) menuClosed.value = false;
   },
 );
 // Enter on a fully typed name runs it unless it needs an argument; otherwise the name completes.
 async function pick(command: SlashCommand, enter = false) {
   const runNow =
-    !command.args || (enter && command.args.startsWith("[") && ui.composer === `/${command.name}`);
-  if (!runNow) ui.composer = `/${command.name} `;
+    !command.args || (enter && command.args.startsWith("[") && draft.value === `/${command.name}`);
+  if (!runNow) draft.value = `/${command.name} `;
   else {
-    ui.composer = `/${command.name}`;
+    draft.value = `/${command.name}`;
     await send();
   }
 }
@@ -121,12 +119,12 @@ function keydown(e: KeyboardEvent) {
 }
 
 async function runCommand(text: string) {
-  const parsed = parseCommand(text);
+  const parsed = parseCommand(text, commands);
   if (!parsed) return false;
   pending.value = true;
   await attempt(async () => {
     await parsed.command.run(parsed.arg);
-    ui.composer = "";
+    draft.value = "";
   });
   pending.value = false;
   return true;
@@ -134,34 +132,35 @@ async function runCommand(text: string) {
 
 // A retried send (same agent, text and mode) reuses its requestId, so the device admits it once.
 async function send() {
-  const content = ui.composer.trim();
+  const content = draft.value.trim();
   const handle = agentHandle.value;
   if (!content || pending.value || !handle) return;
   if (content.startsWith("/") && (await runCommand(content))) return;
   pending.value = true;
   const t = selected.value!;
   const key = `${t.deviceId}/${t.sessionId}/${t.agentId}`;
+  const storageKey = `dpi.pending-send:${key}`;
   let saved: { key: string; content: string; mode: string; requestId: string } | undefined;
   try {
-    saved = JSON.parse(sessionStorage.getItem("dpi.pending-send") ?? "null");
+    saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
   } catch {}
   const requestId =
     saved?.key === key && saved.content === content && saved.mode === mode.value
       ? saved.requestId
       : newId();
   sessionStorage.setItem(
-    "dpi.pending-send",
+    storageKey,
     JSON.stringify({ key, content, mode: mode.value, requestId }),
   );
   await attempt(async () => {
     await handle.send(content, mode.value, requestId);
-    sessionStorage.removeItem("dpi.pending-send");
-    ui.composer = "";
+    sessionStorage.removeItem(storageKey);
+    draft.value = "";
   });
   pending.value = false;
   // Global auto-subscribe (#99): a message sent in this thread selects it for
   // push (per the install's toggle; muted threads are skipped hub-side).
-  void autoSubscribeSelectedThread();
+  void autoSubscribeSelectedThread(t);
 }
 
 function withdraw(id: number) {
@@ -201,15 +200,15 @@ function withdraw(id: number) {
         </li>
       </ul>
       <div class="draft-field"><textarea
-        id="message-editor"
+        :id="editorId"
         ref="editor"
-        v-model="ui.composer"
+        v-model="draft"
         rows="1"
         placeholder="Give your agent something to do, or type / for commands…"
         aria-label="Message your agent"
         @keydown="keydown"
       />
-      <FleetButton variant="icon" icon-only v-if="multiline" type="button" class="draft-size" aria-controls="message-editor" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></FleetButton></div>
+      <FleetButton variant="icon" icon-only v-if="multiline" type="button" class="draft-size" :aria-controls="editorId" :aria-expanded="!collapsed" :aria-label="collapsed ? 'Expand editor' : 'Collapse editor'" @mousedown.prevent @click="toggleSize"><component :is="collapsed ? Maximize2 : Minimize2" :size="16" /></FleetButton></div>
       <div ref="toolbar" class="composer-toolbar" @change="() => toolbar && fitComposer(toolbar)"><slot />
         <div class="send-actions">
           <div class="queue-mode">
@@ -221,10 +220,10 @@ function withdraw(id: number) {
               <option value="followUp">Follow-up</option>
               <option value="steer">Steer</option>
               <option value="reject">Reject if busy</option></select
-            ><ChevronDown :size="24" aria-hidden="true" />
+            >
           </div>
-          <FleetButton :variant="action.kind === 'abort' ? 'danger' : 'primary'" icon-only
-            class="send"
+          <FleetButton variant="icon" icon-only
+            class="send" :class="{ 'is-abort': action.kind === 'abort' }"
             :aria-label="action.kind === 'abort' ? 'Abort foreground work' : 'Send message'"
             :disabled="action.disabled"
             @click="action.kind === 'abort' ? interrupt() : send()"

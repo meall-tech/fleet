@@ -13,14 +13,18 @@
     "fmt": "oxfmt apps tests",
     "test": "tsx --test --test-timeout=300000 --test-force-exit tests/*.test.ts",
     "test:network-ui": "node tests/network-ui.mjs",
-    "build:fe": "vite build --config apps/fleet-web-fe/vite.config.ts"
+    "build:fe": "vite build --config apps/fleet-web-fe/vite.config.ts",
+    "test:dock-ui": "npm run build:fe && node tests/dock-layout-ui.mjs && node tests/dock-panels-ui.mjs",
+    "test:resize-ui": "npm run build:fe && node tests/resize-performance-ui.mjs",
+    "test:mobile-tabs-ui": "npm run build:fe && node tests/mobile-conversations-ui.mjs"
   },
   "dependencies": {
     "@lucide/vue": "1.78.0",
     "dompurify": "3.5.2",
     "express": "5.3.0",
     "marked": "18.4.4",
-    "vue": "3.5.48"
+    "vue": "3.5.48",
+    "dockview-vue": "^8.11.1"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

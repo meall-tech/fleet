@@ -3,11 +3,14 @@ import FleetButton from "../design/Button.vue";
 // The selected agent's context window: how full it is, where automatic compaction starts in the background, and
 // where the next request waits for a summary. Both markers drag (or take arrow keys) and save the session's
 // thresholds, which pi-durable reads at its next request.
-import { used } from "../client/contextUsage";
-import { computed, onUnmounted, ref, watch } from "vue";
+import { createUsage } from "../client/contextUsage";
+import { useChat } from "../client/chat";
+import { computed, onUnmounted, ref, useId, watch } from "vue";
 import { Info, X } from "@lucide/vue";
 import { compactionThresholds, defaultCompaction, type CompactionSettings } from "@sdk/api";
-import { agentState, attempt, currentModel, sessionHandle, sessionSummary, ui } from "../client/store";
+import { attempt, ui } from "../client/store";
+const { agentState, currentModel, sessionHandle, sessionSummary } = useChat();
+const used = createUsage(agentState);
 
 const STEP = 512;
 const MIN_AUTO = 4096;
@@ -33,7 +36,8 @@ watch(
 
 const draft = ref<{ auto?: number; wait: number }>();
 // The details live in an app dialog, so Escape closes them instead of interrupting the agent.
-const detailsOpen = computed(() => ui.dialog?.kind === "compaction");
+const dialogOwner = useId();
+const detailsOpen = computed(() => ui.dialog?.kind === "compaction" && ui.dialog.owner === dialogOwner);
 const closeDetails = () => void (ui.dialog = undefined);
 onUnmounted(() => detailsOpen.value && closeDetails());
 const marks = computed(() => draft.value ?? compactionThresholds(window.value, settings.value));
@@ -104,7 +108,7 @@ function key(which: "auto" | "wait", e: KeyboardEvent) {
   <section class="context-section" aria-labelledby="context-title">
     <div class="section-label">
       <span id="context-title">CONTEXT</span>
-      <FleetButton variant="secondary" v-if="window" class="context-details-toggle" @click="ui.dialog = { kind: 'compaction' }">
+      <FleetButton variant="secondary" v-if="window" class="context-details-toggle" @click="ui.dialog = { kind: 'compaction', owner: dialogOwner }">
         <Info :size="16" />Details
       </FleetButton>
     </div>

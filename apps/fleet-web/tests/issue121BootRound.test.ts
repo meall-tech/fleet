@@ -145,6 +145,9 @@ function loadStore(hubOverrides: Record<string, unknown> = {}, cacheOverride?: R
   const networkFns: ((d: unknown[]) => void)[] = [];
   const stateFns: ((s: string) => void)[] = [];
   const fakeStream: Record<string, unknown> = {
+    route: (_slot: string, _fn: unknown) => () => {},
+    set: () => {},
+
     state: "connecting",
     onNetwork: (fn: (d: unknown[]) => void) => (networkFns.push(fn), () => void 0),
     onState: (fn: (s: string) => void) => (stateFns.push(fn), () => void 0),

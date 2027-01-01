@@ -4,21 +4,19 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { Check, X } from "@lucide/vue";
 import type { ModelInfo } from "@sdk/api";
 import {
-  agentHandle,
-  agentState,
   attempt,
-  device,
   icon,
-  models,
   notify,
   number,
-  refreshDetail,
 } from "../client/store";
 
+import { useChat } from "../client/chat";
+const { agentHandle, agentState, device, models, refreshDetail } = useChat();
+const opener = document.activeElement as HTMLElement | null;
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 onMounted(() => dialog.value?.showModal());
-onUnmounted(() => document.querySelector<HTMLElement>('.inspector .model-button')?.focus());
+onUnmounted(() => opener?.isConnected && opener.focus());
 const search = ref("");
 const filtered = computed(() =>
   models.value.filter((m) =>

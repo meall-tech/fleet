@@ -73,3 +73,50 @@ export const stopRun = (run: JobRun) =>
 export function openAgent(conversationId: number) {
   if (selected.value) select({ ...selected.value, agentId: conversationId });
 }
+
+// ------------------------------------------------------------------ per-conversation helpers
+
+/** Jobs scoped to one chat scope: a dock conversation panel binds these to its
+ * own conversation, so cards and actions always hit the right agent. */
+export function scopedJobs(chat: {
+  target?: { value?: { deviceId: string; sessionId: string; agentId: number } };
+  device: { value?: { info?: { jobs?: JobDef[] } } };
+  agentState: { value: { docs?: Record<string, unknown> } };
+  agentHandle: { value?: { startJob: (id: string) => Promise<unknown>; approveJob: (id: number, approved: boolean) => Promise<unknown> } };
+  sessionHandle: { value?: { abortTask: (id: number) => Promise<unknown> } };
+}) {
+  const defs = computed<JobDef[]>(() => chat.device.value?.info?.jobs ?? []);
+  const jobDef = (id: string) => defs.value.find((d) => d.id === id);
+  const jobRuns = computed<JobRun[]>(() => {
+    const doc = chat.agentState.value.docs?.[JOB_RUNS_DOC] as JobRunsDoc | undefined;
+    return Object.values(doc?.items ?? {}).sort((a: JobRun, b: JobRun) => b.id - a.id);
+  });
+  const runById = (id: number) => jobRuns.value.find((r) => r.id === id);
+  const runByCall = (callId: string) =>
+    callId ? jobRuns.value.find((r) => r.toolCallId === callId) : undefined;
+  const decide = (run: JobRun, approved: boolean) =>
+    act(`decide:${run.id}`, () => chat.agentHandle.value!.approveJob(run.id, approved));
+  const stopRun = (run: JobRun) =>
+    act(`stop:${run.id}`, () => chat.sessionHandle.value!.abortTask(run.id));
+  const openAgent = (agentId: number) => {
+    const target = chat.target?.value;
+    if (target) select({ ...target, agentId });
+  };
+  const revealRun = (id: number) => {
+    const target = chat.target?.value;
+    if (!target) return;
+    select({ ...target });
+    setTimeout(() => {
+      const key = `chat:${target.deviceId}/${target.sessionId}/${target.agentId}`;
+      const pane = [...document.querySelectorAll<HTMLElement>("[data-chat-key]")].find((el) => el.dataset.chatKey === key);
+      (pane ?? document).querySelector(`[data-job-run="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
+  const startJob = async (def: JobDef) => {
+    const handle = chat.agentHandle.value;
+    if (!handle) return;
+    const started = await act(`start:${def.id}`, () => handle.startJob(def.id));
+    if (started) { notify(`${def.title} started. It runs in the chat.`); revealRun((started as { taskId: number }).taskId); }
+  };
+  return { jobDefs: defs, jobDef, jobRuns, runById, runByCall, decide, stopRun, openAgent, revealRun, startJob, now, seconds, pending };
+}

@@ -4,19 +4,26 @@ import { computed, ref, watch } from "vue";
 import { Activity, Braces, Check, GitFork, Info, Layers, Wrench } from "@lucide/vue";
 import type { TranscriptItem, ToolCallView } from "@sdk/transcript";
 import { markdown } from "../client/markdown";
-import { detail, device, selected, json } from "../client/store";
-import { runByCall, runById } from "../client/jobs";
+import { json } from "../client/store";
+import { useChat } from "../client/chat";
+import { scopedJobs } from "../client/jobs";
 import { devicePacks, loadPackUi, packUiAvailable } from "../client/packRuntime";
 import JobCard from "./JobCard.vue";
 import ArtifactCard from "./ArtifactCard.vue";
 import PackReviewCard from "./PackReviewCard.vue";
-import { shellTokens, parseJson, jsonTokens } from "../client/jsonPresentation";
+import { parseJson } from "../client/jsonPresentation";
 import { parseFleetNotice, type FleetNotice } from "../client/toolOutput";
 import ImageBlocks from "./ImageBlocks.vue";
 import ToolOutputView from "./ToolOutputView.vue";
+import ToolCallPreview from "./ToolCallPreview.vue";
+import { toolErrorPreview } from "../client/toolPreview";
 import FleetNoticeCard from "./FleetNoticeCard.vue";
 import TypingEllipsis from "../design/TypingEllipsis.vue";
 
+const scope = useChat();
+const { device, detail, target } = scope;
+const { runByCall, runById } = scopedJobs(scope);
+const selected = target;
 const answer = computed(() =>
   props.item.kind === "assistant" && !props.item.streaming
     ? props.item.blocks
@@ -176,6 +183,7 @@ const entryClass = (item: TranscriptItem) =>
           class="tool-call"
           :class="{ failed: b.call.status === 'error' }"
           :data-call-id="b.call.callId"
+          :data-tool-status="b.call.status"
         >
           <summary>
             <Info v-if="b.call.status === 'error'" :size="18" />
@@ -185,18 +193,11 @@ const entryClass = (item: TranscriptItem) =>
               :size="18"
             />
             <Wrench v-else :size="18" /><strong>{{ b.call.name }}</strong
-            ><code class="json-highlight"><span v-for="(token, i) in jsonTokens(json(b.call.args) ?? '').slice(0, 60)" :key="i" :class="token.type">{{ token.text }}</span></code>
+            >
             <span class="tool-status">{{ statusLabel(b.call) }}</span>
+            <ToolCallPreview :call="b.call" />
           </summary>
-          <div class="tool-section-label">Input</div>
-          <template
-            v-if="b.call.name === 'bash' && typeof (b.call.args as any)?.command === 'string'"
-            ><div class="tool-section-label">Shell command</div>
-            <pre
-              class="shell-command"
-            ><code><span v-for="(token,k) in shellTokens((b.call.args as any).command)" :key="k" :class="`shell-${token.type}`">{{ token.text }}</span></code></pre>
-            <div class="tool-section-label">All input fields</div></template
-          >
+          <div class="tool-section-label">All input fields</div>
           <JsonView :text="json(b.call.args) ?? ''" />
           <template v-if="b.call.result !== undefined">
             <div class="tool-section-label">
@@ -261,13 +262,14 @@ const entryClass = (item: TranscriptItem) =>
           >
             <GitFork :size="18" aria-hidden="true" />
           </button>
+          <span v-if="item.isError" class="tool-preview tool-result-error-preview"><span class="tool-preview-error">{{ toolErrorPreview({ status: 'error', result: item.text }) }}</span></span>
         </summary>
         <ToolOutputView :text="item.text ?? ''" variant="json" />
       </details>
       <ImageBlocks :images="item.images" :label="`${item.name} result image`"
     /></template>
-    <div v-else-if="item.kind === 'tool'" class="live-tool">
-      <div>
+    <div v-else-if="item.kind === 'tool'" class="live-tool" :data-tool-status="item.call.status">
+      <div class="live-tool-header">
         <Activity
           v-if="['pending', 'running', 'sleeping', 'waiting'].includes(item.call.status)"
           :size="18"

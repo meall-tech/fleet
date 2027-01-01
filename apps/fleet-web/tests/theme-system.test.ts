@@ -12,7 +12,7 @@ const style = readFileSync(new URL('src/style.css', fe), 'utf8');
 const stylesheetFiles = [
   'src/style.css', 'src/network.css', 'src/jobs.css', 'src/mobile.css', 'src/extensions.css',
   'src/App.vue', 'src/components/DeviceOverview.vue', 'src/components/JsonView.vue',
-  'src/components/NetworkSidebar.vue', 'src/components/OperatorInputPanel.vue',
+  'src/components/NetworkSidebar.vue', 'src/components/HubOperations.vue', 'src/components/OperatorInputPanel.vue',
   'src/components/SidebarJobs.vue', 'src/components/TreeRow.vue',
 ];
 

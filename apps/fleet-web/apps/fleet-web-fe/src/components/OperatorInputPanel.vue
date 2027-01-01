@@ -6,7 +6,9 @@ import { cancelOperatorInput, listOperatorInputs, replyOperatorInput } from "../
 
 import { inputAttention } from "../client/input-attention";
 const props = defineProps<{ deviceId?: string; sessionId?: string; supported: boolean }>();
-import { selected, select } from "../client/store";
+import { select } from "../client/store";
+import { useChat } from "../client/chat";
+const { target: selected } = useChat();
 const ownRequests = computed(() => requests.value.filter(r => props.deviceId === selected.value?.deviceId && props.sessionId === selected.value?.sessionId && r.agentId === String(selected.value?.agentId)));
 const otherAgents = computed(() => Object.entries(inputAttention.value).flatMap(([key, ids]) => {
   const [deviceId, sessionId] = JSON.parse(key) as [string, string];

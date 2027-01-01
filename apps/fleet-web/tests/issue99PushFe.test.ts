@@ -304,7 +304,7 @@ test("settings model: mode summary and auto-subscribe copy", () => {
 function stubNavigatorPush(endpoint?: string) {
   stubNavigatorGlobal({
     serviceWorker: {
-      ready: Promise.resolve(
+      getRegistration() { return this.ready; }, ready: Promise.resolve(
         endpoint
           ? {
               pushManager: {

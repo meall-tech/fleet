@@ -217,15 +217,22 @@ function mountAgentView(opts: { continueImpl?: () => Promise<unknown> } = {}): H
     sessionAgents: ref([]), sessionSummary: ref(null), toggle: () => {},
     layout: ref({ tree: false }), ui: uiRef, archiveAgent: () => {}, unarchiveAgent: async () => {},
   };
+  // Chat scope stub: the panel-scoped values come straight from this store mock.
+  const chat = { useChat: () => store, CHAT_KEY: Symbol('chat') };
   const C = compileVue('src/components/AgentView.vue', {
     '../client/store': store,
-    '../client/contextUsage': { used: ref(0) },
+    '../client/chat': chat,
+    '../client/contextUsage': { createUsage: () => ref(0), used: ref(0) },
     // The heavy sub-components are out of scope here; stub them so only the retry affordances render.
     './TranscriptItem.vue': Vue.defineComponent({ props: ['item'], template: '<div />' }),
+    './ConversationBreadcrumbs.vue': Vue.defineComponent({ template: '<nav />' }),
     './DeviceIcon.vue': Vue.defineComponent({ props: ['name', 'size'], template: '<i />' }),
+    '../client/dock': { isDockActive: () => false },
+    './ConversationPanels.vue': Vue.defineComponent({ template: '<div />' }),
     './Composer.vue': Vue.defineComponent({ template: '<div />' }),
     './OperatorInputPanel.vue': Vue.defineComponent({ props: ['deviceId', 'sessionId', 'supported'], template: '<div />' }),
     './ModelDropdown.vue': Vue.defineComponent({ template: '<div />' }),
+    './ComposerContext.vue': Vue.defineComponent({ template: '<div />' }),
   });
   const { root, app } = mount(C);
   return {

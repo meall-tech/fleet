@@ -237,6 +237,9 @@ test("#121: streamState offline (from the unreachable gate) makes hubOffline tru
   const stateFns: ((s: string) => void)[] = [];
   const networkFns: ((d: unknown[]) => void)[] = [];
   const fakeStream: Record<string, unknown> = {
+    route: () => () => {},
+    set: () => {},
+
     state: "connecting",
     onNetwork: (fn: (d: unknown[]) => void) => (networkFns.push(fn), () => void 0),
     onState: (fn: (s: string) => void) => (stateFns.push(fn), () => void 0),

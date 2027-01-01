@@ -37,6 +37,8 @@ const resolveId = (id: string) => {
   return id;
 };
  const req = (id:string) => {
+  if (id === '../client/chat') return { useChat: () => mocks['../client/store'] };
+  if (id === '../client/jobs') { const jobs = mocks[id] as any; return { ...jobs, scopedJobs: () => jobs }; }
   if (id in mocks) return mocks[id];
   const resolved = resolveId(id);
   if (resolved.endsWith('.vue')) {

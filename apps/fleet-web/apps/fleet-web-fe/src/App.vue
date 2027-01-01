@@ -26,8 +26,12 @@ import {
   type ColorTheme,
 } from "./design/theme";
 import NetworkSidebar from "./components/NetworkSidebar.vue";
+import HubOperations from "./components/HubOperations.vue";
 import SettingsModal from "./components/SettingsModal.vue";
 import AgentView from "./components/AgentView.vue";
+import MobileConversations from "./components/MobileConversations.vue";
+import { mobileTabs } from "./client/mobile-tabs";
+import DockLayout from "./components/DockLayout.vue";
 import Inspector from "./components/Inspector.vue";
 import OfflinePanel from "./components/OfflinePanel.vue";
 import ConnectionLost from "./components/ConnectionLost.vue";
@@ -67,6 +71,7 @@ import {
   panelHotkey,
   toggleTree,
   toggleInspector,
+  dockLayoutActive,
 } from "./client/store";
 import { appIconUrl, ensureIconReactivity } from "./design/appIcon";
 import { createInstallController, manualInstallSteps, type InstallState } from "./pwa/install";
@@ -116,6 +121,11 @@ watch(hubOffline, (offline) => {
     ui.inspectorOverlay = false;
   }
 });
+// Pack panels navigate by event (they are mounted outside App's template).
+function onDockNavigate(e: Event) {
+  const t = (e as CustomEvent).detail;
+  if (t?.deviceId) select({ deviceId: t.deviceId, sessionId: t.sessionId, agentId: t.agentId });
+}
 const creatingAgent = ref(false);
 const creationMenu = ref(false);
 const creationTrigger = ref<HTMLButtonElement>();
@@ -210,18 +220,47 @@ function keydown(e: KeyboardEvent) {
   ui.inspectorOverlay = false;
 }
 
-// Drag the tree's right edge; the width persists in the hub's ui_state.
+// Drag either desktop sidebar edge; widths persist through the existing ui-state watcher.
+const networkWidthLimit = () => Math.max(220, window.innerWidth - 320);
+function setNetworkWidth(width: number) {
+  treeWidth.value = Math.max(220, Math.min(networkWidthLimit(), width));
+}
+let stopTreeResize: (() => void) | undefined;
+onBeforeUnmount(() => stopTreeResize?.());
 function resize(e: PointerEvent) {
+  stopTreeResize?.();
+  const handle = e.currentTarget as HTMLElement;
   const start = e.clientX;
-  const width = treeWidth.value;
-  const move = (m: PointerEvent) =>
-    (treeWidth.value = Math.max(220, Math.min(560, width + m.clientX - start)));
+  const width = handle.previousElementSibling?.getBoundingClientRect().width ?? treeWidth.value;
+  handle.setPointerCapture(e.pointerId);
+  let pendingWidth = width;
+  let frame = 0;
+  const flush = () => { frame = 0; setNetworkWidth(pendingWidth); };
+  const move = (m: PointerEvent) => {
+    pendingWidth = width + m.clientX - start;
+    if (!frame) frame = requestAnimationFrame(flush);
+  };
   const up = () => {
+    if (frame) { cancelAnimationFrame(frame); flush(); }
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    window.removeEventListener("blur", up);
+    if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+    stopTreeResize = undefined;
   };
+  stopTreeResize = up;
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+  window.addEventListener("blur", up);
+}
+function resizeNetworkKeyboard(e: KeyboardEvent) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  const step = e.shiftKey ? 50 : 20;
+  setNetworkWidth(e.key === "Home" ? 220 : e.key === "End" ? networkWidthLimit()
+    : treeWidth.value + (e.key === "ArrowRight" ? step : -step));
 }
 function resizeInspector(e: PointerEvent) {
   const start = e.clientX;
@@ -264,6 +303,7 @@ watch(busy, (active) => (active ? wakeLock.start() : wakeLock.stop()), { immedia
 onMounted(() => {
   document.addEventListener("keydown", keydown);
   listenPushOpen();
+  document.addEventListener("fleet-dock-navigate", onDockNavigate as EventListener);
   // #95: when the browser rotates the push subscription, re-register with the hub.
   listenPushResync();
   document.addEventListener("pointerdown", dismissCreationMenu);
@@ -292,6 +332,7 @@ onBeforeUnmount(() => {
   stream.stop();
   wakeLock.stop();
   document.removeEventListener("keydown", keydown);
+  document.removeEventListener("fleet-dock-navigate", onDockNavigate as EventListener);
   document.removeEventListener("pointerdown", dismissCreationMenu);
   document.removeEventListener("pointerdown", dismissThemeMenu);
 });
@@ -310,7 +351,7 @@ onBeforeUnmount(() => {
     </div>
     <header class="topbar">
       <div class="brand">
-        <FleetButton variant="icon" icon-only
+        <FleetButton v-if="!dockLayoutActive" variant="icon" icon-only
           class="tree-toggle"
           aria-label="Toggle network"
           :aria-expanded="ui.drawer"
@@ -355,6 +396,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+        <HubOperations />
         <FleetButton variant="icon" icon-only
           class=""
           title="About and settings"
@@ -364,6 +406,7 @@ onBeforeUnmount(() => {
           <Settings :size="19" />
         </FleetButton>
         <FleetButton variant="icon" icon-only
+          v-if="!dockLayoutActive"
           class="inspector-toggle"
           aria-label="Toggle inspector"
           :aria-expanded="ui.inspectorOverlay"
@@ -397,6 +440,15 @@ onBeforeUnmount(() => {
       <ConnectivityPopover v-if="hubOffline && dataFallbackAvailable" />
       <ConnectionLost v-else-if="hubOffline" :installed="installedPwa" />
       <template v-else-if="!hubOffline || dataFallbackAvailable">
+      <!-- Dock layout (beta): a locked network sidebar plus free-form panels. -->
+      <div v-if="dockLayoutActive" class="dock-row">
+        <NetworkSidebar class="dock-locked-sidebar" />
+        <div v-if="layout.tree" class="tree-resizer" role="separator" tabindex="0"
+          aria-orientation="vertical" aria-label="Resize network tree" :aria-valuenow="treeWidth" :aria-valuemin="220"
+          @pointerdown.prevent="resize" @keydown="resizeNetworkKeyboard" />
+        <DockLayout />
+      </div>
+      <template v-else>
       <NetworkSidebar />
       <div
         v-if="layout.tree"
@@ -404,9 +456,12 @@ onBeforeUnmount(() => {
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize network tree"
+        tabindex="0" :aria-valuenow="treeWidth" :aria-valuemin="220"
+        @keydown="resizeNetworkKeyboard"
         @pointerdown.prevent="resize"
       />
       <div v-if="ui.drawer" class="tree-backdrop" @click="ui.drawer = false" />
+      <MobileConversations v-if="narrow && (selected || mobileTabs.length)" v-show="!overviewDeviceId" />
       <DeviceOverview
         v-if="overviewDeviceId && device"
         :key="device.id"
@@ -414,7 +469,7 @@ onBeforeUnmount(() => {
         @select-agent="select"
         @new-session="openNewSession"
       />
-      <template v-else-if="selected && device && online">
+      <template v-else-if="!narrow && selected && device && online">
         <AgentView :key="`${selected.deviceId}/${selected.sessionId}`" />
         <div v-if="ui.inspectorOverlay" class="inspector-backdrop" @click="hideInspector()" />
         <div
@@ -427,8 +482,8 @@ onBeforeUnmount(() => {
         />
         <Inspector />
       </template>
-      <OfflinePanel v-else-if="selected && device" :device="device" />
-      <section v-else class="welcome">
+      <OfflinePanel v-else-if="!narrow && selected && device" :device="device" />
+      <section v-else-if="!narrow || !(selected || mobileTabs.length)" class="welcome">
         <img class="welcome-symbol" :src="brandIcon" alt="Fleet network of agents" />
         <span class="eyebrow">MEALL FLEET NETWORK</span>
         <h1>Close the tab.<br />The work continues.</h1>
@@ -444,6 +499,11 @@ onBeforeUnmount(() => {
           ><span><Activity :size="18" />Watch from anywhere</span>
         </div>
       </section>
+      <template v-if="narrow && selected && !overviewDeviceId">
+        <div v-if="ui.inspectorOverlay" class="inspector-backdrop" @click="hideInspector()" />
+        <Inspector />
+      </template>
+      </template>
       </template>
     </main>
 
@@ -457,7 +517,7 @@ onBeforeUnmount(() => {
       :dialog="ui.dialog"
       @close="ui.dialog = undefined"
     />
-    <ModelPicker v-else-if="ui.dialog?.kind === 'models'" @close="ui.dialog = undefined" />
+    <ModelPicker v-else-if="ui.dialog?.kind === 'models' && !ui.dialog.owner" @close="ui.dialog = undefined" />
     <ThreadPushDialog
       v-else-if="ui.dialog?.kind === 'thread-push'"
       @close="ui.dialog = undefined"

@@ -13,8 +13,11 @@ import type { TaskOutcome } from "@sdk/api";
 import { jobRunDone } from "@sdk/jobs";
 import { message } from "../client/hub";
 import { devicePacks } from "../client/packRuntime";
-import { agentHandle, detail, device, sessionHandle, tasks } from "../client/store";
-import { decide, jobDef, jobDefs, jobRuns, openAgent, pending, revealRun, startJob } from "../client/jobs";
+import { useChat } from "../client/chat";
+const scope = useChat();
+const { agentHandle, detail, device, sessionHandle, tasks } = scope;
+import { scopedJobs } from "../client/jobs";
+const { decide, jobDefs, jobRuns, pending, revealRun, startJob } = scopedJobs(scope);
 import TypingEllipsis from "../design/TypingEllipsis.vue";
 
 const packEnabled = (id?: string) => {

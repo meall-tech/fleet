@@ -5,25 +5,19 @@ import {
   Activity,
   ArrowUpRight,
   Braces,
-  Check,
   ChevronDown,
-  ChevronRight,
-  CornerDownRight,
   FolderOpen,
-  GitFork,
-  MessageSquare,
+  CornerDownRight,
   Pencil,
   Bell,
   Archive,
   ArchiveRestore,
 } from "@lucide/vue";
-import type { AgentSummary } from "@sdk/api";
-import { lineage } from "@sdk/models";
 import TranscriptItem from "./TranscriptItem.vue";
-import DeviceIcon from "./DeviceIcon.vue";
+import ConversationBreadcrumbs from "./ConversationBreadcrumbs.vue";
 import Composer from "./Composer.vue";
 import TypingEllipsis from "../design/TypingEllipsis.vue";
-import { used } from "../client/contextUsage";
+import { useChat } from "../client/chat";
 import {
   AutoRetryContinue,
   DEFAULT_AUTO_RETRY_CONTINUE,
@@ -32,41 +26,33 @@ import {
   watchRunFailure,
   type AutoRetryContinueState,
 } from "../client/autoRetryContinue";
+import ConversationPanels from "./ConversationPanels.vue";
 import OperatorInputPanel from "./OperatorInputPanel.vue";
 import ModelDropdown from "./ModelDropdown.vue";
 import { appIconUrl as brandIcon } from "../design/appIcon";
 import {
-  detail,
-  detailError,
-  historyPaging,
-  loadOlderHistory,
-  inspectorExpanded, showInspector,
-  currentModel,
-  usage,
-  activeLineage,
-  agent,
-  agentHandle,
-  agentState,
   attempt,
-  device,
+  inspectorExpanded, showInspector as showGlobalInspector, narrow,
   notify,
-  preset,
-  reconnectAgent,
-  refreshDetail,
   select,
-  selected,
-  sessionAgents,
-  sessionSummary,
-  toggle,
-  layout,
   ui,
   archiveAgent,
   unarchiveAgent,
 } from "../client/store";
+import ComposerContext from "./ComposerContext.vue";
+
+// This conversation's scope: the global selection in the classic layout, or
+// this dock panel's own conversation when provided.
+const { draft, target, device, activeLineage, agent, agentHandle, agentState, detail, detailError, historyPaging, loadOlderHistory, reconnectAgent, refreshDetail } = useChat();
+const selected = target;
+function showInspector(tab?: string) { showGlobalInspector(tab, target.value); }
+function preset(text: string) {
+  draft.value = text;
+  void nextTick(() => chat.value?.closest(".chat-panel")?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
+}
+
 
 const chat = ref<HTMLElement>();
-const lineageNav = ref<HTMLElement>();
-const picker = ref(false);
 const continuing = ref(false);
 
 // #202: automatic continue with exponential backoff when a provider/LLM failure ends the run.
@@ -123,38 +109,9 @@ const runningTool = computed(() =>
   ),
 );
 
-const source = (a: AgentSummary) =>
-  a.kind === "fork"
-    ? `Forked from agent #${a.parentId} at entry #${a.forkedAt}`
-    : a.kind === "subagent"
-      ? `Owned by agent #${a.ownerAgentId}`
-      : "Root agent";
-const choices = computed(() =>
-  sessionAgents.value
-    .map((a) => ({ ...a, lineage: lineage(sessionAgents.value, a.id) }))
-    .sort((a, b) => {
-      for (let i = 0; i < Math.min(a.lineage.length, b.lineage.length); i++)
-        if (a.lineage[i].id !== b.lineage[i].id) return a.lineage[i].id - b.lineage[i].id;
-      return a.lineage.length - b.lineage.length;
-    }),
-);
 const current = computed(() => activeLineage.value.at(-1));
 
-const kindLabel = (a: AgentSummary) => (a.kind === "root" ? "agent" : a.kind);
-
-/** Device crumb: show it in the network tree. Workspace crumb: open its root agent. */
-function revealDevice() {
-  if (!selected.value) return;
-  layout.tree = true;
-  toggle(selected.value.deviceId, true);
-}
-function openWorkspace() {
-  const root = sessionAgents.value.find((a) => a.kind === "root") ?? sessionAgents.value[0];
-  if (root) choose(root.id);
-}
-
 function choose(id: number) {
-  picker.value = false;
   if (selected.value) select({ ...selected.value, agentId: id });
 }
 
@@ -244,7 +201,6 @@ function unarchiveCurrent() {
 }
 
 watch(selected, () => {
-  picker.value = false;
 });
 
 // Follow the bottom of the transcript unless the reader scrolled up.
@@ -328,88 +284,14 @@ watch(
     void nextTick(() => el && settleToBottom(el));
   },
 );
-watch(
-  () => activeLineage.value.length,
-  () =>
-    void nextTick(
-      () => lineageNav.value && (lineageNav.value.scrollLeft = lineageNav.value.scrollWidth),
-    ),
-);
 </script>
 
 <template>
   <section class="chat-panel">
     <header class="chat-header">
-      <div class="lineage-picker">
-        <div class="lineage-toolbar">
-          <nav
-            ref="lineageNav"
-            class="crumbs conversation-lineage"
-            aria-label="Conversation lineage"
-          >
-            <FleetButton variant="ghost" class="crumb" :title="`${device?.name} · ${device?.url}`" @click="revealDevice">
-              <span class="crumb-kind">device</span>
-              <span class="crumb-main"
-                ><DeviceIcon :device="device" :size="18" /><span class="device-chip">{{
-                  device?.id
-                }}</span></span
-              >
-            </FleetButton>
-            <ChevronRight class="crumb-sep" :size="18" aria-hidden="true" />
-            <FleetButton variant="ghost" class="crumb" :title="sessionSummary?.cwd" @click="openWorkspace">
-              <span class="crumb-kind">workspace</span>
-              <span class="crumb-main"
-                ><FolderOpen :size="18" aria-hidden="true" /><span class="crumb-name">{{
-                  sessionSummary?.name
-                }}</span></span
-              >
-            </FleetButton>
-            <template v-for="c in activeLineage" :key="c.id">
-              <ChevronRight class="crumb-sep" :size="18" aria-hidden="true" />
-              <FleetButton variant="ghost"
-                class="crumb"
-                :class="{ current: c.id === selected?.agentId }"
-                :aria-current="c.id === selected?.agentId ? 'page' : undefined"
-                :title="source(c)"
-                @click="choose(c.id)"
-              >
-                <span class="crumb-kind">{{ kindLabel(c) }}</span>
-                <span class="crumb-main"
-                  ><GitFork
-                    v-if="c.kind === 'fork'"
-                    :size="18"
-                    aria-hidden="true"
-                  /><CornerDownRight
-                    v-else-if="c.kind === 'subagent'"
-                    :size="18"
-                    aria-hidden="true"
-                  /><MessageSquare v-else :size="18" aria-hidden="true" /><span
-                    class="crumb-name"
-                    >{{ c.name }}</span
-                  ></span
-                >
-              </FleetButton>
-            </template>
-          </nav>
-          <FleetButton variant="icon" icon-only
-            class=""
-            v-if="isArchived"
-            aria-label="Unarchive agent"
-            title="Unarchive agent (restores it to the tree; nothing was deleted)"
-            @click="unarchiveCurrent"
-          >
-            <ArchiveRestore :size="18" />
-          </FleetButton>
-          <FleetButton variant="icon" icon-only
-            class=""
-            v-else
-            aria-label="Archive agent"
-            title="Archive agent (stops its work, hides it, deletes nothing)"
-            :disabled="!current"
-            @click="archiveCurrent"
-          >
-            <Archive :size="18" />
-          </FleetButton>
+      <ConversationBreadcrumbs />
+      <ConversationPanels v-if="!narrow" />
+      <div class="chat-header-actions">
           <FleetButton variant="icon" icon-only
             class=""
             aria-label="Rename agent"
@@ -429,58 +311,25 @@ watch(
           >
             <Bell :size="18" />
           </FleetButton>
-          <FleetButton variant="ghost" icon-only
-            class="conversation-menu-toggle"
-            aria-label="Browse conversations"
-            aria-haspopup="dialog"
-            :aria-expanded="picker"
-            aria-controls="conversation-picker"
-            title="Browse roots and forks"
-            @click="picker = !picker"
+          <FleetButton variant="icon" icon-only
+            class=""
+            v-if="isArchived"
+            aria-label="Unarchive agent"
+            title="Unarchive agent (restores it to the tree; nothing was deleted)"
+            @click="unarchiveCurrent"
           >
-            <ChevronDown :size="18" />
+            <ArchiveRestore :size="18" />
           </FleetButton>
-        </div>
-
-        <template v-if="picker">
-          <FleetButton variant="secondary"
-            class="conversation-menu-dismiss"
-            aria-label="Close conversation picker"
-            @click="picker = false"
-          />
-          <section
-            id="conversation-picker"
-            class="conversation-picker"
-            role="dialog"
-            aria-label="Choose conversation"
+          <FleetButton variant="icon" icon-only
+            class=""
+            v-else
+            aria-label="Archive agent"
+            title="Archive agent (stops its work, hides it, deletes nothing)"
+            :disabled="!current"
+            @click="archiveCurrent"
           >
-            <div class="conversation-picker-heading">Roots &amp; forks</div>
-            <FleetButton variant="secondary"
-              v-for="c in choices"
-              :key="c.id"
-              class="conversation-choice"
-              :class="{ selected: c.id === selected?.agentId }"
-              :aria-label="c.lineage.map((x) => x.name).join(' → ')"
-              :aria-current="c.id === selected?.agentId ? 'page' : undefined"
-              @click="choose(c.id)"
-            >
-              <div class="conversation-choice-content">
-                <span class="choice-lineage">
-                  <template v-for="(ancestor, index) in c.lineage" :key="ancestor.id">
-                    <ChevronRight v-if="index" :size="18" aria-hidden="true" />
-                    <span :class="{ 'choice-ancestor': index < c.lineage.length - 1 }">{{
-                      ancestor.name
-                    }}</span>
-                  </template>
-                </span>
-                <span class="choice-source">{{ source(c) }}</span>
-              </div>
-              <Check v-if="c.id === selected?.agentId" :size="18" aria-hidden="true" />
-              <GitFork v-else-if="c.kind === 'fork'" :size="18" aria-hidden="true" />
-              <MessageSquare v-else :size="18" aria-hidden="true" />
-            </FleetButton>
-          </section>
-        </template>
+            <Archive :size="18" />
+          </FleetButton>
       </div>
     </header>
     <div v-if="current?.kind === 'subagent' && current.ownerAgentId != null" class="ownership-bar">
@@ -490,7 +339,7 @@ watch(
     </div>
     <div class="chat-workspace">
     <div class="chat-viewport">
-    <div ref="chat" class="chat-scroll" data-testid="chat" @scroll.passive="onChatScroll">
+    <div ref="chat" class="chat-scroll" :class="{ 'following-latest': pinned }" data-testid="chat" @scroll.passive="onChatScroll">
       <div v-if="!agentState.ready" class="chat-empty chat-waiting" role="status">
         <!-- issue-121 operator follow-up: the ellipsis renders BELOW the
              connecting text — icon first, then the heading/copy, then the dots
@@ -629,6 +478,7 @@ watch(
           <FleetButton variant="secondary" size="sm" aria-label="Retry loading agent details" @click="refreshDetail">Retry</FleetButton>
         </p>
       </template>
+      <div class="chat-tail-anchor" aria-hidden="true" />
     </div>
         <FleetButton variant="ghost"
           v-if="agentState.ready && !pinned && items.length"
@@ -648,7 +498,7 @@ watch(
     />
     <Composer>
       <div class="mini-usage">
-        <FleetButton variant="ghost" id="composer-context-shortcut" type="button" aria-label="Open Session context and usage" @click="showInspector('session')"><meter :value="used" :max="currentModel?.contextWindow || 1" min="0" /><span class="context-info">{{ agentState.compactions.length ? 'Compacting · ' : '' }}{{ usage.tokens.toLocaleString() }} tokens · ${{ usage.cost.toFixed(4) }} · {{ detail?.tools.length ?? 0 }} tools</span></FleetButton>
+        <ComposerContext />
         <ModelDropdown />
       </div>
     </Composer>

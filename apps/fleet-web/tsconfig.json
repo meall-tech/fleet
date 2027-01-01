@@ -1,0 +1,11 @@
+{
+  // Test-time module resolution only: the unit-test harnesses load frontend
+  // modules directly (no Vite), so the frontend's `@sdk/*` alias is mirrored
+  // here for tsx. Build tooling keeps using apps/fleet-web-fe/tsconfig.json.
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@sdk/*": ["../fleet-sdk/src/*"]
+    }
+  }
+}

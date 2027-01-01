@@ -34,6 +34,37 @@ Standalone hub options `--host` and `--port` override `FLEET_HUB_HOST` and `FLEE
 
 Device and agent streams update the view while it is open. An unavailable device can retain its last-known tree; that is not proof that work is still running or stopped.
 
+## Multiple conversations and layouts
+
+Enable **Dock layout (beta)** in Settings on desktop (at least 1100px wide) to
+open conversations in separate tabs and drag tabs into split groups. Session,
+App State, Tasks, Tools, Extend, job details, device pages and pack panels retain
+the conversation/device that opened them, even after selection changes. Layouts
+persist across reloads. Turn the setting off to return to the classic layout.
+
+Mobile uses a flat conversation tab strip, never a draggable/split grid. Each
+open conversation keeps its own draft and background feed. Use the right-hand
+Inspector for panels on mobile; desktop conversation headers offer shortcuts
+and a **More** menu as space allows.
+
+The Network sidebar stays available: collapse it to a device rail or resize its
+edge on desktop. **Everything**, **Active** and **Archive** are exclusive filters.
+Open **Hub operations** beside Settings to manage registered devices.
+
+## Composer and tool activity
+
+The composer context bar fills to the reserve boundary, with a marker for
+background compaction. Its percentage measures progress toward the next
+compaction threshold, rather than total lifetime token usage. Click it to open
+Session context settings. Model and prompt-mode selectors remain keyboard
+accessible; stop uses red feedback rather than the theme accent.
+
+Tool headers show compact command/path/query previews and short failure details.
+Bash commands wrap to at most three lines. Expanding keeps the same header and
+reveals all input fields and results; Tree/Raw (and Table where available) use
+an arrow-key-navigable filter switcher. Pending and Running headers shimmer;
+reduced-motion preferences disable the animation.
+
 ## Long conversation history
 
 The initial agent snapshot is bounded (512 KB entry budget), so a long conversation arrives truncated and the transcript shows the newest entries. Scroll to the top of the transcript to page in older entries: Fleet requests the next page from the device (`GET /v1/sessions/:s/agents/:a/entries`, cursor-paged) and prepends it above the current view, keeping the scrolled content in place.
@@ -42,7 +73,7 @@ Paging stops when the beginning of the conversation is reached, deduplicates ent
 
 ## Archive agents
 
-Agent rows in the tree and the AgentView header offer **Archive agent** with a confirm dialog: it stops the agent's work (including owned subagents) and hides it from the tree, without deleting anything. An **Archived** toggle in the sidebar shows an archived-only view where agents can be unarchived; history, receipts and artifacts return unchanged. Session rows show how many agents are archived.
+Agent rows in the tree and the AgentView header offer **Archive agent** with a confirm dialog: it stops the agent's work (including owned subagents) and hides it from the tree, without deleting anything. The **Archive** filter in the sidebar shows an archived-only view where agents can be unarchived; history, receipts and artifacts return unchanged. Session rows show how many agents are archived.
 
 ## Operator input requests
 

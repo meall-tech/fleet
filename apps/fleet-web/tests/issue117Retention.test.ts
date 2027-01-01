@@ -131,6 +131,7 @@ function compileVue(relPath: string, mocks: Record<string, unknown> = {}) {
   const req = (id: string) => {
     if (id in mocks) return mocks[id];
     if (id.endsWith('client/store') || id === './store') return store;
+    if (id.endsWith('client/chat')) return { useChat: () => store, CHAT_KEY: Symbol('chat') };
     if (id.endsWith('client/packRuntime')) return { devicePacks: () => [], loadPackUi: () => undefined, packUiAvailable: () => false };
     if (id.endsWith('client/markdown')) return { markdown: (t: string) => t };
     if (id.endsWith('client/toolOutput')) return require_(new URL('../apps/fleet-web-fe/src/client/toolOutput.ts', import.meta.url).href);
@@ -163,6 +164,7 @@ const store = {
   detail: Vue.ref(undefined),
   device: Vue.ref(undefined),
   selected: Vue.ref(undefined),
+  target: Vue.ref(undefined),
   json: (v: unknown) => JSON.stringify(v),
 };
 let docValue: JobRunsDoc | undefined;
@@ -175,7 +177,7 @@ const runItem = (run: JobRun) => ({
 
 test('#117: a run_durable_job tool item with a matching full run renders a JobCard; a tombstone does not', () => {
   const TranscriptItem = compileVue('src/components/TranscriptItem.vue', {
-    '../client/jobs': clientJobs,
+    '../client/jobs': { ...clientJobs, scopedJobs: () => ({ ...clientJobs }) },
     './store': store,
   });
   // Full run: the card renders with the run's data.

@@ -125,7 +125,9 @@ export async function resolvePushCredential(operatorKey: string): Promise<string
 
 async function pushRegistration(): Promise<ServiceWorkerRegistration | undefined> {
   try {
-    return await navigator.serviceWorker.ready;
+    // Discovery must also settle when no worker is registered (dev, disabled
+    // workers, or first install). `ready` can wait forever in those cases.
+    return await navigator.serviceWorker.getRegistration();
   } catch {
     return undefined;
   }

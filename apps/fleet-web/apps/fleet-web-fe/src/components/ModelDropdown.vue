@@ -8,9 +8,10 @@
  * full, searchable list).
  */
 import { computed } from "vue";
-import { ChevronDown } from "@lucide/vue";
 import type { ModelInfo } from "@sdk/api";
-import { agentHandle, attempt, currentModel, icon, models, notify, refreshDetail } from "../client/store";
+import { attempt, notify } from "../client/store";
+import { useChat } from "../client/chat";
+const { agentHandle, currentModel, models, refreshDetail } = useChat();
 
 const currentModelId = computed(() => {
   const m = currentModel.value;
@@ -18,8 +19,7 @@ const currentModelId = computed(() => {
 });
 
 async function choose(value: string) {
-  const [provider, modelId] = value.split("/");
-  const m = models.value.find((x) => x.provider === provider && x.id === modelId) as
+  const m = models.value.find((x) => `${x.provider}/${x.id}` === value) as
     | ModelInfo
     | undefined;
   if (!m || !agentHandle.value) return;
@@ -51,23 +51,6 @@ async function choose(value: string) {
         {{ m.name }}
       </option>
     </select>
-    <img v-if="currentModel" :src="icon(currentModel.id)" alt="" />
-    <ChevronDown :size="24" aria-hidden="true" />
+    <img v-if="currentModel" :src="`/icons/${currentModel.icon || 'lab.png'}`" alt="" />
   </div>
 </template>
-
-<style>
-.model-select img {
-  width: 17px;
-  height: 17px;
-  object-fit: contain;
-  pointer-events: none;
-}
-.model-select select {
-  padding-left: 30px;
-}
-.model-select img {
-  position: absolute;
-  left: 8px;
-}
-</style>

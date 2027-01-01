@@ -1,6 +1,6 @@
 // Vue bindings over the SDK models. Each model stays a plain object (no deep proxies); a version
 // counter bumps on every change so computed views re-evaluate once per frame.
-import { computed, ref, shallowRef, watch, type Ref } from "vue";
+import { getCurrentScope, onScopeDispose, computed, ref, shallowRef, watch, type Ref } from "vue";
 import { AgentModel, NetworkModel, SessionModel } from "@sdk/models";
 import type { Activity, Frame } from "@sdk/api";
 import type { AppState } from "@sdk/app-state";
@@ -24,12 +24,12 @@ export const deviceSub = (id: string) => `${id}/device?docs=app.shared-state`;
 /** Shared bookkeeping for one stream slot: hello → live, disconnected → reconnecting, fault. */
 function feed(
   stream: HubStream,
-  slot: "device" | "session" | "agent",
+  slot: string,
   apply: (frame: Frame) => void,
 ) {
   const status = ref<FeedStatus>("idle");
   const fault = ref("");
-  stream.route(slot, (frame) => {
+  const unroute = stream.route(slot, (frame) => {
     if (frame.type === "hello") status.value = "live";
     else if (frame.type === "disconnected") status.value = "reconnecting";
     else if (frame.type === "fault") {
@@ -42,7 +42,15 @@ function feed(
     status.value = key ? "connecting" : "idle";
     stream.set(slot, key);
   };
-  return { status, fault, select };
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    unroute();
+    stream.set(slot, undefined);
+  };
+  if (getCurrentScope()) onScopeDispose(dispose);
+  return { status, fault, select, dispose };
 }
 
 export function useNetwork(stream: HubStream) {
@@ -55,10 +63,10 @@ export function useNetwork(stream: HubStream) {
   return { model, devices, tree };
 }
 
-export function useDevice(stream: HubStream, deviceId: Ref<string | undefined>) {
+export function useDevice(stream: HubStream, deviceId: Ref<string | undefined>, slot = "device") {
   const sharedState = shallowRef<{ value: AppState; revision: number }>();
   const activity = shallowRef<Activity[]>([]);
-  const { status, select } = feed(stream, "device", (frame) => {
+  const { status, select } = feed(stream, slot, (frame) => {
     if (frame.type === "doc" && frame.kind === "app.shared-state")
       sharedState.value = { value: frame.value as AppState, revision: frame.revision ?? 0 };
     else if (frame.type === "activity")
@@ -75,11 +83,11 @@ export function useDevice(stream: HubStream, deviceId: Ref<string | undefined>) 
   return { sharedState, activity, status };
 }
 
-export function useSession(stream: HubStream, target: Ref<SessionTarget | undefined>) {
+export function useSession(stream: HubStream, target: Ref<SessionTarget | undefined>, slot: "session" | string = "session") {
   const model = new SessionModel();
   const version = ref(0);
   model.subscribe(() => version.value++);
-  const { status, fault, select } = feed(stream, "session", (frame) => model.apply(frame));
+  const { status, fault, select, dispose } = feed(stream, slot, (frame) => model.apply(frame));
   watch(
     () => (target.value ? sessionSub(target.value) : undefined),
     (key) => {
@@ -89,14 +97,14 @@ export function useSession(stream: HubStream, target: Ref<SessionTarget | undefi
     { immediate: true },
   );
   const state = computed(() => (version.value, model.state));
-  return { model, state, status, fault };
+  return { model, state, status, fault, dispose };
 }
 
-export function useAgent(stream: HubStream, target: Ref<AgentTarget | undefined>) {
+export function useAgent(stream: HubStream, target: Ref<AgentTarget | undefined>, slot: "agent" | string = "agent") {
   const model = new AgentModel();
   const version = ref(0);
   model.subscribe(() => version.value++);
-  const { status, fault, select } = feed(stream, "agent", (frame) => model.apply(frame));
+  const { status, fault, select, dispose } = feed(stream, slot, (frame) => model.apply(frame));
   watch(
     () => (target.value ? agentSub(target.value) : undefined),
     (key) => {
@@ -114,9 +122,9 @@ export function useAgent(stream: HubStream, target: Ref<AgentTarget | undefined>
     model.clear();
     version.value++;
     select(key);
-    stream.resubscribe("agent");
+    stream.resubscribe(slot);
   };
   // A fresh object per version: the model mutates its state in place.
   const state = computed(() => (version.value, { ...model.state }));
-  return { model, state, status, fault, version, reconnect };
+  return { model, state, status, fault, version, reconnect, dispose };
 }
